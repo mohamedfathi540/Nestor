@@ -1,0 +1,29 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: psf_nginx_dev
+    restart: unless-stopped
+    ports:
+      - "${PORT_NGINX:-8085}:80"
+    volumes:
+      - ./Nginx/Default.dev.conf:/etc/nginx/conf.d/default.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    networks:
+      - psf_dev_net
+
+networks:
+  psf_dev_net:
+    name: psf_dev_net
+    driver: bridge

@@ -4,8 +4,11 @@ import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } f
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderMaterialsBar, renderPatternLibrary,
-  runRollWidthOptimizer, renderFullSummary
+  runRollWidthOptimizer, renderFullSummary,
+  applyMaterialToRollControls, setEditMaterialHandler
 } from './renderer.js';
+
+let editingMaterialName = null;
 
 function switchTab(tabName) {
   document.querySelectorAll('.tab-btn').forEach(b => {
@@ -21,15 +24,35 @@ function switchTab(tabName) {
   if (tabName === 'library') renderPatternLibrary();
 }
 
-function openMaterialModal() {
-  document.getElementById('mat-name').value = '';
-  document.getElementById('mat-width').value = state.rollWidthCm;
-  document.getElementById('mat-cost').value = state.costPerMeter;
-  document.getElementById('mat-allow180').checked = true;
+function openMaterialModal(materialName = null) {
+  const titleEl = document.getElementById('material-modal-title');
+  const saveBtn = document.getElementById('btn-save-material');
+  const nameInput = document.getElementById('mat-name');
+
+  if (materialName) {
+    const mat = state.materials.find(m => m.name === materialName) || getMaterialObj(materialName);
+    editingMaterialName = materialName;
+    if (titleEl) titleEl.textContent = 'Edit Fabric Material';
+    if (saveBtn) saveBtn.textContent = 'Update Material';
+    nameInput.value = mat.name;
+    document.getElementById('mat-width').value = mat.defaultWidthCm ?? state.rollWidthCm;
+    document.getElementById('mat-cost').value = mat.costPerMeter ?? state.costPerMeter;
+    document.getElementById('mat-allow180').checked = mat.allow180 !== false;
+  } else {
+    editingMaterialName = null;
+    if (titleEl) titleEl.textContent = 'Add New Fabric Material';
+    if (saveBtn) saveBtn.textContent = 'Save Material';
+    nameInput.value = '';
+    document.getElementById('mat-width').value = state.rollWidthCm;
+    document.getElementById('mat-cost').value = state.costPerMeter;
+    document.getElementById('mat-allow180').checked = true;
+  }
   document.getElementById('material-modal').classList.remove('hidden');
+  nameInput.focus();
 }
 
 function closeMaterialModal() {
+  editingMaterialName = null;
   document.getElementById('material-modal').classList.add('hidden');
 }
 
@@ -60,8 +83,28 @@ function bindEvents() {
     showToast(`Added ${prod} to production order`);
   });
 
-  document.getElementById('btn-open-material-modal').addEventListener('click', openMaterialModal);
-  document.getElementById('btn-lib-add-material').addEventListener('click', openMaterialModal);
+  setEditMaterialHandler(name => openMaterialModal(name));
+
+  document.getElementById('btn-open-material-modal').addEventListener('click', () => openMaterialModal());
+  document.getElementById('btn-lib-add-material').addEventListener('click', () => openMaterialModal());
+  document.getElementById('btn-edit-roll-material').addEventListener('click', () => {
+    const selected = document.getElementById('in-roll-material').value || state.activeFabric;
+    if (!selected) return showToast('No fabric material selected');
+    openMaterialModal(selected);
+  });
+  document.getElementById('btn-edit-active-material').addEventListener('click', () => {
+    const selected = document.getElementById('in-roll-material').value || state.activeFabric;
+    if (!selected) return showToast('No fabric material selected');
+    openMaterialModal(selected);
+  });
+  document.getElementById('in-roll-material').addEventListener('change', e => {
+    const selected = e.target.value;
+    if (!selected) return;
+    applyMaterialToRollControls(selected);
+    renderGroupPills();
+    runAndRenderNesting();
+    showToast(`Material changed to ${selected}`);
+  });
   document.getElementById('btn-close-material-modal').addEventListener('click', closeMaterialModal);
   document.getElementById('btn-cancel-material').addEventListener('click', closeMaterialModal);
 
@@ -90,14 +133,61 @@ function bindEvents() {
   document.getElementById('btn-save-material').addEventListener('click', () => {
     const name = document.getElementById('mat-name').value.trim();
     if (!name) return showToast('Please enter a fabric material name');
+    if (name.length > 100) return showToast('Material name must be 100 characters or fewer');
+
+    const defaultWidthCm = Math.max(80, Math.min(260, parseInt(document.getElementById('mat-width').value || '150', 10)));
+    const costPerMeter = Math.max(0, Math.min(5000, parseFloat(document.getElementById('mat-cost').value || '120')));
+    const allow180 = document.getElementById('mat-allow180').checked;
+
+    if (editingMaterialName !== null) {
+      const duplicate = state.materials.some(
+        m => m.name !== editingMaterialName && m.name.toLowerCase() === name.toLowerCase()
+      );
+      if (duplicate) return showToast('Another material with this name already exists');
+
+      const originalName = editingMaterialName;
+      let existing = state.materials.find(m => m.name === originalName);
+      const prevAllow180 = existing ? existing.allow180 !== false : true;
+
+      if (existing) {
+        existing.name = name;
+        existing.defaultWidthCm = defaultWidthCm;
+        existing.costPerMeter = costPerMeter;
+        existing.allow180 = allow180;
+      } else {
+        state.materials.push({ name, defaultWidthCm, costPerMeter, allow180 });
+      }
+
+      state.patterns.forEach(p => {
+        if (p.fabric === originalName) {
+          p.fabric = name;
+          if (allow180 !== prevAllow180) {
+            p.allow180 = allow180;
+          }
+        }
+      });
+
+      if (state.activeFabric === originalName || state.activeFabric === name) {
+        applyMaterialToRollControls(name);
+      }
+
+      saveState();
+      closeMaterialModal();
+      renderMaterialsBar();
+      renderGroupPills();
+      renderPatternLibrary();
+      runAndRenderNesting();
+      showToast(`Updated fabric material: ${name}`);
+      return;
+    }
+
     if (state.materials.some(m => m.name.toLowerCase() === name.toLowerCase())) return showToast('Material already exists');
-    state.materials.push({
-      name,
-      defaultWidthCm: Math.max(80, Math.min(260, parseInt(document.getElementById('mat-width').value || '150', 10))),
-      costPerMeter: Math.max(0, parseFloat(document.getElementById('mat-cost').value || '120')),
-      allow180: document.getElementById('mat-allow180').checked
-    });
-    saveState(); closeMaterialModal(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary();
+    state.materials.push({ name, defaultWidthCm, costPerMeter, allow180 });
+    saveState();
+    closeMaterialModal();
+    renderMaterialsBar();
+    renderGroupPills();
+    renderPatternLibrary();
     showToast(`Added fabric material: ${name}`);
   });
 
@@ -166,7 +256,10 @@ function bindEvents() {
           state.patterns = parsed.patterns;
           if (Array.isArray(parsed.materials) && parsed.materials.length > 0) state.materials = parsed.materials;
           if (Array.isArray(parsed.orderItems)) state.orderItems = parsed.orderItems;
-          saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+          if (state.materials.length > 0 && !state.materials.some(m => m.name === state.activeFabric)) {
+            applyMaterialToRollControls(state.materials[0].name);
+          }
+          saveState(); renderMaterialsBar(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
           showToast('Library imported successfully');
         }
       } catch (_) { showToast('Invalid JSON file'); }
@@ -179,7 +272,8 @@ function bindEvents() {
     state.patterns = structuredClone(defaults.patterns);
     state.orderItems = structuredClone(defaults.orderItems);
     state.activeProduct = state.orderItems[0]?.product || 'HT204';
-    saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+    if (state.materials.length > 0) applyMaterialToRollControls(state.materials[0].name);
+    saveState(); renderMaterialsBar(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast('Reset to default HT204 & HT202 products');
   });
 
@@ -226,7 +320,12 @@ function bindEvents() {
       const data = await resp.json();
       if (!resp.ok) return showToast(data.detail || 'AI Advisor failed');
       document.getElementById('ai-advisor-headline').textContent = data.headline || '';
-      document.getElementById('ai-advisor-tips').innerHTML = (data.tips || []).map(t => `<li>${t}</li>`).join('');
+      const tipsEl = document.getElementById('ai-advisor-tips');
+      tipsEl.replaceChildren(...(data.tips || []).map(t => {
+        const li = document.createElement('li');
+        li.textContent = String(t);
+        return li;
+      }));
       document.getElementById('ai-advisor-box').classList.remove('hidden');
       window.lucide?.createIcons();
     } catch (_) { showToast('Could not reach AI backend'); }
@@ -273,6 +372,8 @@ function bindEvents() {
 async function init() {
   await loadInitialData();
   bindEvents();
+  renderMaterialsBar();
+  applyMaterialToRollControls(state.activeFabric);
   syncRollLabels();
   renderOrderInputs();
   renderGroupPills();

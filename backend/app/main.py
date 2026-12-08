@@ -1,3 +1,4 @@
+import os
 from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,13 +9,16 @@ from .digitizer import extract_polygon_from_bytes
 from .nester import nest_batch_python
 from .ai_assistant import is_ai_configured, ai_read_pattern_photo, ai_advise_waste, ai_parse_order
 
-app = FastAPI(title="PatternNest Studio API", version="2.0.0")
+app = FastAPI(title="PSF API", version="2.0.0")
+
+_default_origins = "http://localhost:8085,http://localhost:5185,http://127.0.0.1:8085,http://127.0.0.1:5185"
+_cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", _default_origins).split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 

@@ -24,16 +24,12 @@ export const state = {
 };
 
 export async function loadInitialData() {
-  const statusEl = document.getElementById('srv-status');
   try {
     const h = await fetch('/api/health');
     if (h.ok) {
       const info = await h.json();
       state.apiAvailable = true;
       state.aiEnabled = Boolean(info.aiEnabled);
-      if (statusEl) {
-        statusEl.textContent = state.aiEnabled ? 'Python + SQLite + Gemini AI Active' : 'Python + SQLite Active (Add GEMINI_API_KEY for AI)';
-      }
       const db = await fetch('/api/state').then(r => r.json());
       state.materials = db.materials;
       state.patterns = db.patterns;
@@ -46,7 +42,6 @@ export async function loadInitialData() {
   } catch (_) {}
 
   // Offline / static fallback
-  if (statusEl) statusEl.textContent = 'Browser Offline Mode';
   const [mats, pats, orders] = await Promise.all([
     fetch('data/materials.json').then(r => r.json()),
     fetch('data/products.json').then(r => r.json()),

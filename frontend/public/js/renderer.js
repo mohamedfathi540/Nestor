@@ -4,6 +4,57 @@ import {
 } from './state.js';
 import { nestBatch, transformPoly } from './nesting-engine.js';
 
+let _onEditMaterial = null;
+
+export function setEditMaterialHandler(handler) {
+  _onEditMaterial = handler;
+}
+
+function populateSelectOptions(selectEl, options, selectedValue = null) {
+  if (!selectEl) return;
+  const nodes = options.map(opt => {
+    const el = document.createElement('option');
+    const val = typeof opt === 'string' ? opt : opt.value;
+    const label = typeof opt === 'string' ? opt : opt.label;
+    el.value = val;
+    el.textContent = label;
+    if (selectedValue !== null && val === selectedValue) el.selected = true;
+    return el;
+  });
+  selectEl.replaceChildren(...nodes);
+}
+
+export function syncRollMaterialSelect() {
+  const sel = document.getElementById('in-roll-material');
+  const fabrics = getUniqueFabrics();
+  if (!fabrics.includes(state.activeFabric) && fabrics.length > 0) {
+    state.activeFabric = fabrics[0];
+  }
+  populateSelectOptions(sel, fabrics, state.activeFabric);
+}
+
+export function applyMaterialToRollControls(materialName) {
+  if (!materialName) return;
+  state.activeFabric = materialName;
+  const mat = getMaterialObj(materialName);
+  if (mat) {
+    const width = Math.max(80, Math.min(260, Number(mat.defaultWidthCm) || 150));
+    const cost = Math.max(0, Number(mat.costPerMeter) || 0);
+    const allow180 = mat.allow180 !== false;
+    state.rollWidthCm = width;
+    state.costPerMeter = cost;
+    state.allow180Global = allow180;
+    const widthEl = document.getElementById('in-roll-width');
+    const costEl = document.getElementById('in-cost-meter');
+    const allowEl = document.getElementById('chk-allow-180');
+    if (widthEl) widthEl.value = String(width);
+    if (costEl) costEl.value = String(cost);
+    if (allowEl) allowEl.checked = allow180;
+    syncRollLabels();
+  }
+  syncRollMaterialSelect();
+}
+
 export function showToast(msg) {
   const t = document.getElementById('toast');
   document.getElementById('toast-msg').textContent = msg;
@@ -134,6 +185,10 @@ export function renderGroupPills() {
   });
 
   const activeProds = getActiveOrderProducts();
+  const fabrics = getUniqueFabrics();
+  if (!fabrics.includes(state.activeFabric) && fabrics.length > 0) state.activeFabric = fabrics[0];
+  syncRollMaterialSelect();
+
   if (state.layoutMode === 'product') {
     if (state.activeProduct !== '__ALL__' && !activeProds.includes(state.activeProduct)) {
       state.activeProduct = activeProds[0] || '__ALL__';
@@ -145,47 +200,75 @@ export function renderGroupPills() {
       }),
       ...(activeProds.length > 1 ? [{ key: '__ALL__', text: 'All Ordered Merged' }] : [])
     ];
-    container.innerHTML = items.length > 0 ? items.map(it => `
-      <button type="button" data-group-pill="${it.key}" class="fabric-pill ${it.key === state.activeProduct ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition">${it.text}</button>
-    `).join('') : '<span class="text-xs text-slate-400">Add a product to the order to generate a marker</span>';
-    hint.innerHTML = '<i data-lucide="info" class="w-3.5 h-3.5 text-blue-500"></i><span>All parts of each product merged with its own sets/lay &amp; layers</span>';
+    if (items.length > 0) {
+      container.replaceChildren(...items.map(it => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `fabric-pill ${it.key === state.activeProduct ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition`;
+        btn.textContent = it.text;
+        btn.addEventListener('click', () => {
+          state.activeProduct = it.key;
+          renderGroupPills();
+          runAndRenderNesting();
+        });
+        return btn;
+      }));
+    } else {
+      const emptySpan = document.createElement('span');
+      emptySpan.className = 'text-xs text-slate-400';
+      emptySpan.textContent = 'Add a product to the order to generate a marker';
+      container.replaceChildren(emptySpan);
+    }
+    const hintIcon = document.createElement('i');
+    hintIcon.setAttribute('data-lucide', 'info');
+    hintIcon.className = 'w-3.5 h-3.5 text-blue-500';
+    const hintText = document.createElement('span');
+    hintText.textContent = 'All parts of each product merged with its own sets/lay & layers';
+    hint.replaceChildren(hintIcon, hintText);
   } else {
-    const fabrics = getUniqueFabrics();
-    if (!fabrics.includes(state.activeFabric) && fabrics.length > 0) state.activeFabric = fabrics[0];
-    container.innerHTML = fabrics.map(f => `
-      <button type="button" data-group-pill="${f}" class="fabric-pill ${f === state.activeFabric ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition">${f}</button>
-    `).join('');
-    hint.innerHTML = '<i data-lucide="info" class="w-3.5 h-3.5 text-blue-500"></i><span>Ordered parts grouped strictly by fabric roll material</span>';
+    container.replaceChildren(...fabrics.map(f => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `fabric-pill ${f === state.activeFabric ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition`;
+      btn.textContent = f;
+      btn.addEventListener('click', () => {
+        applyMaterialToRollControls(f);
+        renderGroupPills();
+        runAndRenderNesting();
+      });
+      return btn;
+    }));
+    const hintIcon = document.createElement('i');
+    hintIcon.setAttribute('data-lucide', 'info');
+    hintIcon.className = 'w-3.5 h-3.5 text-blue-500';
+    const hintText = document.createElement('span');
+    hintText.textContent = 'Ordered parts grouped strictly by fabric roll material';
+    hint.replaceChildren(hintIcon, hintText);
   }
 
   window.lucide?.createIcons();
 
-  container.querySelectorAll('[data-group-pill]').forEach(btn => btn.addEventListener('click', () => {
-    const key = btn.dataset.groupPill;
-    if (state.layoutMode === 'product') state.activeProduct = key;
-    else {
-      state.activeFabric = key;
-      const mat = getMaterialObj(key);
-      if (mat && mat.costPerMeter) {
-        state.costPerMeter = mat.costPerMeter;
-        document.getElementById('in-cost-meter').value = mat.costPerMeter;
-      }
-    }
-    renderGroupPills();
-    runAndRenderNesting();
-  }));
-
   const optSel = document.getElementById('opt-fabric-select');
-  const fabrics = getUniqueFabrics();
   const currentKey = state.layoutMode === 'product' ? `product::${state.activeProduct}` : `fabric::${state.activeFabric}`;
-  optSel.innerHTML = `
-    <optgroup label="By Product (Merged)">
-      ${activeProds.map(p => `<option value="product::${p}" ${currentKey === `product::${p}` ? 'selected' : ''}>${p} — All Parts Merged</option>`).join('')}
-    </optgroup>
-    <optgroup label="By Fabric Material">
-      ${fabrics.map(f => `<option value="fabric::${f}" ${currentKey === `fabric::${f}` ? 'selected' : ''}>${f}</option>`).join('')}
-    </optgroup>
-  `;
+  const prodGroup = document.createElement('optgroup');
+  prodGroup.label = 'By Product (Merged)';
+  activeProds.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = `product::${p}`;
+    opt.textContent = `${p} — All Parts Merged`;
+    opt.selected = currentKey === opt.value;
+    prodGroup.appendChild(opt);
+  });
+  const fabGroup = document.createElement('optgroup');
+  fabGroup.label = 'By Fabric Material';
+  fabrics.forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = `fabric::${f}`;
+    opt.textContent = f;
+    opt.selected = currentKey === opt.value;
+    fabGroup.appendChild(opt);
+  });
+  optSel.replaceChildren(prodGroup, fabGroup);
 }
 
 export function runAndRenderNesting() {
@@ -292,29 +375,71 @@ function renderMarkerSVG(res) {
 
 export function renderMaterialsBar() {
   const list = document.getElementById('materials-list');
-  list.innerHTML = state.materials.map(m => {
+  const chips = state.materials.map(m => {
     const count = state.patterns.filter(p => p.fabric === m.name).length;
-    return `
-      <div class="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-        <span class="font-semibold text-slate-800">${m.name}</span>
-        <span class="text-slate-400">${m.defaultWidthCm}cm · ${m.costPerMeter} EGP/m · ${m.allow180 ? '0°/180°' : '0° Lock'}</span>
-        <span class="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold">${count} pcs</span>
-        ${state.materials.length > 1 ? `<button type="button" data-del-mat="${m.name}" class="text-slate-400 hover:text-rose-600 ml-0.5"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>` : ''}
-      </div>
-    `;
-  }).join('');
+
+    const chip = document.createElement('div');
+    chip.className = 'inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'font-semibold text-slate-800';
+    nameSpan.textContent = m.name;
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'text-slate-400';
+    metaSpan.textContent = `${m.defaultWidthCm}cm · ${m.costPerMeter} EGP/m · ${m.allow180 ? '0°/180°' : '0° Lock'}`;
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold';
+    countSpan.textContent = `${count} pcs`;
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.title = `Edit ${m.name}`;
+    editBtn.className = 'text-slate-400 hover:text-blue-600 p-0.5 rounded transition';
+    const editIcon = document.createElement('i');
+    editIcon.setAttribute('data-lucide', 'pencil');
+    editIcon.className = 'w-3.5 h-3.5';
+    editBtn.appendChild(editIcon);
+    editBtn.addEventListener('click', () => {
+      if (_onEditMaterial) _onEditMaterial(m.name);
+    });
+
+    chip.append(nameSpan, metaSpan, countSpan, editBtn);
+
+    if (state.materials.length > 1) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = `Remove ${m.name}`;
+      delBtn.className = 'text-slate-400 hover:text-rose-600 p-0.5 rounded transition';
+      const delIcon = document.createElement('i');
+      delIcon.setAttribute('data-lucide', 'x');
+      delIcon.className = 'w-3.5 h-3.5';
+      delBtn.appendChild(delIcon);
+      delBtn.addEventListener('click', () => {
+        state.materials = state.materials.filter(x => x.name !== m.name);
+        if (state.activeFabric === m.name && state.materials.length > 0) {
+          applyMaterialToRollControls(state.materials[0].name);
+        }
+        saveState();
+        renderMaterialsBar();
+        renderGroupPills();
+        renderPatternLibrary();
+        runAndRenderNesting();
+        showToast(`Removed material ${m.name}`);
+      });
+      chip.appendChild(delBtn);
+    }
+
+    return chip;
+  });
+  list.replaceChildren(...chips);
 
   const fabrics = getUniqueFabrics();
-  document.getElementById('dig-fabric').innerHTML = fabrics.map(f => `<option value="${f}">${f}</option>`).join('');
-  document.getElementById('new-prod-fabric').innerHTML = fabrics.map(f => `<option value="${f}">${f}</option>`).join('');
+  populateSelectOptions(document.getElementById('dig-fabric'), fabrics);
+  populateSelectOptions(document.getElementById('new-prod-fabric'), fabrics);
+  syncRollMaterialSelect();
   window.lucide?.createIcons();
-
-  list.querySelectorAll('[data-del-mat]').forEach(btn => btn.addEventListener('click', () => {
-    const name = btn.dataset.delMat;
-    state.materials = state.materials.filter(m => m.name !== name);
-    saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary();
-    showToast(`Removed material ${name}`);
-  }));
 }
 
 export function renderPatternLibrary() {

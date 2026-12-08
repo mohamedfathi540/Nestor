@@ -1,4 +1,4 @@
-# PatternNest Studio — Full-Stack (Python + OpenCV + Shapely + SQLite + Gemini AI + Docker)
+# PSF — 2D Fabric Marker & Nesting Software
 
 Production-ready 2D irregular fabric pattern-nesting software with per-product layer calculation, Python OpenCV photo digitization, shared SQLite database, and Gemini AI assistants.
 
