@@ -149,6 +149,7 @@ class UserModel:
             cur.execute("DELETE FROM materials WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
+            cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
             deleted = cur.rowcount > 0
             conn.commit()

@@ -561,135 +561,388 @@ export function renderMaterialsBar() {
   window.lucide?.createIcons();
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeImageDataUrl(url) {
+  return typeof url === 'string' && url.startsWith('data:image/');
+}
+
+function compressCoverImageFile(file, maxW = 800, maxH = 600, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width, maxH / img.height);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function buildPartSvg(p, svgW = 164, svgH = 116, pad = 12) {
+  const maxW = svgW - pad * 2, maxH = svgH - pad * 2;
+  const wCm = Math.max(0.5, Number(p.widthCm) || 1);
+  const hCm = Math.max(0.5, Number(p.heightCm) || 1);
+  const poly = Array.isArray(p.poly) && p.poly.length >= 3 ? p.poly : [[0, 0], [1, 0], [1, 1], [0, 1]];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [nx, ny] of poly) {
+    if (nx < minX) minX = nx;
+    if (nx > maxX) maxX = nx;
+    if (ny < minY) minY = ny;
+    if (ny > maxY) maxY = ny;
+  }
+  const spanX = Math.max(0.001, maxX - minX);
+  const spanY = Math.max(0.001, maxY - minY);
+  const scale = Math.min(maxW / wCm, maxH / hCm);
+  const boxW = Math.max(12, wCm * scale);
+  const boxH = Math.max(12, hCm * scale);
+  const ox = (svgW - boxW) / 2;
+  const oy = (svgH - boxH) / 2;
+  const d = poly.map(([nx, ny], i) => {
+    const px = ox + ((nx - minX) / spanX) * boxW;
+    const py = oy + ((ny - minY) / spanY) * boxH;
+    return `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
+  }).join(' ') + ' Z';
+  const safeColor = escapeHtml(p.color || '#2563eb');
+  return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[${svgW}px] h-[${svgH}px] block"><path d="${d}" fill="${safeColor}" fill-opacity="0.22" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+}
+
 export function renderPatternLibrary() {
   renderMaterialsBar();
   const fabrics = getUniqueFabrics();
   const prods = getUniqueProducts();
   const grid = document.getElementById('pattern-grid');
+  if (!grid) return;
 
-  grid.innerHTML = prods.map(prod => {
-    const parts = state.patterns.filter(p => p.product === prod);
-    const totalCutsPerUnit = parts.reduce((s, p) => s + p.qtyPerUnit, 0);
-    const inOrder = Boolean(getOrderItem(prod));
+  if (state.selectedLibraryProduct && !prods.includes(state.selectedLibraryProduct)) {
+    state.selectedLibraryProduct = null;
+  }
 
-    const partsHtml = parts.map(p => {
-      const svgW = 164, svgH = 116, pad = 12;
-      const maxW = svgW - pad * 2, maxH = svgH - pad * 2;
-      const wCm = Math.max(0.5, Number(p.widthCm) || 1);
-      const hCm = Math.max(0.5, Number(p.heightCm) || 1);
-      const poly = Array.isArray(p.poly) && p.poly.length >= 3 ? p.poly : [[0, 0], [1, 0], [1, 1], [0, 1]];
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const [nx, ny] of poly) {
-        if (nx < minX) minX = nx;
-        if (nx > maxX) maxX = nx;
-        if (ny < minY) minY = ny;
-        if (ny > maxY) maxY = ny;
-      }
-      const spanX = Math.max(0.001, maxX - minX);
-      const spanY = Math.max(0.001, maxY - minY);
-      const scale = Math.min(maxW / wCm, maxH / hCm);
-      const boxW = Math.max(12, wCm * scale);
-      const boxH = Math.max(12, hCm * scale);
-      const ox = (svgW - boxW) / 2;
-      const oy = (svgH - boxH) / 2;
-      const d = poly.map(([nx, ny], i) => {
-        const px = ox + ((nx - minX) / spanX) * boxW;
-        const py = oy + ((ny - minY) / spanY) * boxH;
-        return `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
-      }).join(' ') + ' Z';
+  const bindCoverHandlers = () => {
+    grid.querySelectorAll('[data-upload-cover]').forEach(inp => {
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('change', async (e) => {
+        e.stopPropagation();
+        const file = inp.files?.[0];
+        const prod = inp.dataset.uploadCover;
+        if (!file || !prod) return;
+        try {
+          const dataUrl = await compressCoverImageFile(file);
+          if (!state.productCovers || typeof state.productCovers !== 'object') {
+            state.productCovers = {};
+          }
+          state.productCovers[prod] = dataUrl;
+          saveState();
+          renderPatternLibrary();
+          showToast(`Updated cover photo for ${prod}`);
+        } catch (err) {
+          showToast(err?.message || 'Failed to load cover image');
+        } finally {
+          inp.value = '';
+        }
+      });
+    });
+
+    grid.querySelectorAll('[data-cover-label]').forEach(lbl => {
+      lbl.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    grid.querySelectorAll('[data-remove-cover]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const prod = btn.dataset.removeCover;
+        if (state.productCovers && state.productCovers[prod]) {
+          delete state.productCovers[prod];
+          saveState();
+          renderPatternLibrary();
+          showToast(`Removed cover photo for ${prod}`);
+        }
+      });
+    });
+  };
+
+  // ==================== VIEW 1: PRODUCTS GRID ====================
+  if (!state.selectedLibraryProduct) {
+    if (prods.length === 0) {
+      grid.innerHTML = `
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <i data-lucide="package" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-sm font-bold text-slate-800">No products yet</h3>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">Click <strong>New Product</strong>, <strong>Add Part from Photo</strong>, or <strong>Import PatternCut JSON</strong> above to create your first product.</p>
+        </div>
+      `;
+      window.lucide?.createIcons();
+      return;
+    }
+
+    const cardsHtml = prods.map(prod => {
+      const parts = state.patterns.filter(p => p.product === prod);
+      const totalCutsPerUnit = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
+      const inOrder = Boolean(getOrderItem(prod));
+      const prodFabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
+      const coverUrl = state.productCovers?.[prod];
+      const hasCover = isSafeImageDataUrl(coverUrl);
+      const safeProd = escapeHtml(prod);
+
+      const coverMediaHtml = hasCover
+        ? `<img src="${coverUrl}" alt="${safeProd}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300">`
+        : `<div class="w-full h-full flex flex-col items-center justify-center gap-1.5 p-4 bg-gradient-to-br from-slate-100 to-slate-200/70">
+             ${parts[0] ? buildPartSvg(parts[0], 130, 84, 8) : '<i data-lucide="image" class="w-8 h-8 text-slate-400"></i>'}
+             <span class="text-[11px] font-medium text-slate-400">No cover photo</span>
+           </div>`;
+
+      const fabricTagsHtml = prodFabrics.slice(0, 2).map(f =>
+        `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium truncate max-w-[140px]">${escapeHtml(f)}</span>`
+      ).join('') + (prodFabrics.length > 2 ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium">+${prodFabrics.length - 2}</span>` : '');
 
       return `
-        <div class="bg-slate-50/80 rounded-xl border border-slate-200 p-3 flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <input type="text" value="${p.name}" data-edit-name="${p.id}" class="flex-1 min-w-0 bg-white rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900">
-            <button type="button" data-del-pat="${p.id}" title="Delete part" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-          </div>
-          <div class="part-preview-box bg-white rounded-lg border border-slate-100 flex items-center justify-center py-2 px-2">
-            <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[164px] h-[116px] block"><path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="1.8" stroke-linejoin="round"/></svg>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <button type="button" data-rot90-pat="${p.id}" title="Rotate 90° to match Lycra / stretch direction" class="flex-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-semibold text-slate-700 transition flex items-center justify-center gap-1">
-              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Rotate 90°
-            </button>
-            <button type="button" data-edit-shape="${p.id}" title="Edit shape, remove background noise &amp; tune smoothing" class="flex-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-semibold text-indigo-700 transition flex items-center justify-center gap-1">
-              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Edit Shape
-            </button>
-          </div>
-          <div>
-            <label class="text-[10px] text-slate-400 block mb-0.5">Fabric Material</label>
-            <select data-edit-fab="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
-              ${fabrics.map(f => `<option value="${f}" ${f === p.fabric ? 'selected' : ''}>${f}</option>`).join('')}
-            </select>
-          </div>
-          <div class="grid grid-cols-3 gap-1.5 text-xs">
-            <div><label class="text-[10px] text-slate-400 block">Len (cm)</label><input type="number" step="0.5" min="1" value="${p.widthCm}" data-edit-w="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
-            <div><label class="text-[10px] text-slate-400 block">Wid (cm)</label><input type="number" step="0.5" min="1" value="${p.heightCm}" data-edit-h="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
-            <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" max="20" value="${p.qtyPerUnit}" data-edit-q="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
-          </div>
-          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-1.5 flex-wrap">
-            <select data-edit-orient="${p.id}" class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600">
-              <option value="horizontal" ${p.orientation === 'horizontal' ? 'selected' : ''}>↔ Horizontal</option>
-              <option value="vertical" ${p.orientation === 'vertical' ? 'selected' : ''}>↕ Vertical</option>
-            </select>
-            <div class="flex items-center gap-2">
-              <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap" title="Allow 180° flip when fabric permits">
-                <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${p.id}" class="rounded border-slate-300 text-blue-600">
-                <span>${p.allow180 ? '0°/180°' : '0° Lock'}</span>
+        <article data-open-prod="${safeProd}" class="group bg-white rounded-2xl border border-slate-200 hover:border-blue-400 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col cursor-pointer">
+          <div class="relative aspect-[16/10] bg-slate-100 overflow-hidden border-b border-slate-100">
+            ${coverMediaHtml}
+            <div class="absolute top-2.5 left-2.5">
+              ${inOrder
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/90 text-white font-semibold shadow-xs backdrop-blur-xs">In Active Order</span>'
+                : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-900/70 text-slate-100 font-medium backdrop-blur-xs">Not in Order</span>'}
+            </div>
+            <div class="absolute top-2.5 right-2.5 flex items-center gap-1">
+              <label data-cover-label="1" title="${hasCover ? 'Change cover photo' : 'Add cover photo'}" class="px-2 py-1 rounded-lg bg-slate-900/75 hover:bg-blue-600 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition backdrop-blur-xs shadow-xs">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                <span>${hasCover ? 'Change' : 'Cover'}</span>
+                <input type="file" accept="image/*" data-upload-cover="${safeProd}" class="hidden">
               </label>
-              <button type="button" data-toggle-pair="${p.id}" title="Pair copies of this part opposite each other (0° + 180°) for minimum waste, even on directional fabrics" class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition whitespace-nowrap ${p.pairOpposite ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300'}">
-                ⇄ ${p.pairOpposite ? 'Opposite ON' : 'Pair Opposite'}
+              ${hasCover
+                ? `<button type="button" data-remove-cover="${safeProd}" title="Remove cover photo" class="p-1 rounded-lg bg-slate-900/75 hover:bg-rose-600 text-white transition backdrop-blur-xs shadow-xs"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>`
+                : ''}
+            </div>
+          </div>
+
+          <div class="p-4 flex-1 flex flex-col justify-between gap-3">
+            <div class="space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition truncate">${safeProd}</h3>
+                <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">${parts.length} parts</span>
+              </div>
+              <p class="text-xs text-slate-500">${totalCutsPerUnit} cuts per unit</p>
+              <div class="flex flex-wrap items-center gap-1 pt-1">${fabricTagsHtml}</div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-blue-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                <span>View Pattern Parts</span>
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+              </span>
+              <button type="button" data-del-prod="${safeProd}" title="Delete product" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
               </button>
             </div>
           </div>
-        </div>
+        </article>
       `;
     }).join('');
 
+    grid.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${cardsHtml}</div>`;
+    window.lucide?.createIcons();
+
+    grid.querySelectorAll('[data-open-prod]').forEach(card => {
+      card.addEventListener('click', () => {
+        state.selectedLibraryProduct = card.dataset.openProd;
+        renderPatternLibrary();
+        document.getElementById('view-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    grid.querySelectorAll('[data-del-prod]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const prod = btn.dataset.delProd;
+        state.patterns = state.patterns.filter(p => p.product !== prod);
+        state.orderItems = state.orderItems.filter(o => o.product !== prod);
+        if (state.productCovers) delete state.productCovers[prod];
+        saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
+        showToast(`Deleted product ${prod}`);
+      });
+    });
+
+    bindCoverHandlers();
+    return;
+  }
+
+  // ==================== VIEW 2: DEDICATED PRODUCT PARTS PAGE ====================
+  const prod = state.selectedLibraryProduct;
+  const parts = state.patterns.filter(p => p.product === prod);
+  const totalCutsPerUnit = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
+  const inOrder = Boolean(getOrderItem(prod));
+  const coverUrl = state.productCovers?.[prod];
+  const hasCover = isSafeImageDataUrl(coverUrl);
+  const safeProd = escapeHtml(prod);
+
+  const partsHtml = parts.map(p => {
+    const safeId = escapeHtml(p.id);
+    const safeName = escapeHtml(p.name);
     return `
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="bg-slate-900 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5 flex-wrap">
-            <div class="flex items-center gap-1.5">
-              <i data-lucide="box" class="w-4 h-4 text-blue-400"></i>
-              <input type="text" value="${prod}" data-rename-prod="${prod}" class="bg-slate-800 border border-slate-700 focus:border-blue-400 focus:outline-none rounded-lg px-2.5 py-1 text-sm font-bold text-white w-36">
-            </div>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${parts.length} parts · ${totalCutsPerUnit} cuts / unit</span>
-            ${inOrder ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">In Active Order</span>' : '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Not in Order</span>'}
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <div class="flex items-center gap-1 bg-slate-800 rounded-lg p-1">
-              <select data-bulk-fab-sel="${prod}" class="bg-slate-800 text-xs text-slate-200 px-1.5 py-0.5 rounded focus:outline-none">
-                ${fabrics.map(f => `<option value="${f}">${f}</option>`).join('')}
-              </select>
-              <button type="button" data-bulk-fab-btn="${prod}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
-            </div>
-            <button type="button" data-add-part-to="${prod}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
-            <button type="button" data-del-prod="${prod}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
+      <div class="bg-slate-50/80 rounded-xl border border-slate-200 p-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <input type="text" value="${safeName}" data-edit-name="${safeId}" class="flex-1 min-w-0 bg-white rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900">
+          <button type="button" data-del-pat="${safeId}" title="Delete part" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+        </div>
+        <div class="part-preview-box bg-white rounded-lg border border-slate-100 flex items-center justify-center py-2 px-2">
+          ${buildPartSvg(p, 164, 116, 12)}
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-rot90-pat="${safeId}" title="Rotate 90° to match Lycra / stretch direction" class="flex-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-semibold text-slate-700 transition flex items-center justify-center gap-1">
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Rotate 90°
+          </button>
+          <button type="button" data-edit-shape="${safeId}" title="Edit shape, remove background noise &amp; tune smoothing" class="flex-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-semibold text-indigo-700 transition flex items-center justify-center gap-1">
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Edit Shape
+          </button>
+        </div>
+        <div>
+          <label class="text-[10px] text-slate-400 block mb-0.5">Fabric Material</label>
+          <select data-edit-fab="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
+            ${fabrics.map(f => `<option value="${escapeHtml(f)}" ${f === p.fabric ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-xs">
+          <div><label class="text-[10px] text-slate-400 block">Len (cm)</label><input type="number" step="0.5" min="1" value="${p.widthCm}" data-edit-w="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+          <div><label class="text-[10px] text-slate-400 block">Wid (cm)</label><input type="number" step="0.5" min="1" value="${p.heightCm}" data-edit-h="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+          <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" max="20" value="${p.qtyPerUnit}" data-edit-q="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+        </div>
+        <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-1.5 flex-wrap">
+          <select data-edit-orient="${safeId}" class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600">
+            <option value="horizontal" ${p.orientation === 'horizontal' ? 'selected' : ''}>↔ Horizontal</option>
+            <option value="vertical" ${p.orientation === 'vertical' ? 'selected' : ''}>↕ Vertical</option>
+          </select>
+          <div class="flex items-center gap-2">
+            <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap" title="Allow 180° flip when fabric permits">
+              <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${safeId}" class="rounded border-slate-300 text-blue-600">
+              <span>${p.allow180 ? '0°/180°' : '0° Lock'}</span>
+            </label>
+            <button type="button" data-toggle-pair="${safeId}" title="Pair copies of this part opposite each other (0° + 180°) for minimum waste, even on directional fabrics" class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition whitespace-nowrap ${p.pairOpposite ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300'}">
+              ⇄ ${p.pairOpposite ? 'Opposite ON' : 'Pair Opposite'}
+            </button>
           </div>
         </div>
-        <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">${partsHtml}</div>
       </div>
     `;
   }).join('');
 
+  grid.innerHTML = `
+    <div class="space-y-4">
+      <!-- Breadcrumb & Back Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" id="btn-back-to-products" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-semibold text-slate-700 flex items-center gap-1.5 shadow-xs transition">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span>Back to All Products</span>
+        </button>
+        <div class="text-xs text-slate-500 flex items-center gap-1.5">
+          <span>Products</span>
+          <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          <span class="font-semibold text-slate-800">${safeProd}</span>
+        </div>
+      </div>
+
+      <!-- Product Detail Container -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="bg-slate-900 text-white px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-wrap">
+            <!-- Cover Thumbnail with Upload Trigger -->
+            <div class="relative w-20 h-14 rounded-xl overflow-hidden bg-slate-800 border border-slate-700 shrink-0 group/thumb">
+              ${hasCover
+                ? `<img src="${coverUrl}" alt="${safeProd}" class="w-full h-full object-cover">`
+                : '<div class="w-full h-full flex items-center justify-center text-slate-500"><i data-lucide="image" class="w-5 h-5"></i></div>'}
+              <label data-cover-label="1" title="${hasCover ? 'Change cover photo' : 'Add cover photo'}" class="absolute inset-0 bg-slate-900/60 opacity-0 group-hover/thumb:opacity-100 transition flex items-center justify-center cursor-pointer">
+                <i data-lucide="camera" class="w-4 h-4 text-white"></i>
+                <input type="file" accept="image/*" data-upload-cover="${safeProd}" class="hidden">
+              </label>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="box" class="w-4 h-4 text-blue-400"></i>
+                <input type="text" value="${safeProd}" data-rename-prod="${safeProd}" class="bg-slate-800 border border-slate-700 focus:border-blue-400 focus:outline-none rounded-lg px-2.5 py-1 text-sm font-bold text-white w-40">
+              </div>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${parts.length} parts · ${totalCutsPerUnit} cuts / unit</span>
+              ${inOrder ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">In Active Order</span>' : '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Not in Order</span>'}
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label data-cover-label="1" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition">
+              <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+              <span>${hasCover ? 'Change Cover' : 'Add Cover'}</span>
+              <input type="file" accept="image/*" data-upload-cover="${safeProd}" class="hidden">
+            </label>
+            ${hasCover
+              ? `<button type="button" data-remove-cover="${safeProd}" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-300 hover:text-white text-xs font-semibold transition" title="Remove cover photo"><i data-lucide="image-off" class="w-3.5 h-3.5"></i></button>`
+              : ''}
+            <div class="flex items-center gap-1 bg-slate-800 rounded-lg p-1">
+              <select data-bulk-fab-sel="${safeProd}" class="bg-slate-800 text-xs text-slate-200 px-1.5 py-0.5 rounded focus:outline-none">
+                ${fabrics.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('')}
+              </select>
+              <button type="button" data-bulk-fab-btn="${safeProd}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
+            </div>
+            <button type="button" data-add-part-to="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
+            <button type="button" data-del-prod="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
+          </div>
+        </div>
+        <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">${partsHtml}</div>
+      </div>
+    </div>
+  `;
+
   window.lucide?.createIcons();
+
+  document.getElementById('btn-back-to-products')?.addEventListener('click', () => {
+    state.selectedLibraryProduct = null;
+    renderPatternLibrary();
+  });
+
+  bindCoverHandlers();
 
   grid.querySelectorAll('[data-rename-prod]').forEach(inp => inp.addEventListener('change', () => {
     const oldName = inp.dataset.renameProd, newName = inp.value.trim();
     if (!newName || newName === oldName) { inp.value = oldName; return; }
     state.patterns.forEach(p => { if (p.product === oldName) p.product = newName; });
     state.orderItems.forEach(o => { if (o.product === oldName) o.product = newName; });
+    if (state.productCovers && state.productCovers[oldName]) {
+      state.productCovers[newName] = state.productCovers[oldName];
+      delete state.productCovers[oldName];
+    }
     if (state.activeProduct === oldName) state.activeProduct = newName;
+    if (state.selectedLibraryProduct === oldName) state.selectedLibraryProduct = newName;
     saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast(`Renamed product ${oldName} → ${newName}`);
   }));
   grid.querySelectorAll('[data-bulk-fab-btn]').forEach(btn => btn.addEventListener('click', () => {
-    const prod = btn.dataset.bulkFabBtn;
-    const fab = grid.querySelector(`[data-bulk-fab-sel="${prod}"]`)?.value || state.materials[0].name;
+    const prodKey = btn.dataset.bulkFabBtn;
+    const fab = grid.querySelector(`[data-bulk-fab-sel="${CSS.escape(prodKey)}"]`)?.value || state.materials[0]?.name;
+    if (!fab) return;
     const mat = getMaterialObj(fab);
-    state.patterns.forEach(p => { if (p.product === prod) { p.fabric = fab; if (mat.allow180 === false) p.allow180 = false; } });
+    state.patterns.forEach(p => { if (p.product === prodKey) { p.fabric = fab; if (mat.allow180 === false) p.allow180 = false; } });
     saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
-    showToast(`Applied ${fab} to all parts of ${prod}`);
+    showToast(`Applied ${fab} to all parts of ${prodKey}`);
   }));
   grid.querySelectorAll('[data-add-part-to]').forEach(btn => btn.addEventListener('click', () => {
     renderMaterialsBar();
@@ -698,11 +951,13 @@ export function renderPatternLibrary() {
     document.getElementById('digitizer-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   grid.querySelectorAll('[data-del-prod]').forEach(btn => btn.addEventListener('click', () => {
-    const prod = btn.dataset.delProd;
-    state.patterns = state.patterns.filter(p => p.product !== prod);
-    state.orderItems = state.orderItems.filter(o => o.product !== prod);
+    const prodKey = btn.dataset.delProd;
+    state.patterns = state.patterns.filter(p => p.product !== prodKey);
+    state.orderItems = state.orderItems.filter(o => o.product !== prodKey);
+    if (state.productCovers) delete state.productCovers[prodKey];
+    state.selectedLibraryProduct = null;
     saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
-    showToast(`Deleted product ${prod}`);
+    showToast(`Deleted product ${prodKey}`);
   }));
   grid.querySelectorAll('[data-edit-name]').forEach(el => el.addEventListener('change', () => {
     const p = state.patterns.find(x => x.id === el.dataset.editName);
@@ -757,6 +1012,9 @@ export function renderPatternLibrary() {
   }));
   grid.querySelectorAll('[data-del-pat]').forEach(btn => btn.addEventListener('click', () => {
     state.patterns = state.patterns.filter(x => x.id !== btn.dataset.delPat);
+    if (state.selectedLibraryProduct && !state.patterns.some(x => x.product === state.selectedLibraryProduct)) {
+      state.selectedLibraryProduct = null;
+    }
     saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast('Part removed');
   }));

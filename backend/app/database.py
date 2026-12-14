@@ -88,6 +88,14 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             PRIMARY KEY (user_id, product),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS product_covers (
+            user_id INTEGER NOT NULL,
+            product TEXT NOT NULL,
+            cover_data_url TEXT NOT NULL,
+            PRIMARY KEY (user_id, product),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -304,11 +312,12 @@ def reset_user_state(user_id: int) -> None:
     cur.execute("DELETE FROM materials WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
 
-def load_full_state(user_id: int) -> Dict[str, List[Dict[str, Any]]]:
+def load_full_state(user_id: int) -> Dict[str, Any]:
     conn = get_conn()
     cur = conn.cursor()
     materials = [
@@ -353,8 +362,20 @@ def load_full_state(user_id: int) -> Dict[str, List[Dict[str, Any]]]:
             "SELECT * FROM order_items WHERE user_id = ? ORDER BY rowid", (user_id,)
         )
     ]
+    product_covers = {
+        r["product"]: r["cover_data_url"]
+        for r in cur.execute(
+            "SELECT product, cover_data_url FROM product_covers WHERE user_id = ?",
+            (user_id,),
+        )
+    }
     conn.close()
-    return {"materials": materials, "patterns": patterns, "orderItems": order_items}
+    return {
+        "materials": materials,
+        "patterns": patterns,
+        "orderItems": order_items,
+        "productCovers": product_covers,
+    }
 
 
 def save_full_state(
@@ -362,12 +383,15 @@ def save_full_state(
     materials: List[Dict[str, Any]],
     patterns: List[Dict[str, Any]],
     order_items: List[Dict[str, Any]],
+    product_covers: Dict[str, str] | None = None,
 ) -> None:
     conn = get_conn()
     cur = conn.cursor()
     cur.execute("DELETE FROM materials WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
+    if product_covers is not None:
+        cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
 
     for m in materials:
         cur.execute(
@@ -424,5 +448,22 @@ def save_full_state(
                 int(o.get("manualLayers", 20)),
             ),
         )
+    if product_covers is not None:
+        for prod, data_url in product_covers.items():
+            if (
+                isinstance(prod, str)
+                and prod.strip()
+                and isinstance(data_url, str)
+                and data_url.startswith("data:image/")
+                and len(data_url) <= 2_500_000
+            ):
+                cur.execute(
+                    """
+                    INSERT OR REPLACE INTO product_covers
+                        (user_id, product, cover_data_url)
+                    VALUES (?, ?, ?)
+                    """,
+                    (user_id, prod.strip(), data_url),
+                )
     conn.commit()
     conn.close()

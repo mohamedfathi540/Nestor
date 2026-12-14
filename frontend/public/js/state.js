@@ -3,7 +3,7 @@ import { apiFetch, getUserStorageKey, isAuthenticated } from './auth.js?v=202612
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
-export const defaults = { materials: [], patterns: [], orderItems: [] };
+export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {} };
 
 export const state = {
   apiAvailable: false,
@@ -11,6 +11,8 @@ export const state = {
   materials: [],
   patterns: [],
   orderItems: [],
+  productCovers: {},
+  selectedLibraryProduct: null,
   layoutMode: 'product',
   activeProduct: '',
   activeFabric: '',
@@ -45,11 +47,13 @@ export async function loadInitialData() {
       state.materials = Array.isArray(db.materials) ? db.materials : [];
       state.patterns = Array.isArray(db.patterns) ? db.patterns : [];
       state.orderItems = Array.isArray(db.orderItems) ? db.orderItems : [];
+      state.productCovers = db.productCovers && typeof db.productCovers === 'object' ? db.productCovers : {};
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       defaults.materials = structuredClone(state.materials);
       defaults.patterns = structuredClone(state.patterns);
       defaults.orderItems = structuredClone(state.orderItems);
+      defaults.productCovers = structuredClone(state.productCovers);
       return;
     }
   } catch (err) {
@@ -64,6 +68,7 @@ export async function loadInitialData() {
       state.materials = Array.isArray(saved.materials) ? saved.materials : [];
       state.patterns = saved.patterns;
       state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : [];
+      state.productCovers = saved.productCovers && typeof saved.productCovers === 'object' ? saved.productCovers : {};
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       return;
@@ -73,12 +78,18 @@ export async function loadInitialData() {
   state.materials = [];
   state.patterns = [];
   state.orderItems = [];
+  state.productCovers = {};
   state.activeProduct = '';
   state.activeFabric = '';
 }
 
 export function saveState() {
-  const payload = { materials: state.materials, patterns: state.patterns, orderItems: state.orderItems };
+  const payload = {
+    materials: state.materials,
+    patterns: state.patterns,
+    orderItems: state.orderItems,
+    productCovers: state.productCovers || {},
+  };
   try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
   if (state.apiAvailable && isAuthenticated()) {
     apiFetch('/api/state', {

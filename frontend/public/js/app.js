@@ -9,7 +9,7 @@ import {
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261214c';
+} from './renderer.js?v=20261214f';
 import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214c';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
@@ -57,7 +57,10 @@ function switchTab(tabName) {
   });
   if (tabName === 'optimizer') runRollWidthOptimizer(switchTab);
   if (tabName === 'summary') renderFullSummary();
-  if (tabName === 'library') renderPatternLibrary();
+  if (tabName === 'library') {
+    state.selectedLibraryProduct = null;
+    renderPatternLibrary();
+  }
 }
 
 function openMaterialModal(materialName = null) {
@@ -560,6 +563,8 @@ function bindEvents() {
     state.materials = structuredClone(defaults.materials);
     state.patterns = structuredClone(defaults.patterns);
     state.orderItems = structuredClone(defaults.orderItems);
+    state.productCovers = structuredClone(defaults.productCovers || {});
+    state.selectedLibraryProduct = null;
     state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
     if (state.materials.length > 0) applyMaterialToRollControls(state.materials[0].name);
     saveState(); renderMaterialsBar(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
@@ -1107,6 +1112,7 @@ async function handleExternalSync(msg) {
   if (Array.isArray(nextDb.materials) && nextDb.materials.length > 0) state.materials = nextDb.materials;
   if (Array.isArray(nextDb.patterns)) state.patterns = nextDb.patterns;
   if (Array.isArray(nextDb.orderItems)) state.orderItems = nextDb.orderItems;
+  if (nextDb.productCovers && typeof nextDb.productCovers === 'object') state.productCovers = nextDb.productCovers;
 
   if (msg.product && state.layoutMode === 'product') {
     state.activeProduct = msg.product;

@@ -58,6 +58,7 @@ class StatePayload(BaseModel):
     materials: List[Dict[str, Any]]
     patterns: List[Dict[str, Any]]
     orderItems: List[Dict[str, Any]]
+    productCovers: Optional[Dict[str, str]] = None
 
 
 class NestRequest(BaseModel):
@@ -111,6 +112,7 @@ def put_state(payload: StatePayload, current_user: dict = Depends(get_current_us
         payload.materials,
         payload.patterns,
         payload.orderItems,
+        payload.productCovers,
     )
     return {"status": "saved"}
 
