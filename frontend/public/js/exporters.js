@@ -1,5 +1,5 @@
-import { state } from './state.js?v=20261214';
-import { transformPoly } from './nesting-engine.js?v=20261214';
+import { state } from './state.js?v=20261214b';
+import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214b';
 
 export function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });
@@ -69,7 +69,8 @@ export function exportCSV(showToast) {
     ['Piece #', 'Pattern ID', 'Product', 'Fabric Material', 'Width (cm)', 'Height (cm)', 'X Pos (cm)', 'Y Pos (cm)', 'Rotation (deg)']
   ];
   r.placed.forEach((it, idx) => {
-    rows.push([idx + 1, it.pattern.id, it.pattern.product, it.pattern.fabric, it.pattern.widthCm, it.pattern.heightCm, it.xCm.toFixed(1), (it.yCm + r.selvageCm).toFixed(1), it.angle]);
+    const dim = getRotatedDims(it.pattern.widthCm, it.pattern.heightCm, it.angle);
+    rows.push([idx + 1, it.pattern.id, it.pattern.product, it.pattern.fabric, dim.w, dim.h, it.xCm.toFixed(1), (it.yCm + r.selvageCm).toFixed(1), it.angle]);
   });
   const csv = '\uFEFF' + rows.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   downloadBlob(csv, `cutting_report_${r.groupKey.replace(/\W+/g, '_')}.csv`, 'text/csv;charset=utf-8');

@@ -1,21 +1,23 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214';
-import { nestBatch } from './nesting-engine.js?v=20261214';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214b';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214b';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214b';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214b';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
-  runAndRenderNesting, renderMaterialsBar, renderPatternLibrary,
+  runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261214';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214';
-import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214';
+} from './renderer.js?v=20261214b';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214b';
+import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214b';
 
 let editingMaterialName = null;
 let deleteMaterialConfirmPending = false;
 let lastDigitizerDataUrl = null;
 let aiUndoSnapshot = null;
+let nestRunning = false;
+let nestStopRequested = false;
 
 function syncThemeToggleUI() {
   const isDark = document.documentElement.classList.contains('dark');
@@ -375,15 +377,75 @@ function bindEvents() {
   document.getElementById('in-cost-meter').addEventListener('change', e => { state.costPerMeter = Math.max(0, parseFloat(e.target.value) || 0); runAndRenderNesting(); });
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
-  document.getElementById('btn-run-nest').addEventListener('click', () => {
+  document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
+
+  document.getElementById('btn-stop-nest')?.addEventListener('click', () => {
+    nestStopRequested = true;
+  });
+
+  async function runLiveOptimalNest({ customOrderings = [], lnsIterations = 110, badgeLabel = 'AccuNest LNS · Optimal' } = {}) {
+    if (nestRunning) return state.lastResult;
+    nestRunning = true;
+    nestStopRequested = false;
+
+    const bar = document.getElementById('nest-progress-bar');
+    const txt = document.getElementById('nest-progress-text');
+    const fill = document.getElementById('nest-progress-fill');
+    const runBtn = document.getElementById('btn-run-nest');
+    const aiBtn = document.getElementById('btn-ai-advise');
+
+    if (runBtn) runBtn.disabled = true;
+    if (aiBtn) aiBtn.disabled = true;
+    bar?.classList.remove('hidden');
+    if (fill) fill.style.width = '4%';
+
+    const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+    try {
+      const finalRes = await nestBatchAsync(
+        state.layoutMode,
+        groupKey,
+        state.rollWidthCm,
+        state.selvageCm,
+        state.spacingCm,
+        state.truePoly,
+        state.allow180Global,
+        {
+          allow90Global: state.allow90Global,
+          customOrderings,
+          lnsIterations,
+          shouldStop: () => nestStopRequested,
+          onProgress: (bestRes, step, total, improved) => {
+            const pct = Math.max(5, Math.min(100, Math.round((step / Math.max(1, total)) * 100)));
+            if (fill) fill.style.width = `${pct}%`;
+            if (txt) {
+              txt.textContent = `جاري التعشيق الفائق (${step}/${total}) · أفضل طول: ${(bestRes.markerLengthCm / 100).toFixed(2)} م · الاستفادة ${bestRes.utilization.toFixed(1)}% · الهالك ${bestRes.waste.toFixed(1)}%`;
+            }
+            if (improved) {
+              renderNestingResult(bestRes, badgeLabel);
+            }
+          }
+        }
+      );
+      renderNestingResult(finalRes, badgeLabel);
+      return finalRes;
+    } finally {
+      nestRunning = false;
+      nestStopRequested = false;
+      bar?.classList.add('hidden');
+      if (runBtn) runBtn.disabled = false;
+      if (aiBtn) aiBtn.disabled = false;
+    }
+  }
+
+  document.getElementById('btn-run-nest').addEventListener('click', async () => {
     const prevLen = state.lastResult?.markerLengthCm || 0;
     renderGroupPills();
-    const res = runAndRenderNesting('deep');
+    const res = await runLiveOptimalNest({ lnsIterations: 110, badgeLabel: 'AccuNest LNS · Optimal' });
     const savedCm = prevLen > 0 ? prevLen - res.markerLengthCm : 0;
     if (savedCm >= 0.4) {
-      showToast(`Deep Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util (saved ${savedCm.toFixed(1)} cm/layer!)`);
+      showToast(`Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util (saved ${savedCm.toFixed(1)} cm/layer!)`);
     } else {
-      showToast(`Deep Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util`);
+      showToast(`Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util`);
     }
   });
 
@@ -528,11 +590,18 @@ function bindEvents() {
 
   function captureAiSnapshot(res) {
     const totalMeters = res.totalRollLengthCm / 100;
+    const pairFlags = {};
+    state.patterns.forEach(p => {
+      pairFlags[p.id] = { allow180: Boolean(p.allow180), pairOpposite: Boolean(p.pairOpposite) };
+    });
     return {
       rollWidthCm: state.rollWidthCm,
       truePoly: state.truePoly,
       allow180Global: state.allow180Global,
+      allow90Global: state.allow90Global,
       orderItems: structuredClone(state.orderItems),
+      pairFlags,
+      prevResult: res,
       baseline: {
         waste: res.waste,
         utilization: res.utilization,
@@ -759,20 +828,36 @@ function bindEvents() {
     state.rollWidthCm = snap.rollWidthCm;
     state.truePoly = snap.truePoly;
     state.allow180Global = snap.allow180Global;
+    state.allow90Global = Boolean(snap.allow90Global);
     state.orderItems = structuredClone(snap.orderItems);
+    if (snap.pairFlags) {
+      state.patterns.forEach(p => {
+        if (snap.pairFlags[p.id]) {
+          p.allow180 = snap.pairFlags[p.id].allow180;
+          p.pairOpposite = snap.pairFlags[p.id].pairOpposite;
+        }
+      });
+    }
 
     const widthEl = document.getElementById('in-roll-width');
     const polyEl = document.getElementById('chk-true-poly');
     const allowEl = document.getElementById('chk-allow-180');
+    const allow90El = document.getElementById('chk-allow-90');
     if (widthEl) widthEl.value = String(state.rollWidthCm);
     if (polyEl) polyEl.checked = state.truePoly;
     if (allowEl) allowEl.checked = state.allow180Global;
+    if (allow90El) allow90El.checked = state.allow90Global;
 
     syncRollLabels();
     saveState();
     renderOrderInputs();
     renderGroupPills();
-    runAndRenderNesting();
+    renderPatternLibrary();
+    if (snap.prevResult) {
+      renderNestingResult(snap.prevResult);
+    } else {
+      runAndRenderNesting();
+    }
 
     document.getElementById('ai-compare-bar')?.classList.add('hidden');
     showToast('تم التراجع عن تعديلات الذكاء الاصطناعي واستعادة الوضع السابق');
@@ -788,90 +873,138 @@ function bindEvents() {
   document.getElementById('btn-ai-advise')?.addEventListener('click', async () => {
     const r = state.lastResult;
     if (!r || r.placed.length === 0) return showToast('أضف منتجاً للطلب أولاً قبل التحليل');
-    if (!state.apiAvailable) return showToast('يرجى تشغيل الخادم لاستخدام توصيات الذكاء الاصطناعي');
+    if (!state.apiAvailable) return showToast('يرجى تشغيل الخادم لاستخدام الذكاء الاصطناعي');
+    if (nestRunning) return;
 
     const btn = document.getElementById('btn-ai-advise');
     if (btn) btn.disabled = true;
-    showToast('جاري تحليل هالك القص وتجربة أفضل التعديلات...');
+    showToast('الذكاء الاصطناعي يحلل أشكال القطع ويجهز خطة التعشيق الفائق...');
 
     try {
       const beforeSnap = captureAiSnapshot(r);
       const candidates = generateVerifiedCandidates(r);
 
-      const resp = await fetch('/api/ai/advise-waste', {
+      const uniquePartsMap = new Map();
+      for (const it of r.placed) {
+        const p = state.patterns.find(x => x.id === it.pattern.id) || it.pattern;
+        if (!uniquePartsMap.has(p.id)) {
+          uniquePartsMap.set(p.id, {
+            id: p.id,
+            name: p.name,
+            product: p.product,
+            fabric: p.fabric,
+            widthCm: p.widthCm,
+            heightCm: p.heightCm,
+            fillRatio: Number(polygonAreaNorm(p.poly).toFixed(3)),
+            qtyPerUnit: p.qtyPerUnit,
+            allow180: Boolean(p.allow180),
+            pairOpposite: Boolean(p.pairOpposite)
+          });
+        }
+      }
+
+      const resp = await fetch('/api/ai/perfect-nest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           label: r.label,
           rollWidthCm: r.rollWidthCm,
-          markerLengthCm: r.markerLengthCm,
-          totalRollLengthCm: r.totalRollLengthCm,
+          usableWidthCm: r.usableW,
+          selvageCm: r.selvageCm,
+          markerLengthCm: Number(r.markerLengthCm.toFixed(1)),
+          totalRollLengthCm: Number(r.totalRollLengthCm.toFixed(1)),
           layers: r.layers,
           setsSummary: r.setsSummary,
           utilizationPct: Number(r.utilization.toFixed(2)),
           wastePct: Number(r.waste.toFixed(2)),
           costPerMeterEgp: state.costPerMeter,
           totalCostEgp: beforeSnap.baseline.costEgp,
+          allow180Global: state.allow180Global,
+          allow90Global: state.allow90Global,
+          parts: [...uniquePartsMap.values()],
           candidates
         })
       });
       const data = await resp.json();
-      if (!resp.ok) return showToast(data.detail || 'تعذر تحليل هالك القص');
+      if (!resp.ok) return showToast(data.detail || 'تعذر تشغيل التعشيق الذكي');
 
-      // Choose verified candidate selected by Gemini (or best verified candidate if AI chose null despite clear savings)
+      // 1. Resolve verified parameter edits
       let chosen = null;
       if (data.chosenCandidateId) {
         chosen = candidates.find(c => c.id === data.chosenCandidateId) || null;
       }
-      if (!chosen && data.edits && typeof data.edits === 'object') {
-        const sim = simulateEdits(data.edits, r.mode, r.groupKey);
-        if (sim.placedCount > 0 && (sim.wastePct < beforeSnap.baseline.waste - 0.1 || sim.costEgp < beforeSnap.baseline.costEgp - 5)) {
-          chosen = { edits: sim.edits };
-        }
-      }
-      if (!chosen && candidates.length > 0) {
+      if (!chosen && candidates.length > 0 && candidates[0].wasteSavedPct >= 0.5) {
         chosen = candidates[0];
       }
 
-      const compareBar = document.getElementById('ai-compare-bar');
+      const appliedLines = [];
       if (chosen && chosen.edits) {
-        const appliedLines = describeAppliedEditsAr(beforeSnap, chosen.edits);
-        if (appliedLines.length > 0) {
-          aiUndoSnapshot = beforeSnap;
-          applyAiEditsToState(chosen.edits);
-
-          const after = state.lastResult;
-          const afterMeters = after.totalRollLengthCm / 100;
-          const afterCost = Math.round(afterMeters * state.costPerMeter);
-          const wasteDiff = beforeSnap.baseline.waste - after.waste;
-          const costDiff = beforeSnap.baseline.costEgp - afterCost;
-
-          document.getElementById('ai-before-stats').textContent =
-            `الهالك ${beforeSnap.baseline.waste.toFixed(1)}% · الاستفادة ${beforeSnap.baseline.utilization.toFixed(1)}% · ${beforeSnap.baseline.totalMeters.toFixed(2)} م · ${beforeSnap.baseline.costEgp.toLocaleString()} ج.م`;
-          document.getElementById('ai-after-stats').textContent =
-            `الهالك ${after.waste.toFixed(1)}% · الاستفادة ${after.utilization.toFixed(1)}% · ${afterMeters.toFixed(2)} م · ${afterCost.toLocaleString()} ج.م`;
-
-          const badgeParts = [];
-          if (wasteDiff > 0.05) badgeParts.push(`تقليل الهالك ${wasteDiff.toFixed(1)}%`);
-          if (costDiff > 0) badgeParts.push(`توفير ${costDiff.toLocaleString()} ج.م`);
-          document.getElementById('ai-savings-badge').textContent =
-            badgeParts.length > 0 ? badgeParts.join(' · ') : 'تم تطبيق التعديل المقترح';
-
-          const appliedUl = document.getElementById('ai-applied-list');
-          appliedUl.replaceChildren(...appliedLines.map(line => {
-            const li = document.createElement('li');
-            li.textContent = line;
-            return li;
-          }));
-          compareBar?.classList.remove('hidden');
-          showToast('تم تنفيذ تعديلات الذكاء الاصطناعي — يمكنك مراجعة النتيجة أو التراجع');
-        } else {
-          compareBar?.classList.add('hidden');
-        }
-      } else {
-        aiUndoSnapshot = null;
-        compareBar?.classList.add('hidden');
+        appliedLines.push(...describeAppliedEditsAr(beforeSnap, chosen.edits));
+        applyAiEditsToState(chosen.edits);
       }
+
+      // 2. Apply AI-recommended concave opposite-pair (0°/180°) on irregular/strip pieces
+      const validIds = new Set(uniquePartsMap.keys());
+      const aiPairIds = Array.isArray(data.pairOppositeIds)
+        ? data.pairOppositeIds.filter(id => validIds.has(id))
+        : [];
+      const newlyPaired = [];
+      for (const pid of aiPairIds) {
+        const p = state.patterns.find(x => x.id === pid);
+        if (p && !p.pairOpposite) {
+          p.pairOpposite = true;
+          p.allow180 = true;
+          newlyPaired.push(pid);
+        }
+      }
+      if (newlyPaired.length > 0) {
+        appliedLines.push(`تفعيل التعشيق المتعاكس (0°/180°) للقطع المقوسة: ${newlyPaired.join('، ')}`);
+      }
+
+      // 3. Execute live 120-iteration LNS-SA + Compaction guided by Gemini's customOrderings!
+      const customOrderings = Array.isArray(data.customOrderings)
+        ? data.customOrderings.filter(arr => Array.isArray(arr) && arr.length > 0)
+        : [];
+      if (customOrderings.length > 0) {
+        appliedLines.push(`تشغيل محرك التعشيق الفائق (120 دورة LNS + ترتيبات الذكاء الاصطناعي المخصصة)`);
+      } else {
+        appliedLines.push('تشغيل محرك التعشيق الفائق (120 دورة LNS + ضغط نهائي بدقة 0.5 سم)');
+      }
+
+      saveState();
+      renderPatternLibrary();
+      if (btn) btn.disabled = false; // runLiveOptimalNest manages disabled state cleanly
+
+      const after = await runLiveOptimalNest({
+        customOrderings,
+        lnsIterations: 120,
+        badgeLabel: 'AI Perfect Nest · AccuNest LNS'
+      });
+
+      const afterMeters = after.totalRollLengthCm / 100;
+      const afterCost = Math.round(afterMeters * state.costPerMeter);
+      const wasteDiff = beforeSnap.baseline.waste - after.waste;
+      const costDiff = beforeSnap.baseline.costEgp - afterCost;
+
+      aiUndoSnapshot = beforeSnap;
+      document.getElementById('ai-before-stats').textContent =
+        `الهالك ${beforeSnap.baseline.waste.toFixed(1)}% · الاستفادة ${beforeSnap.baseline.utilization.toFixed(1)}% · ${beforeSnap.baseline.totalMeters.toFixed(2)} م · ${beforeSnap.baseline.costEgp.toLocaleString()} ج.م`;
+      document.getElementById('ai-after-stats').textContent =
+        `الهالك ${after.waste.toFixed(1)}% · الاستفادة ${after.utilization.toFixed(1)}% · ${afterMeters.toFixed(2)} م · ${afterCost.toLocaleString()} ج.م`;
+
+      const badgeParts = [];
+      if (wasteDiff > 0.05) badgeParts.push(`تقليل الهالك ${wasteDiff.toFixed(1)}%`);
+      if (costDiff > 0) badgeParts.push(`توفير ${costDiff.toLocaleString()} ج.م`);
+      document.getElementById('ai-savings-badge').textContent =
+        badgeParts.length > 0 ? badgeParts.join(' · ') : 'تم تطبيق أفضل تعشيق متاح';
+
+      const appliedUl = document.getElementById('ai-applied-list');
+      appliedUl.replaceChildren(...appliedLines.map(line => {
+        const li = document.createElement('li');
+        li.textContent = line;
+        return li;
+      }));
+      document.getElementById('ai-compare-bar')?.classList.remove('hidden');
 
       document.getElementById('ai-advisor-headline').textContent = data.headline || '';
       const explEl = document.getElementById('ai-advisor-explanation');
@@ -887,10 +1020,15 @@ function bindEvents() {
       }));
       document.getElementById('ai-advisor-box').classList.remove('hidden');
       window.lucide?.createIcons();
+      showToast(
+        costDiff > 0
+          ? `اكتمل التعشيق الذكي: توفير ${costDiff.toLocaleString()} ج.م (${wasteDiff.toFixed(1)}% أقل هالك)!`
+          : 'اكتمل التعشيق الذكي — يمكنك مراجعة النتيجة أو التراجع'
+      );
     } catch (_) {
       showToast('تعذر الاتصال بالخادم');
     } finally {
-      if (btn) btn.disabled = false;
+      if (btn && !nestRunning) btn.disabled = false;
     }
   });
 

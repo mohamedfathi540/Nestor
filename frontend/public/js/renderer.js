@@ -1,8 +1,8 @@
 import {
   state, saveState, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261214';
-import { nestBatch, transformPoly } from './nesting-engine.js?v=20261214';
+} from './state.js?v=20261214b';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214b';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -337,18 +337,7 @@ export function renderGroupPills() {
   optSel.replaceChildren(prodGroup, fabGroup);
 }
 
-export function runAndRenderNesting(quality = 'standard') {
-  const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
-  const res = nestBatch(
-    state.layoutMode,
-    groupKey,
-    state.rollWidthCm,
-    state.selvageCm,
-    state.spacingCm,
-    state.truePoly,
-    state.allow180Global,
-    { quality }
-  );
+export function renderNestingResult(res, badgeOverride = null) {
   state.lastResult = res;
 
   const markerMeters = res.markerLengthCm / 100;
@@ -366,13 +355,31 @@ export function runAndRenderNesting(quality = 'standard') {
   document.getElementById('kpi-pcs-sub').textContent = `${costPerUnit.toFixed(1)} EGP / unit · ${res.placed.length} pcs/lay`;
 
   document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
-  document.getElementById('marker-engine-badge').textContent = state.truePoly
-    ? (quality === 'deep' ? 'True Polygon · Deep Optimal' : 'True Polygon · Multi-Pass')
-    : 'Bounding-Box Mode';
+  document.getElementById('marker-engine-badge').textContent = badgeOverride || (
+    state.truePoly ? 'True Polygon · LNS Bitset' : 'Bounding-Box Mode'
+  );
   document.getElementById('marker-layer-badge').textContent = `1-Layer Marker (${markerMeters.toFixed(2)} m) × ${res.layers} layers`;
 
   renderMarkerSVG(res);
   return res;
+}
+
+export function runAndRenderNesting(quality = 'standard') {
+  const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+  const res = nestBatch(
+    state.layoutMode,
+    groupKey,
+    state.rollWidthCm,
+    state.selvageCm,
+    state.spacingCm,
+    state.truePoly,
+    state.allow180Global,
+    { quality, allow90Global: state.allow90Global }
+  );
+  const badge = state.truePoly
+    ? (quality === 'deep' ? 'True Polygon · AccuNest LNS' : 'True Polygon · LNS Bitset')
+    : 'Bounding-Box Mode';
+  return renderNestingResult(res, badge);
 }
 
 function renderMarkerSVG(res) {
@@ -423,16 +430,17 @@ function renderMarkerSVG(res) {
     const p = item.pattern;
     seenPatterns.set(p.id, p);
     const pts = transformPoly(p.poly, p.widthCm * scale, p.heightCm * scale, item.angle);
+    const { w: rotW, h: rotH } = getRotatedDims(p.widthCm * scale, p.heightCm * scale, item.angle);
     const ox = padL + item.xCm * scale;
     const oy = padT + selvPx + item.yCm * scale;
     const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(ox + x).toFixed(1)} ${(oy + y).toFixed(1)}`).join(' ') + ' Z';
-    const cx = ox + (p.widthCm * scale) / 2;
-    const cy = oy + (p.heightCm * scale) / 2;
+    const cx = ox + rotW / 2;
+    const cy = oy + rotH / 2;
     const arrow = p.orientation === 'vertical' ? '↕' : '↔';
 
     html += `<g class="placed-piece cursor-pointer" data-pidx="${idx}">`;
     html += `<path d="${d}" fill="${p.color}" fill-opacity="${isDark ? '0.32' : '0.22'}" stroke="${p.color}" stroke-width="1.5"/>`;
-    if (p.widthCm * scale > 28 && p.heightCm * scale > 22) {
+    if (rotW > 28 && rotH > 22) {
       html += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${labelPrimary}">${p.id}</text>`;
       html += `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${labelSecondary}">${arrow} ${item.angle}°</text>`;
     }

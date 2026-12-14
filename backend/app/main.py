@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from .database import init_db, load_full_state, save_full_state, seed_defaults
 from .digitizer import extract_polygon_from_bytes
 from .nester import nest_batch_python
-from .ai_assistant import is_ai_configured, ai_read_pattern_photo, ai_advise_waste, ai_parse_order
+from .ai_assistant import is_ai_configured, ai_read_pattern_photo, ai_advise_waste, ai_perfect_nest_strategy, ai_parse_order
 
 app = FastAPI(title="PSF API", version="2.0.0")
 
@@ -153,6 +153,16 @@ def api_ai_advise(summary: Dict[str, Any]):
         return ai_advise_waste(summary)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI Advisor error: {exc}")
+
+
+@app.post("/api/ai/perfect-nest")
+def api_ai_perfect_nest(payload: Dict[str, Any]):
+    if not is_ai_configured():
+        raise HTTPException(status_code=400, detail="GEMINI_API_KEY is not set in .env")
+    try:
+        return ai_perfect_nest_strategy(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI Perfect Nest error: {exc}")
 
 
 @app.post("/api/ai/parse-order")

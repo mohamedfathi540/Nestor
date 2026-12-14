@@ -410,6 +410,10 @@
                 <input id="chk-allow-180" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                 <span>Allow 180° Flip (locks Velvet to 0°)</span>
               </label>
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none" title="Enable 90°/270° rotation for non-directional or square-stretch fabrics">
+                <input id="chk-allow-90" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                <span>Allow 90° Rotation (non-directional)</span>
+              </label>
             </div>
 
             <button type="button" id="btn-run-nest" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2">
@@ -562,6 +566,19 @@
               <p id="ai-advisor-headline" class="font-bold leading-relaxed"></p>
               <p id="ai-advisor-explanation" class="text-xs sm:text-sm text-indigo-900 leading-relaxed"></p>
               <ul id="ai-advisor-tips" class="list-disc pr-5 space-y-1.5 text-indigo-900 leading-relaxed"></ul>
+            </div>
+
+            <div id="nest-progress-bar" dir="rtl" class="hidden mx-4 mt-3 p-3 rounded-xl bg-blue-50 border border-blue-200 space-y-2 text-xs no-print">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="nest-progress-text" class="font-bold text-blue-800 flex items-center gap-1.5">
+                  <i data-lucide="cpu" class="w-4 h-4 animate-pulse"></i>
+                  <span>جاري البحث عن أفضل تعشيق...</span>
+                </span>
+                <button type="button" id="btn-stop-nest" class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold transition">إيقاف واعتماد الأفضل</button>
+              </div>
+              <div class="w-full h-2 rounded-full bg-blue-100 overflow-hidden">
+                <div id="nest-progress-fill" class="h-full bg-blue-600 transition-all duration-150" style="width: 5%"></div>
+              </div>
             </div>
 
             <div class="p-4 bg-slate-100/70 canvas-scroll">
@@ -783,6 +800,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261214"></script>
+  <script type="module" src="js/app.js?v=20261214b"></script>
 </body>
 </html>

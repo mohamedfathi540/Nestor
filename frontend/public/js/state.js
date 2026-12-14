@@ -18,6 +18,7 @@ export const state = {
   costPerMeter: 120,
   truePoly: true,
   allow180Global: true,
+  allow90Global: false,
   lastResult: null,
   optChart: null,
   digitizerPoly: [[0, 0], [1, 0], [1, 1], [0, 1]]

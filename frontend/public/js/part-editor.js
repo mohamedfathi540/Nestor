@@ -1,6 +1,6 @@
-import { state, saveState } from './state.js?v=20261214';
-import { showToast, renderPatternLibrary, runAndRenderNesting } from './renderer.js?v=20261214';
-import { makePartSourceKey, loadPartSource, savePartSource } from './part-sources.js?v=20261214';
+import { state, saveState } from './state.js?v=20261214b';
+import { showToast, renderPatternLibrary, runAndRenderNesting } from './renderer.js?v=20261214b';
+import { makePartSourceKey, loadPartSource, savePartSource } from './part-sources.js?v=20261214b';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
