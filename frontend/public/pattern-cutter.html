@@ -81,11 +81,6 @@
         </label>
         <input id="photoInput" type="file" accept="image/*" class="hidden" />
 
-        <button id="btnDemoPhoto" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
-          <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
-          <span>Demo Photo</span>
-        </button>
-
         <button id="btnHeaderSendToNestor" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
           <i data-lucide="send" class="w-4 h-4"></i>
           <span>Add to Nestor</span>
@@ -291,10 +286,18 @@
 
         <div class="relative bg-slate-900 flex items-center justify-center min-h-[340px] max-h-[62vh] overflow-hidden select-none">
           <canvas id="sourceCanvas" class="max-w-full max-h-[62vh] w-auto h-auto block cursor-pointer touch-none"></canvas>
-          <div id="emptyOverlay" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-6 text-center">
-            <i data-lucide="upload-cloud" class="w-10 h-10 mb-2 text-blue-400"></i>
-            <p class="font-semibold text-sm">Drop a photo with all your pattern pieces here</p>
-            <p class="text-xs text-slate-400 mt-1">Place a ruler or A4 paper next to the pieces for instant exact cm measurement</p>
+          <div id="emptyOverlay" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-6 text-center gap-3">
+            <div class="w-14 h-14 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+              <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+            </div>
+            <div>
+              <p class="font-bold text-base text-white">Upload your pattern photo</p>
+              <p class="text-xs text-slate-400 mt-1 max-w-md">Drag &amp; drop any pattern photo, digital pattern sheet, or line drawing here — or click below to browse</p>
+            </div>
+            <label for="photoInput" class="cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-md transition">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Choose Pattern Photo</span>
+            </label>
           </div>
         </div>
 
@@ -495,7 +498,7 @@
 
   const state = {
     img: null,
-    imgName: 'demo_curved_patterns_with_ruler.png',
+    imgName: '',
     procScale: 1,
     procW: 0,
     procH: 0,
@@ -538,7 +541,6 @@
   // DOM References
   const el = {
     photoInput: document.getElementById('photoInput'),
-    btnDemoPhoto: document.getElementById('btnDemoPhoto'),
     btnExportJson: document.getElementById('btnExportJson'),
     btnHeaderSendToNestor: document.getElementById('btnHeaderSendToNestor'),
     btnSendToNestor: document.getElementById('btnSendToNestor'),
@@ -634,188 +636,6 @@
     toastTimer = setTimeout(() => {
       el.toast.classList.add('opacity-0', 'translate-y-2');
     }, 2800);
-  }
-
-  // ---------- 1. Demo Photo Generator (Curved Butterfly Spacer + HT204 + 30cm Ruler on Tile Table) ----------
-  function generateDemoImage() {
-    const c = document.createElement('canvas');
-    c.width = 1400;
-    c.height = 960;
-    const ctx = c.getContext('2d');
-
-    // Reflective tile table (simulating real noisy shop-floor tile lines)
-    const bgGrad = ctx.createLinearGradient(0, 0, c.width, c.height);
-    bgGrad.addColorStop(0, '#7c6555');
-    bgGrad.addColorStop(0.5, '#6b6a64');
-    bgGrad.addColorStop(1, '#5d534a');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, c.width, c.height);
-
-    // Light ceramic grout lines (the exact noise that broke simple thresholds)
-    ctx.strokeStyle = 'rgba(205, 195, 182, 0.55)';
-    ctx.lineWidth = 5;
-    for (let x = -300; x < c.width + 300; x += 150) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + 360, c.height);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(x + 360, 0);
-      ctx.lineTo(x, c.height);
-      ctx.stroke();
-    }
-
-    function drawCardboard(drawPathFn, cx, cy, angleDeg, drawNotesFn) {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate((angleDeg * Math.PI) / 180);
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetX = 5;
-      ctx.shadowOffsetY = 8;
-      ctx.fillStyle = '#f2ede9';
-      drawPathFn(ctx);
-      ctx.fill('evenodd');
-      ctx.restore();
-
-      const pGrad = ctx.createLinearGradient(-220, -200, 220, 200);
-      pGrad.addColorStop(0, '#f7f3ef');
-      pGrad.addColorStop(1, '#eae3dc');
-      ctx.fillStyle = pGrad;
-      drawPathFn(ctx);
-      ctx.fill('evenodd');
-
-      ctx.strokeStyle = '#9b8fb8';
-      ctx.lineWidth = 1.6;
-      drawPathFn(ctx);
-      ctx.stroke();
-
-      if (drawNotesFn) drawNotesFn(ctx);
-      ctx.restore();
-    }
-
-    // Curved Butterfly Spacer (HT502, ~25 x 24 cm at 12 px/cm -> 300 x 288 px)
-    drawCardboard(
-      (g) => {
-        g.beginPath();
-        g.moveTo(0, -110);
-        g.bezierCurveTo(60, -145, 155, -165, 155, -60);
-        g.bezierCurveTo(155, 40, 88, 148, 0, 150);
-        g.bezierCurveTo(-88, 148, -155, 40, -155, -60);
-        g.bezierCurveTo(-155, -165, -60, -145, 0, -110);
-        g.closePath();
-      },
-      310, 310, 0,
-      (g) => {
-        g.fillStyle = '#4f5a8f';
-        g.font = '20px sans-serif';
-        g.fillText('فاصل فراشه', -55, -65);
-        g.font = '24px sans-serif';
-        g.fillText('HT 502', -36, 48);
-        g.strokeStyle = '#4f5a8f';
-        g.lineWidth = 1.6;
-        g.beginPath();
-        g.moveTo(-95, -5);
-        g.lineTo(95, -5);
-        g.stroke();
-        g.font = '15px sans-serif';
-        g.fillText('اتجاه الليكرا', 25, -15);
-      }
-    );
-
-    // Coccyx Base with keyhole (HT204-2)
-    drawCardboard(
-      (g) => {
-        g.beginPath();
-        g.moveTo(0, -165);
-        g.bezierCurveTo(150, -145, 200, -90, 200, 40);
-        g.bezierCurveTo(200, 145, 155, 165, 0, 160);
-        g.bezierCurveTo(-155, 165, -200, 145, -200, 40);
-        g.bezierCurveTo(-200, -90, -150, -145, 0, -165);
-        g.closePath();
-        g.moveTo(0, -75);
-        g.bezierCurveTo(24, -75, 18, -30, 26, 25);
-        g.bezierCurveTo(32, 75, -32, 75, -26, 25);
-        g.bezierCurveTo(-18, -30, -24, -75, 0, -75);
-        g.closePath();
-      },
-      860, 310, 0,
-      (g) => {
-        g.fillStyle = '#4f5a8f';
-        g.font = '18px sans-serif';
-        g.fillText('قاعدة عصعص', 55, -20);
-        g.fillText('HT 204-S', 55, 22);
-      }
-    );
-
-    // Curved Velvet Side Band (HT204-1)
-    drawCardboard(
-      (g) => {
-        g.beginPath();
-        g.moveTo(-250, -65);
-        g.quadraticCurveTo(-150, 15, 0, -8);
-        g.quadraticCurveTo(150, 15, 250, -65);
-        g.lineTo(232, 48);
-        g.lineTo(-232, 48);
-        g.closePath();
-      },
-      420, 720, 0,
-      (g) => {
-        g.fillStyle = '#4f5a8f';
-        g.font = 'italic 18px sans-serif';
-        g.fillText('SAMPLE-01  قطعة قماش', -75, 24);
-      }
-    );
-
-    // Draw a realistic dark 30 cm reference ruler on the right bottom (30 cm * 12 px/cm = 360 px)
-    ctx.save();
-    ctx.translate(820, 720);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(0, 0, 390, 54);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(0, 0, 390, 54);
-    ctx.fillStyle = '#f8fafc';
-    ctx.strokeStyle = '#f8fafc';
-    ctx.font = 'bold 11px monospace';
-    for (let cm = 0; cm <= 30; cm++) {
-      const rx = 15 + cm * 12;
-      const tickH = cm % 5 === 0 ? 18 : 10;
-      ctx.beginPath();
-      ctx.moveTo(rx, 0);
-      ctx.lineTo(rx, tickH);
-      ctx.stroke();
-      if (cm % 5 === 0) {
-        ctx.fillText(String(cm), rx - (cm >= 10 ? 7 : 3), 32);
-      }
-    }
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = 'bold 12px Inter, sans-serif';
-    ctx.fillText('30 cm Reference Ruler (drag Ruler Calibrate across 0 → 30)', 16, 48);
-    ctx.restore();
-
-    const img = new Image();
-    img.onload = () => {
-      state.img = img;
-      state.imgName = 'demo_curved_patterns_with_ruler.png';
-      state.pxPerCm = 12.0; // Exact 12 px/cm matching the 30 cm ruler
-      state.pxPerCmX = 12.0;
-      state.pxPerCmY = 12.0;
-      state.eraseMask = null;
-      state.keepMask = null;
-      state.brushHistory = [];
-      state.rulerLine = null;
-      state.measurements = [];
-      state.nextMeasureNum = 1;
-      el.inputProductCode.value = 'SAMPLE-01';
-      el.nestorProductName.value = 'SAMPLE-01';
-      el.inputProductName.value = 'Sample Pattern Set';
-      runDetection();
-      showToast('Demo photo loaded with 30 cm ruler — curves extracted cleanly');
-    };
-    img.src = c.toDataURL('image/png');
   }
 
   // ---------- 2. Noise-Resistant Segmentation + Curve Smoothing ----------
@@ -2995,7 +2815,6 @@
     if (file) handleImageFile(file);
   });
 
-  el.btnDemoPhoto.addEventListener('click', generateDemoImage);
   el.btnExportJson.addEventListener('click', exportPatternNestJson);
   el.btnExportAllPng.addEventListener('click', downloadAllPngs);
   el.btnContactSheet.addEventListener('click', downloadContactSheet);
@@ -3491,7 +3310,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     if (window.lucide) lucide.createIcons();
     syncThemeUI();
-    generateDemoImage();
+    renderAll();
     loadNestorMaterials();
   });
 })();
