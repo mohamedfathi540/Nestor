@@ -1,13 +1,79 @@
 import {
   state, saveState, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js';
-import { nestBatch, transformPoly } from './nesting-engine.js';
+} from './state.js?v=20261213';
+import { nestBatch, transformPoly } from './nesting-engine.js?v=20261213';
 
 let _onEditMaterial = null;
+let _onEditPartShape = null;
 
 export function setEditMaterialHandler(handler) {
   _onEditMaterial = handler;
+}
+
+export function setEditPartShapeHandler(handler) {
+  _onEditPartShape = handler;
+}
+
+export function deleteMaterialByName(name) {
+  if (!name) return false;
+  const inList = state.materials.some(m => m.name === name);
+  const inPatterns = state.patterns.some(p => p.fabric === name);
+  if (!inList && !inPatterns) return false;
+  if (inList && state.materials.length <= 1) {
+    showToast('Cannot delete the last remaining fabric material');
+    return false;
+  }
+
+  if (inList) {
+    state.materials = state.materials.filter(x => x.name !== name);
+  }
+  const fallback = state.materials[0]?.name;
+  if (!fallback) return false;
+  const fallbackMat = getMaterialObj(fallback);
+
+  let reassigned = 0;
+  state.patterns.forEach(p => {
+    if (p.fabric === name) {
+      p.fabric = fallback;
+      if (fallbackMat.allow180 === false) p.allow180 = false;
+      reassigned++;
+    }
+  });
+
+  if (state.activeFabric === name) {
+    applyMaterialToRollControls(fallback);
+  }
+
+  saveState();
+  renderMaterialsBar();
+  renderGroupPills();
+  renderPatternLibrary();
+  runAndRenderNesting();
+  showToast(
+    reassigned > 0
+      ? `Deleted "${name}" (${reassigned} part${reassigned === 1 ? '' : 's'} moved to ${fallback})`
+      : `Deleted fabric material "${name}"`
+  );
+  return true;
+}
+
+export function rotatePattern90(patternId) {
+  const p = state.patterns.find(x => x.id === patternId);
+  if (!p) return null;
+  p.poly = (p.poly || [[0, 0], [1, 0], [1, 1], [0, 1]]).map(([nx, ny]) => [
+    Math.max(0, Math.min(1, Number((1 - ny).toFixed(4)))),
+    Math.max(0, Math.min(1, Number(nx.toFixed(4))))
+  ]);
+  const prevW = p.widthCm;
+  p.widthCm = p.heightCm;
+  p.heightCm = prevW;
+  p.orientation = p.orientation === 'vertical' ? 'horizontal' : 'vertical';
+  saveState();
+  renderPatternLibrary();
+  runAndRenderNesting();
+  showToast(`Rotated "${p.name}" 90° (${p.widthCm}×${p.heightCm} cm · ${p.orientation})`);
+  return p;
 }
 
 function populateSelectOptions(selectEl, options, selectedValue = null) {
@@ -310,25 +376,34 @@ function renderMarkerSVG(res) {
   svg.setAttribute('height', svgH);
   svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
 
+  const isDark = document.documentElement.classList.contains('dark');
+  const rollBg = isDark ? '#1e293b' : '#f8fafc';
+  const rollStroke = isDark ? '#475569' : '#64748b';
+  const selvFill = isDark ? '#334155' : '#e2e8f0';
+  const selvLine = isDark ? '#64748b' : '#94a3b8';
+  const axisColor = isDark ? '#94a3b8' : '#475569';
+  const labelPrimary = isDark ? '#f8fafc' : '#0f172a';
+  const labelSecondary = isDark ? '#cbd5e1' : '#475569';
+
   const selvPx = res.selvageCm * scale;
-  let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" rx="3"/>`;
+  let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.5" rx="3"/>`;
   if (selvPx > 0) {
-    html += `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${selvPx}" fill="#e2e8f0" fill-opacity="0.6"/>`;
-    html += `<rect x="${padL}" y="${padT + rollHpx - selvPx}" width="${rollWpx}" height="${selvPx}" fill="#e2e8f0" fill-opacity="0.6"/>`;
-    html += `<line x1="${padL}" y1="${padT + selvPx}" x2="${padL + rollWpx}" y2="${padT + selvPx}" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1"/>`;
-    html += `<line x1="${padL}" y1="${padT + rollHpx - selvPx}" x2="${padL + rollWpx}" y2="${padT + rollHpx - selvPx}" stroke="#94a3b8" stroke-dasharray="4 3" stroke-width="1"/>`;
+    html += `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${selvPx}" fill="${selvFill}" fill-opacity="0.6"/>`;
+    html += `<rect x="${padL}" y="${padT + rollHpx - selvPx}" width="${rollWpx}" height="${selvPx}" fill="${selvFill}" fill-opacity="0.6"/>`;
+    html += `<line x1="${padL}" y1="${padT + selvPx}" x2="${padL + rollWpx}" y2="${padT + selvPx}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
+    html += `<line x1="${padL}" y1="${padT + rollHpx - selvPx}" x2="${padL + rollWpx}" y2="${padT + rollHpx - selvPx}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
   }
   for (let cm = 0; cm <= displayLenCm; cm += 50) {
     const x = padL + cm * scale;
-    html += `<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT}" stroke="#64748b" stroke-width="1"/>`;
-    html += `<text x="${x}" y="${padT - 10}" text-anchor="middle" font-size="11" fill="#475569">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
+    html += `<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT}" stroke="${rollStroke}" stroke-width="1"/>`;
+    html += `<text x="${x}" y="${padT - 10}" text-anchor="middle" font-size="11" fill="${axisColor}">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
   }
-  html += `<text x="${padL - 8}" y="${padT + rollHpx / 2 + 4}" text-anchor="end" font-size="11" font-weight="600" fill="#475569">${res.rollWidthCm}cm</text>`;
+  html += `<text x="${padL - 8}" y="${padT + rollHpx / 2 + 4}" text-anchor="end" font-size="11" font-weight="600" fill="${axisColor}">${res.rollWidthCm}cm</text>`;
 
   if (res.markerLengthCm > 0) {
     const cutX = padL + res.markerLengthCm * scale;
     html += `<line x1="${cutX}" y1="${padT - 4}" x2="${cutX}" y2="${padT + rollHpx + 4}" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="5 3"/>`;
-    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#dc2626">${(res.markerLengthCm / 100).toFixed(2)}m</text>`;
+    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#f87171">${(res.markerLengthCm / 100).toFixed(2)}m</text>`;
   }
 
   const seenPatterns = new Map();
@@ -344,10 +419,10 @@ function renderMarkerSVG(res) {
     const arrow = p.orientation === 'vertical' ? '↕' : '↔';
 
     html += `<g class="placed-piece cursor-pointer" data-pidx="${idx}">`;
-    html += `<path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="1.5"/>`;
+    html += `<path d="${d}" fill="${p.color}" fill-opacity="${isDark ? '0.32' : '0.22'}" stroke="${p.color}" stroke-width="1.5"/>`;
     if (p.widthCm * scale > 28 && p.heightCm * scale > 22) {
-      html += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">${p.id}</text>`;
-      html += `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#475569">${arrow} ${item.angle}°</text>`;
+      html += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${labelPrimary}">${p.id}</text>`;
+      html += `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${labelSecondary}">${arrow} ${item.angle}°</text>`;
     }
     html += '</g>';
   });
@@ -359,8 +434,34 @@ function renderMarkerSVG(res) {
   svg.innerHTML = html;
   svg.querySelectorAll('.placed-piece').forEach(g => g.addEventListener('click', () => {
     const item = res.placed[parseInt(g.dataset.pidx, 10)];
+    const p = state.patterns.find(x => x.id === item.pattern.id) || item.pattern;
     const insp = document.getElementById('piece-inspector');
-    insp.textContent = `Selected: ${item.pattern.name} [${item.pattern.fabric}] · X = ${item.xCm.toFixed(1)} cm, Y = ${(item.yCm + res.selvageCm).toFixed(1)} cm · Rot ${item.angle}°`;
+    const infoSpan = document.createElement('span');
+    infoSpan.textContent = `${p.id} (${p.name}) [${p.fabric}] · X=${item.xCm.toFixed(1)}, Y=${(item.yCm + res.selvageCm).toFixed(1)} cm · ${item.angle}°`;
+
+    const isPaired = Boolean(p.pairOpposite);
+    const pairBtn = document.createElement('button');
+    pairBtn.type = 'button';
+    pairBtn.className = isPaired
+      ? 'ml-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1'
+      : 'ml-2 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1';
+    pairBtn.textContent = isPaired
+      ? `⇄ ${p.id}: Opposite 0°/180° ON (Click to Lock 0°)`
+      : `⇄ Pair ${p.id} Opposite (0°/180°)`;
+    pairBtn.addEventListener('click', () => {
+      p.pairOpposite = !p.pairOpposite;
+      if (p.pairOpposite) p.allow180 = true;
+      saveState();
+      renderPatternLibrary();
+      runAndRenderNesting();
+      showToast(
+        p.pairOpposite
+          ? `Enabled opposite 0°/180° pairing for ${p.id} to minimize waste`
+          : `Disabled opposite override for ${p.id}`
+      );
+    });
+
+    insp.replaceChildren(infoSpan, pairBtn);
     insp.classList.add('text-blue-700');
   }));
 
@@ -410,23 +511,14 @@ export function renderMaterialsBar() {
     if (state.materials.length > 1) {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.title = `Remove ${m.name}`;
+      delBtn.title = `Delete ${m.name}`;
       delBtn.className = 'text-slate-400 hover:text-rose-600 p-0.5 rounded transition';
       const delIcon = document.createElement('i');
-      delIcon.setAttribute('data-lucide', 'x');
+      delIcon.setAttribute('data-lucide', 'trash-2');
       delIcon.className = 'w-3.5 h-3.5';
       delBtn.appendChild(delIcon);
       delBtn.addEventListener('click', () => {
-        state.materials = state.materials.filter(x => x.name !== m.name);
-        if (state.activeFabric === m.name && state.materials.length > 0) {
-          applyMaterialToRollControls(state.materials[0].name);
-        }
-        saveState();
-        renderMaterialsBar();
-        renderGroupPills();
-        renderPatternLibrary();
-        runAndRenderNesting();
-        showToast(`Removed material ${m.name}`);
+        deleteMaterialByName(m.name);
       });
       chip.appendChild(delBtn);
     }
@@ -439,6 +531,13 @@ export function renderMaterialsBar() {
   populateSelectOptions(document.getElementById('dig-fabric'), fabrics);
   populateSelectOptions(document.getElementById('new-prod-fabric'), fabrics);
   syncRollMaterialSelect();
+  const delRollMatBtn = document.getElementById('btn-delete-roll-material');
+  if (delRollMatBtn) {
+    const canDel = state.materials.length > 1;
+    delRollMatBtn.disabled = !canDel;
+    delRollMatBtn.classList.toggle('opacity-40', !canDel);
+    delRollMatBtn.classList.toggle('cursor-not-allowed', !canDel);
+  }
   window.lucide?.createIcons();
 }
 
@@ -454,19 +553,47 @@ export function renderPatternLibrary() {
     const inOrder = Boolean(getOrderItem(prod));
 
     const partsHtml = parts.map(p => {
-      const aspect = p.widthCm / Math.max(1, p.heightCm);
-      const boxW = aspect >= 1 ? 104 : Math.max(24, 104 * aspect);
-      const boxH = aspect >= 1 ? Math.max(24, 104 / aspect) : 104;
-      const ox = (120 - boxW) / 2, oy = (100 - boxH) / 2;
-      const d = p.poly.map(([nx, ny], i) => `${i === 0 ? 'M' : 'L'} ${(ox + nx * boxW).toFixed(1)} ${(oy + ny * boxH).toFixed(1)}`).join(' ') + ' Z';
+      const svgW = 164, svgH = 116, pad = 12;
+      const maxW = svgW - pad * 2, maxH = svgH - pad * 2;
+      const wCm = Math.max(0.5, Number(p.widthCm) || 1);
+      const hCm = Math.max(0.5, Number(p.heightCm) || 1);
+      const poly = Array.isArray(p.poly) && p.poly.length >= 3 ? p.poly : [[0, 0], [1, 0], [1, 1], [0, 1]];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [nx, ny] of poly) {
+        if (nx < minX) minX = nx;
+        if (nx > maxX) maxX = nx;
+        if (ny < minY) minY = ny;
+        if (ny > maxY) maxY = ny;
+      }
+      const spanX = Math.max(0.001, maxX - minX);
+      const spanY = Math.max(0.001, maxY - minY);
+      const scale = Math.min(maxW / wCm, maxH / hCm);
+      const boxW = Math.max(12, wCm * scale);
+      const boxH = Math.max(12, hCm * scale);
+      const ox = (svgW - boxW) / 2;
+      const oy = (svgH - boxH) / 2;
+      const d = poly.map(([nx, ny], i) => {
+        const px = ox + ((nx - minX) / spanX) * boxW;
+        const py = oy + ((ny - minY) / spanY) * boxH;
+        return `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
+      }).join(' ') + ' Z';
+
       return `
         <div class="bg-slate-50/80 rounded-xl border border-slate-200 p-3 flex flex-col gap-2.5">
           <div class="flex items-center justify-between gap-2">
             <input type="text" value="${p.name}" data-edit-name="${p.id}" class="flex-1 min-w-0 bg-white rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900">
-            <button type="button" data-del-pat="${p.id}" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+            <button type="button" data-del-pat="${p.id}" title="Delete part" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
           </div>
-          <div class="bg-white rounded-lg border border-slate-100 flex items-center justify-center py-1.5">
-            <svg width="120" height="100" viewBox="0 0 120 100"><path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="2"/></svg>
+          <div class="part-preview-box bg-white rounded-lg border border-slate-100 flex items-center justify-center py-2 px-2">
+            <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[164px] h-[116px] block"><path d="${d}" fill="${p.color}" fill-opacity="0.22" stroke="${p.color}" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-rot90-pat="${p.id}" title="Rotate 90° to match Lycra / stretch direction" class="flex-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-semibold text-slate-700 transition flex items-center justify-center gap-1">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i> Rotate 90°
+            </button>
+            <button type="button" data-edit-shape="${p.id}" title="Edit shape, remove background noise &amp; tune smoothing" class="flex-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-[11px] font-semibold text-indigo-700 transition flex items-center justify-center gap-1">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Edit Shape
+            </button>
           </div>
           <div>
             <label class="text-[10px] text-slate-400 block mb-0.5">Fabric Material</label>
@@ -479,15 +606,20 @@ export function renderPatternLibrary() {
             <div><label class="text-[10px] text-slate-400 block">Wid (cm)</label><input type="number" step="0.5" min="1" value="${p.heightCm}" data-edit-h="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
             <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" max="20" value="${p.qtyPerUnit}" data-edit-q="${p.id}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
           </div>
-          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-2">
+          <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-1.5 flex-wrap">
             <select data-edit-orient="${p.id}" class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600">
               <option value="horizontal" ${p.orientation === 'horizontal' ? 'selected' : ''}>↔ Horizontal</option>
               <option value="vertical" ${p.orientation === 'vertical' ? 'selected' : ''}>↕ Vertical</option>
             </select>
-            <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap">
-              <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${p.id}" class="rounded border-slate-300 text-blue-600">
-              <span>${p.allow180 ? '0°/180°' : '0° Lock'}</span>
-            </label>
+            <div class="flex items-center gap-2">
+              <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap" title="Allow 180° flip when fabric permits">
+                <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${p.id}" class="rounded border-slate-300 text-blue-600">
+                <span>${p.allow180 ? '0°/180°' : '0° Lock'}</span>
+              </label>
+              <button type="button" data-toggle-pair="${p.id}" title="Pair copies of this part opposite each other (0° + 180°) for minimum waste, even on directional fabrics" class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition whitespace-nowrap ${p.pairOpposite ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300'}">
+                ⇄ ${p.pairOpposite ? 'Opposite ON' : 'Pair Opposite'}
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -578,7 +710,30 @@ export function renderPatternLibrary() {
   }));
   grid.querySelectorAll('[data-edit-180]').forEach(el => el.addEventListener('change', () => {
     const p = state.patterns.find(x => x.id === el.dataset.edit180);
-    if (p) { p.allow180 = el.checked; saveState(); renderPatternLibrary(); runAndRenderNesting(); }
+    if (p) {
+      p.allow180 = el.checked;
+      if (!el.checked) p.pairOpposite = false;
+      saveState(); renderPatternLibrary(); runAndRenderNesting();
+    }
+  }));
+  grid.querySelectorAll('[data-toggle-pair]').forEach(btn => btn.addEventListener('click', () => {
+    const p = state.patterns.find(x => x.id === btn.dataset.togglePair);
+    if (p) {
+      p.pairOpposite = !p.pairOpposite;
+      if (p.pairOpposite) p.allow180 = true;
+      saveState(); renderPatternLibrary(); runAndRenderNesting();
+      showToast(
+        p.pairOpposite
+          ? `Paired ${p.id} opposite (0°/180°) for tighter interlocking`
+          : `Turned off opposite pairing for ${p.id}`
+      );
+    }
+  }));
+  grid.querySelectorAll('[data-rot90-pat]').forEach(btn => btn.addEventListener('click', () => {
+    rotatePattern90(btn.dataset.rot90Pat);
+  }));
+  grid.querySelectorAll('[data-edit-shape]').forEach(btn => btn.addEventListener('click', () => {
+    if (_onEditPartShape) _onEditPartShape(btn.dataset.editShape);
   }));
   grid.querySelectorAll('[data-del-pat]').forEach(btn => btn.addEventListener('click', () => {
     state.patterns = state.patterns.filter(x => x.id !== btn.dataset.delPat);
@@ -623,6 +778,9 @@ export function runRollWidthOptimizer(switchTab) {
     showToast(`Applied ${state.rollWidthCm} cm roll width`);
   }));
 
+  const isDark = document.documentElement.classList.contains('dark');
+  const tickColor = isDark ? '#94a3b8' : '#475569';
+  const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.2)';
   const ctx = document.getElementById('opt-chart').getContext('2d');
   if (state.optChart) state.optChart.destroy();
   state.optChart = new window.Chart(ctx, {
@@ -636,8 +794,11 @@ export function runRollWidthOptimizer(switchTab) {
     },
     options: {
       responsive: true, maintainAspectRatio: false,
-      scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, max: 100, ticks: { callback: v => `${v}%` } } },
-      plugins: { legend: { position: 'bottom' } }
+      scales: {
+        x: { stacked: true, grid: { display: false }, ticks: { color: tickColor } },
+        y: { stacked: true, max: 100, grid: { color: gridColor }, ticks: { color: tickColor, callback: v => `${v}%` } }
+      },
+      plugins: { legend: { position: 'bottom', labels: { color: tickColor } } }
     }
   });
 }

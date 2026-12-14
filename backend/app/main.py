@@ -73,17 +73,33 @@ def reset_state():
     return load_full_state()
 
 
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB (matches Nginx client_max_body_size)
+
+
 @app.post("/api/digitize")
 async def digitize_photo(
     file: UploadFile = File(...),
     orientation: str = Form("horizontal"),
     threshold: Optional[int] = Form(None),
+    precision: Optional[float] = Form(None),
 ):
     raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded image exceeds 25 MB limit")
+
+    # Pass raw bytes directly to preserve RGBA alpha channels (no re-encoding)
+    kwargs: Dict[str, Any] = {"orientation": orientation, "threshold": threshold}
+    if precision is not None:
+        kwargs["precision"] = max(0.0002, min(0.05, float(precision)))
+
     try:
-        return extract_polygon_from_bytes(raw, orientation=orientation, threshold=threshold)
-    except Exception as exc:
+        return extract_polygon_from_bytes(raw, **kwargs)
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Failed to extract polygon from uploaded image")
 
 
 @app.post("/api/nest")
@@ -108,8 +124,15 @@ async def api_ai_read_pattern(
     orientation: str = Form("horizontal"),
 ):
     raw = await file.read()
-    # Always run Python OpenCV contour extraction
-    cv_res = extract_polygon_from_bytes(raw, orientation=orientation)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded image file is empty")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded image exceeds 25 MB limit")
+    # Always run Python OpenCV contour extraction directly on raw bytes (preserves PNG alpha)
+    try:
+        cv_res = extract_polygon_from_bytes(raw, orientation=orientation)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if not is_ai_configured():
         return {"aiUsed": False, "cv": cv_res, "message": "Add GEMINI_API_KEY in .env to enable AI label reading."}
 

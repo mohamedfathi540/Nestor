@@ -285,7 +285,7 @@ kill_previous
 # Step 1: Docker Infrastructure (Nginx Dev Gateway)
 # ---------------------------------------------------------------------------
 step "1/5 Starting Docker infrastructure (psf_nginx_dev on port ${PORT_NGINX})..."
-PORT_NGINX="$PORT_NGINX" docker compose -f "$COMPOSE_FILE" up -d --remove-orphans
+PORT_NGINX="$PORT_NGINX" docker compose -f "$COMPOSE_FILE" up -d --force-recreate --remove-orphans
 
 NGINX_READY=0
 for _ in $(seq 1 30); do

@@ -50,6 +50,17 @@ export async function loadInitialData() {
   defaults.materials = mats;
   defaults.patterns = pats;
   defaults.orderItems = orders;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && Array.isArray(saved.patterns) && saved.patterns.length > 0) {
+      state.materials = Array.isArray(saved.materials) && saved.materials.length > 0 ? saved.materials : structuredClone(mats);
+      state.patterns = saved.patterns;
+      state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : structuredClone(orders);
+      return;
+    }
+  } catch (_) {}
+
   state.materials = structuredClone(mats);
   state.patterns = structuredClone(pats);
   state.orderItems = structuredClone(orders);

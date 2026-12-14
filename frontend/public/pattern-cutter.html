@@ -1,0 +1,3194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PatternCut Studio — Multi-Part Pattern Extractor, Cleaner &amp; Ruler Calibrator</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('psf_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="css/styles.css?v=20261208b" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .checkerboard {
+      background-color: #f1f5f9;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+    }
+    input[type="range"] {
+      accent-color: #2563eb;
+    }
+    .part-card.selected {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="scissors" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">
+            PatternCut Studio
+          </h1>
+          <p class="text-[11px] text-slate-500 hidden sm:block">
+            Clean curve extraction, noise-eraser brush &amp; 2-point ruler calibration for PSF
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="photoInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Upload Photo</span>
+        </label>
+        <input id="photoInput" type="file" accept="image/*" class="hidden" />
+
+        <button id="btnDemoPhoto" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
+          <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+          <span>Demo Photo</span>
+        </button>
+
+        <button id="btnHeaderSendToPsf" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="send" class="w-4 h-4"></i>
+          <span>Add to PSF</span>
+        </button>
+
+        <button id="btnExportJson" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="braces" class="w-4 h-4"></i>
+          <span>Export JSON</span>
+        </button>
+
+        <button id="btnExportAllPng" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Download All PNGs</span>
+        </button>
+
+        <button id="btnThemeToggle" type="button" title="Toggle Dark / Light Mode" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
+          <span id="themeToggleIcon" class="inline-flex items-center"><i data-lucide="moon" class="w-4 h-4"></i></span>
+          <span id="themeToggleLabel" class="hidden sm:inline">Dark</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Column: Source Photo + Detection & Calibration Controls (7 cols on lg) -->
+    <section class="lg:col-span-7 flex flex-col gap-4 min-w-0">
+
+      <!-- Detection & Noise Removal Control Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">1. Noise-Free Detection &amp; Ruler Tools</span>
+            <span id="detectedCountBadge" class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">0 parts found</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnRulerMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="Draw a line on any ruler, A4 sheet, or known straight span to auto-measure all curved parts">
+              <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+              <span>Ruler Calibrate</span>
+            </button>
+            <button id="btnEraseMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition" title="Brush over extra glare, table tiles, or unwanted pieces to erase them">
+              <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+              <span>Erase Noise</span>
+            </button>
+            <button id="btnRestoreMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition" title="Paint back shadowed or cut-off areas of a pattern part">
+              <i data-lucide="paintbrush" class="w-3.5 h-3.5"></i>
+              <span>Restore Part</span>
+            </button>
+            <button id="btnManualBox" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="crop" class="w-3.5 h-3.5"></i>
+              <span>+ Manual Box</span>
+            </button>
+            <button id="btnToggleMask" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+              <span>Show Mask</span>
+            </button>
+            <button id="btnResetSettings" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs font-medium transition">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>Reset</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Contextual Multi-Dimension Ruler Calibration Bar (supports unlimited lengths & widths) -->
+        <div id="rulerBar" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-2.5 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="font-bold text-amber-900">📏 Multi-Dimension Ruler:</span>
+              <span id="rulerPxReadout" class="font-mono text-amber-800">Drag across any length or width on a part, enter its real cm, and click + Add Dimension</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <input id="inputRulerCm" type="number" step="0.1" min="0.5" value="20" class="w-20 px-2 py-1 rounded-md border border-amber-300 bg-white font-mono font-bold text-slate-900 text-xs" />
+              <span class="text-amber-800 font-semibold">cm</span>
+              <button type="button" data-ruler-preset="29.7" class="px-2 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold">A4 Long</button>
+              <button type="button" data-ruler-preset="21" class="px-2 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold">A4 Short</button>
+              <button type="button" data-ruler-preset="30" class="px-2 py-1 rounded bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold">30cm</button>
+              <button id="btnApplyRuler" type="button" class="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold">+ Add Dimension</button>
+              <button id="btnRulerDone" type="button" class="px-2 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-semibold">Done</button>
+            </div>
+          </div>
+          <div id="measurementsSection" class="hidden pt-2 border-t border-amber-200/80 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="rulerFitHint" class="text-[11px] font-semibold text-amber-900"></span>
+              <button id="btnClearMeasurements" type="button" class="px-2 py-0.5 rounded bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-[11px] font-semibold">Clear All Dimensions</button>
+            </div>
+            <div id="measurementsList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Contextual Brush Bar (shown when Erase or Restore Mode active) -->
+        <div id="eraseBar" class="hidden rounded-xl bg-rose-50 border border-rose-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div id="brushBarText" class="flex items-center gap-2 text-rose-900">
+            <span id="brushBarTitle" class="font-bold">Erase Noise Brush:</span>
+            <span id="brushBarHint">Drag over any tile glare or extra nub sticking to a pattern edge</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="sliderBrushSize" class="font-semibold text-slate-700">Size:</label>
+            <input id="sliderBrushSize" type="range" min="4" max="55" value="18" class="w-24" />
+            <span id="valBrushSize" class="font-mono font-bold text-slate-800 w-9">18px</span>
+            <button id="btnUndoBrush" type="button" class="px-2 py-1 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold">Undo Stroke</button>
+            <button id="btnClearErases" type="button" class="px-2 py-1 rounded-md bg-white border border-rose-300 hover:bg-rose-100 text-rose-700 font-semibold">Clear All</button>
+          </div>
+        </div>
+
+        <!-- 5 Detection & Curve Smoothing Sliders -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 pt-1">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="sliderBrightness" class="font-medium text-slate-700">Brightness Cutoff</label>
+              <span id="valBrightness" class="font-mono text-blue-600 font-semibold">172</span>
+            </div>
+            <input id="sliderBrightness" type="range" min="60" max="235" value="172" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="sliderSaturation" class="font-medium text-slate-700">Max Color (White)</label>
+              <span id="valSaturation" class="font-mono text-blue-600 font-semibold">26</span>
+            </div>
+            <input id="sliderSaturation" type="range" min="8" max="100" value="26" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="sliderMorph" class="font-medium text-slate-700">Spike Removal</label>
+              <span id="valMorph" class="font-mono text-blue-600 font-semibold">3</span>
+            </div>
+            <input id="sliderMorph" type="range" min="0" max="6" value="3" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="sliderSmooth" class="font-medium text-slate-700">Curve Smooth</label>
+              <span id="valSmooth" class="font-mono text-blue-600 font-semibold">3</span>
+            </div>
+            <input id="sliderSmooth" type="range" min="0" max="6" value="3" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="sliderMinArea" class="font-medium text-slate-700">Min Piece (%)</label>
+              <span id="valMinArea" class="font-mono text-blue-600 font-semibold">0.8%</span>
+            </div>
+            <input id="sliderMinArea" type="range" min="1" max="100" value="8" class="w-full" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <button id="btnAutoTune" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
+              <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+              <span>Auto-Tune Threshold</span>
+            </button>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700" title="Compensate for uneven lighting &amp; body shadows across the table">
+              <input id="chkShadowFix" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Shadow Fix</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700">
+              <input id="chkAutoDeskew" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Auto-Straighten</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700">
+              <input id="chkInvert" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Dark Parts on Light BG</span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-medium text-slate-600">Output Clarity:</span>
+            <select id="selectOutputStyle" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <option value="scan_transparent">Enhanced Scan (Transparent BG + Clear Ink)</option>
+              <option value="scan_white">Enhanced Scan (White BG + Clear Outline)</option>
+              <option value="transparent_clean">Original Cutout (Transparent BG)</option>
+              <option value="white_clean">Original Cutout (Pure White BG)</option>
+              <option value="vector_mask">Pure Silhouette + Smooth Curve</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Source Canvas -->
+      <div id="dropZone" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 shadow-sm overflow-hidden flex flex-col">
+        <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 text-slate-600">
+            <i data-lucide="image" class="w-4 h-4 text-slate-400"></i>
+            <span id="photoMeta" class="font-medium">No photo loaded</span>
+          </div>
+          <div id="canvasHint" class="text-slate-500">
+            Click any highlighted part to inspect &amp; edit, or drop a new photo here
+          </div>
+        </div>
+
+        <div class="relative bg-slate-900 flex items-center justify-center min-h-[340px] max-h-[62vh] overflow-hidden select-none">
+          <canvas id="sourceCanvas" class="max-w-full max-h-[62vh] w-auto h-auto block cursor-pointer touch-none"></canvas>
+          <div id="emptyOverlay" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-6 text-center">
+            <i data-lucide="upload-cloud" class="w-10 h-10 mb-2 text-blue-400"></i>
+            <p class="font-semibold text-sm">Drop a photo with all your pattern pieces here</p>
+            <p class="text-xs text-slate-400 mt-1">Place a ruler or A4 paper next to the pieces for instant exact cm measurement</p>
+          </div>
+        </div>
+
+        <!-- Product & Scale Bar -->
+        <div class="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="inputProductCode" class="font-semibold text-slate-700">Product Code:</label>
+            <input id="inputProductCode" type="text" value="HT502" class="w-24 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono font-bold text-slate-900 text-xs" />
+            <label for="inputProductName" class="font-semibold text-slate-700 ml-1">Name:</label>
+            <input id="inputProductName" type="text" value="Butterfly Spacer + HT204" class="w-36 sm:w-44 px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs" />
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-slate-500">Scale:</span>
+            <span id="scaleBadge" class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-mono font-semibold">Auto (est.)</span>
+            <button id="btnContactSheet" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold transition">
+              <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+              <span>Contact Sheet PNG</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selected Part Inspector (Detail Preview + Calibration + Export) -->
+      <div id="inspectorPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">2. Selected Part Inspector</span>
+            <span id="inspectorBadge" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">None selected</span>
+          </div>
+          <div id="inspectorQuickBtns" class="flex flex-wrap items-center gap-1.5">
+            <button id="btnRotate90" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="Rotate 90°">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Rotate 90°</span>
+            </button>
+            <button id="btnTogglePoly" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="pentagon" class="w-3.5 h-3.5"></i>
+              <span>Outline</span>
+            </button>
+            <button id="btnDownloadOnePng" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+              <i data-lucide="image-down" class="w-3.5 h-3.5"></i>
+              <span>PNG</span>
+            </button>
+            <button id="btnDownloadOneSvg" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold transition">
+              <i data-lucide="file-code-2" class="w-3.5 h-3.5"></i>
+              <span>1:1 SVG</span>
+            </button>
+            <button id="btnDeletePart" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition" title="Remove this part">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="inspectorBody" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          <!-- Clean Preview Canvas -->
+          <div class="md:col-span-6 checkerboard rounded-xl border border-slate-200 p-3 flex items-center justify-center min-h-[210px] max-h-[280px] overflow-hidden">
+            <canvas id="previewCanvas" class="max-w-full max-h-[250px] w-auto h-auto rounded shadow-sm"></canvas>
+          </div>
+
+          <!-- Part Metadata & Calibration Form -->
+          <div class="md:col-span-6 space-y-2.5 text-xs">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="partCode" class="block font-semibold text-slate-600 mb-1">Part ID / Suffix</label>
+                <input id="partCode" type="text" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-bold text-slate-900" />
+              </div>
+              <div>
+                <label for="partLabel" class="block font-semibold text-slate-600 mb-1">Part Name (EN / AR)</label>
+                <input id="partLabel" type="text" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-900" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="partWidthCm" class="block font-semibold text-slate-600 mb-1">Bounding Width (cm)</label>
+                <input id="partWidthCm" type="number" step="0.1" min="0.5" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-semibold text-slate-900" />
+              </div>
+              <div>
+                <label for="partHeightCm" class="block font-semibold text-slate-600 mb-1">Bounding Height (cm)</label>
+                <input id="partHeightCm" type="number" step="0.1" min="0.5" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-semibold text-slate-900" />
+              </div>
+            </div>
+
+            <!-- True Curved Geometry Readout -->
+            <div class="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 flex items-center justify-between text-[11px]">
+              <span class="text-slate-600 font-medium">True Curved Area: <strong id="partTrueArea" class="font-mono text-slate-900">—</strong></span>
+              <span class="text-slate-600 font-medium">Perimeter: <strong id="partPerimeter" class="font-mono text-slate-900">—</strong></span>
+            </div>
+
+            <button id="btnCalibrateFromPart" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-semibold transition">
+              <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+              <span>Calibrate All Parts Using This Piece's Width &amp; Height</span>
+            </button>
+
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label for="partFabric" class="block font-semibold text-slate-600 mb-1">Fabric</label>
+                <select id="partFabric" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-medium text-slate-800">
+                  <option value="Heidi">Heidi (هايدي)</option>
+                  <option value="Velvet">Velvet (قطيفة)</option>
+                  <option value="Dotted Base">Dotted Base (محبب)</option>
+                  <option value="Lycra">Lycra (ليكرا)</option>
+                  <option value="Custom">Custom</option>
+                </select>
+              </div>
+              <div>
+                <label for="partOrientation" class="block font-semibold text-slate-600 mb-1">Orientation</label>
+                <select id="partOrientation" class="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white font-medium text-slate-800">
+                  <option value="horizontal">Horizontal</option>
+                  <option value="vertical">Vertical</option>
+                </select>
+              </div>
+              <div>
+                <label for="partQty" class="block font-semibold text-slate-600 mb-1">Qty / Unit</label>
+                <input id="partQty" type="number" min="1" max="20" value="1" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono font-semibold text-slate-900" />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer font-medium text-slate-700">
+                <input id="partAllow180" type="checkbox" checked class="rounded border-slate-300 text-blue-600" />
+                <span>Allow 180° flip (uncheck for Velvet nap)</span>
+              </label>
+              <span id="partStats" class="font-mono text-[11px] text-slate-500"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Extracted Clean Parts Gallery (5 cols on lg) -->
+    <aside class="lg:col-span-5 flex flex-col gap-3 min-w-0">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 flex-1 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">3. Extracted Individual Parts</h2>
+            <p class="text-[11px] text-slate-500">Set a product name and send all parts straight to PSF Products &amp; Digitizer</p>
+          </div>
+          <span id="gallerySummary" class="text-xs font-mono font-semibold text-slate-600">0 pcs</span>
+        </div>
+
+        <!-- Direct Add Whole Pattern to PSF Card -->
+        <div class="mb-3 rounded-xl bg-indigo-50/70 border border-indigo-200 p-3 space-y-2.5 text-xs">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label for="psfProductName" class="block font-semibold text-indigo-950 mb-1">Product Name (Whole Pattern)</label>
+              <input id="psfProductName" type="text" value="HT502" placeholder="e.g., HT505 or Neck Pillow" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="psfBulkFabric" class="block font-semibold text-indigo-950 mb-1">Fabric for All Parts</label>
+              <div class="flex items-center gap-1">
+                <select id="psfBulkFabric" class="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-indigo-300 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="Heidi (هايدي)">Heidi (هايدي)</option>
+                  <option value="Dotted Base (قماش محبب)">Dotted Base (قماش محبب)</option>
+                  <option value="Velvet (قطيفة)">Velvet (قطيفة)</option>
+                </select>
+                <button id="btnApplyFabricAll" type="button" class="px-2 py-1.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-800 font-semibold shrink-0 transition" title="Apply selected fabric to every extracted part">Apply</button>
+              </div>
+            </div>
+          </div>
+          <button id="btnSendToPsf" type="button" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm transition flex items-center justify-center gap-1.5">
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span id="btnSendToPsfLabel">Add All Parts to PSF (Products &amp; Digitizer)</span>
+          </button>
+          <p id="psfSyncStatus" class="hidden text-[11px] font-medium text-emerald-700 text-center"></p>
+        </div>
+
+        <div id="partsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 auto-rows-max content-start items-start overflow-y-auto pr-1 max-h-[70vh]">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <div id="partsEmpty" class="hidden flex-1 flex flex-col items-center justify-center text-center py-12 text-slate-400">
+          <i data-lucide="scan-search" class="w-8 h-8 mb-2"></i>
+          <p class="text-xs font-medium text-slate-600">No pattern parts detected yet</p>
+          <p class="text-[11px] mt-1">Click "Auto-Tune Threshold", adjust Brightness/Max Color, or use "+ Manual Box"</p>
+        </div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200">
+    <div id="toastInner" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+      <span id="toastText">Ready</span>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  const PART_COLORS = [
+    '#2563eb', '#16a34a', '#ea580c', '#9333ea',
+    '#0891b2', '#db2777', '#ca8a04', '#dc2626'
+  ];
+
+  const state = {
+    img: null,
+    imgName: 'demo_curved_patterns_with_ruler.png',
+    procScale: 1,
+    procW: 0,
+    procH: 0,
+    maskBinary: null,       // Uint8Array (0 or 1) at procW x procH
+    eraseMask: null,        // Uint8Array (0 or 1) user-brushed noise eraser at procW x procH
+    keepMask: null,         // Uint8Array (0 or 1) user-brushed restore/fill mask at procW x procH
+    brushHistory: [],       // Stack of { erase, keep } snapshots for Undo Stroke
+    hoverPt: null,          // Current pointer coords for live brush ring preview
+    parts: [],              // Extracted part objects
+    selectedId: null,
+    showMaskOverlay: false,
+    showPolyOnPreview: true,
+    toolMode: 'select',     // 'select' | 'manualBox' | 'ruler' | 'erase' | 'restore'
+    dragStart: null,
+    dragCurrent: null,
+    isErasing: false,
+    brushRadius: 18,
+    rulerLine: null,        // Active draft line { x1, y1, x2, y2 } in proc coords
+    measurements: [],       // Saved real measurements: [{ id, num, x1, y1, x2, y2, realCm, axis }]
+    nextMeasureNum: 1,
+    pxPerCm: null,          // Global average calibrated pixels (full-res) per cm
+    pxPerCmX: null,         // Independent horizontal pixels (full-res) per cm
+    pxPerCmY: null,         // Independent vertical pixels (full-res) per cm
+    nextPartNum: 1,
+    settings: {
+      brightness: 172,
+      saturation: 26,
+      minAreaPct: 0.8,
+      morphPasses: 3,
+      smoothPasses: 3,
+      shadowFix: true,
+      autoDeskew: false,
+      invert: false,
+      outputStyle: 'scan_transparent'
+    }
+  };
+
+  // DOM References
+  const el = {
+    photoInput: document.getElementById('photoInput'),
+    btnDemoPhoto: document.getElementById('btnDemoPhoto'),
+    btnExportJson: document.getElementById('btnExportJson'),
+    btnHeaderSendToPsf: document.getElementById('btnHeaderSendToPsf'),
+    btnSendToPsf: document.getElementById('btnSendToPsf'),
+    btnSendToPsfLabel: document.getElementById('btnSendToPsfLabel'),
+    psfProductName: document.getElementById('psfProductName'),
+    psfBulkFabric: document.getElementById('psfBulkFabric'),
+    btnApplyFabricAll: document.getElementById('btnApplyFabricAll'),
+    psfSyncStatus: document.getElementById('psfSyncStatus'),
+    btnExportAllPng: document.getElementById('btnExportAllPng'),
+    btnThemeToggle: document.getElementById('btnThemeToggle'),
+    themeToggleIcon: document.getElementById('themeToggleIcon'),
+    themeToggleLabel: document.getElementById('themeToggleLabel'),
+    btnContactSheet: document.getElementById('btnContactSheet'),
+    btnRulerMode: document.getElementById('btnRulerMode'),
+    btnEraseMode: document.getElementById('btnEraseMode'),
+    btnRestoreMode: document.getElementById('btnRestoreMode'),
+    btnManualBox: document.getElementById('btnManualBox'),
+    btnToggleMask: document.getElementById('btnToggleMask'),
+    btnResetSettings: document.getElementById('btnResetSettings'),
+    btnAutoTune: document.getElementById('btnAutoTune'),
+    rulerBar: document.getElementById('rulerBar'),
+    rulerPxReadout: document.getElementById('rulerPxReadout'),
+    inputRulerCm: document.getElementById('inputRulerCm'),
+    btnApplyRuler: document.getElementById('btnApplyRuler'),
+    btnRulerDone: document.getElementById('btnRulerDone'),
+    measurementsSection: document.getElementById('measurementsSection'),
+    measurementsList: document.getElementById('measurementsList'),
+    rulerFitHint: document.getElementById('rulerFitHint'),
+    btnClearMeasurements: document.getElementById('btnClearMeasurements'),
+    eraseBar: document.getElementById('eraseBar'),
+    brushBarTitle: document.getElementById('brushBarTitle'),
+    brushBarHint: document.getElementById('brushBarHint'),
+    sliderBrushSize: document.getElementById('sliderBrushSize'),
+    valBrushSize: document.getElementById('valBrushSize'),
+    btnUndoBrush: document.getElementById('btnUndoBrush'),
+    btnClearErases: document.getElementById('btnClearErases'),
+    chkShadowFix: document.getElementById('chkShadowFix'),
+    sliderBrightness: document.getElementById('sliderBrightness'),
+    sliderSaturation: document.getElementById('sliderSaturation'),
+    sliderMinArea: document.getElementById('sliderMinArea'),
+    sliderMorph: document.getElementById('sliderMorph'),
+    sliderSmooth: document.getElementById('sliderSmooth'),
+    valBrightness: document.getElementById('valBrightness'),
+    valSaturation: document.getElementById('valSaturation'),
+    valMinArea: document.getElementById('valMinArea'),
+    valMorph: document.getElementById('valMorph'),
+    valSmooth: document.getElementById('valSmooth'),
+    chkAutoDeskew: document.getElementById('chkAutoDeskew'),
+    chkInvert: document.getElementById('chkInvert'),
+    selectOutputStyle: document.getElementById('selectOutputStyle'),
+    dropZone: document.getElementById('dropZone'),
+    sourceCanvas: document.getElementById('sourceCanvas'),
+    emptyOverlay: document.getElementById('emptyOverlay'),
+    photoMeta: document.getElementById('photoMeta'),
+    canvasHint: document.getElementById('canvasHint'),
+    detectedCountBadge: document.getElementById('detectedCountBadge'),
+    inputProductCode: document.getElementById('inputProductCode'),
+    inputProductName: document.getElementById('inputProductName'),
+    scaleBadge: document.getElementById('scaleBadge'),
+    inspectorBadge: document.getElementById('inspectorBadge'),
+    inspectorBody: document.getElementById('inspectorBody'),
+    previewCanvas: document.getElementById('previewCanvas'),
+    btnRotate90: document.getElementById('btnRotate90'),
+    btnTogglePoly: document.getElementById('btnTogglePoly'),
+    btnDownloadOnePng: document.getElementById('btnDownloadOnePng'),
+    btnDownloadOneSvg: document.getElementById('btnDownloadOneSvg'),
+    btnDeletePart: document.getElementById('btnDeletePart'),
+    partCode: document.getElementById('partCode'),
+    partLabel: document.getElementById('partLabel'),
+    partWidthCm: document.getElementById('partWidthCm'),
+    partHeightCm: document.getElementById('partHeightCm'),
+    partTrueArea: document.getElementById('partTrueArea'),
+    partPerimeter: document.getElementById('partPerimeter'),
+    btnCalibrateFromPart: document.getElementById('btnCalibrateFromPart'),
+    partFabric: document.getElementById('partFabric'),
+    partOrientation: document.getElementById('partOrientation'),
+    partQty: document.getElementById('partQty'),
+    partAllow180: document.getElementById('partAllow180'),
+    partStats: document.getElementById('partStats'),
+    partsGrid: document.getElementById('partsGrid'),
+    partsEmpty: document.getElementById('partsEmpty'),
+    gallerySummary: document.getElementById('gallerySummary'),
+    toast: document.getElementById('toast'),
+    toastText: document.getElementById('toastText')
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    el.toastText.textContent = msg;
+    el.toast.classList.remove('opacity-0', 'translate-y-2');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.toast.classList.add('opacity-0', 'translate-y-2');
+    }, 2800);
+  }
+
+  // ---------- 1. Demo Photo Generator (Curved Butterfly Spacer + HT204 + 30cm Ruler on Tile Table) ----------
+  function generateDemoImage() {
+    const c = document.createElement('canvas');
+    c.width = 1400;
+    c.height = 960;
+    const ctx = c.getContext('2d');
+
+    // Reflective tile table (simulating real noisy shop-floor tile lines)
+    const bgGrad = ctx.createLinearGradient(0, 0, c.width, c.height);
+    bgGrad.addColorStop(0, '#7c6555');
+    bgGrad.addColorStop(0.5, '#6b6a64');
+    bgGrad.addColorStop(1, '#5d534a');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    // Light ceramic grout lines (the exact noise that broke simple thresholds)
+    ctx.strokeStyle = 'rgba(205, 195, 182, 0.55)';
+    ctx.lineWidth = 5;
+    for (let x = -300; x < c.width + 300; x += 150) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + 360, c.height);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + 360, 0);
+      ctx.lineTo(x, c.height);
+      ctx.stroke();
+    }
+
+    function drawCardboard(drawPathFn, cx, cy, angleDeg, drawNotesFn) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((angleDeg * Math.PI) / 180);
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetX = 5;
+      ctx.shadowOffsetY = 8;
+      ctx.fillStyle = '#f2ede9';
+      drawPathFn(ctx);
+      ctx.fill('evenodd');
+      ctx.restore();
+
+      const pGrad = ctx.createLinearGradient(-220, -200, 220, 200);
+      pGrad.addColorStop(0, '#f7f3ef');
+      pGrad.addColorStop(1, '#eae3dc');
+      ctx.fillStyle = pGrad;
+      drawPathFn(ctx);
+      ctx.fill('evenodd');
+
+      ctx.strokeStyle = '#9b8fb8';
+      ctx.lineWidth = 1.6;
+      drawPathFn(ctx);
+      ctx.stroke();
+
+      if (drawNotesFn) drawNotesFn(ctx);
+      ctx.restore();
+    }
+
+    // Curved Butterfly Spacer (HT502, ~25 x 24 cm at 12 px/cm -> 300 x 288 px)
+    drawCardboard(
+      (g) => {
+        g.beginPath();
+        g.moveTo(0, -110);
+        g.bezierCurveTo(60, -145, 155, -165, 155, -60);
+        g.bezierCurveTo(155, 40, 88, 148, 0, 150);
+        g.bezierCurveTo(-88, 148, -155, 40, -155, -60);
+        g.bezierCurveTo(-155, -165, -60, -145, 0, -110);
+        g.closePath();
+      },
+      310, 310, 0,
+      (g) => {
+        g.fillStyle = '#4f5a8f';
+        g.font = '20px sans-serif';
+        g.fillText('فاصل فراشه', -55, -65);
+        g.font = '24px sans-serif';
+        g.fillText('HT 502', -36, 48);
+        g.strokeStyle = '#4f5a8f';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(-95, -5);
+        g.lineTo(95, -5);
+        g.stroke();
+        g.font = '15px sans-serif';
+        g.fillText('اتجاه الليكرا', 25, -15);
+      }
+    );
+
+    // Coccyx Base with keyhole (HT204-2)
+    drawCardboard(
+      (g) => {
+        g.beginPath();
+        g.moveTo(0, -165);
+        g.bezierCurveTo(150, -145, 200, -90, 200, 40);
+        g.bezierCurveTo(200, 145, 155, 165, 0, 160);
+        g.bezierCurveTo(-155, 165, -200, 145, -200, 40);
+        g.bezierCurveTo(-200, -90, -150, -145, 0, -165);
+        g.closePath();
+        g.moveTo(0, -75);
+        g.bezierCurveTo(24, -75, 18, -30, 26, 25);
+        g.bezierCurveTo(32, 75, -32, 75, -26, 25);
+        g.bezierCurveTo(-18, -30, -24, -75, 0, -75);
+        g.closePath();
+      },
+      860, 310, 0,
+      (g) => {
+        g.fillStyle = '#4f5a8f';
+        g.font = '18px sans-serif';
+        g.fillText('قاعدة عصعص', 55, -20);
+        g.fillText('HT 204-S', 55, 22);
+      }
+    );
+
+    // Curved Velvet Side Band (HT204-1)
+    drawCardboard(
+      (g) => {
+        g.beginPath();
+        g.moveTo(-250, -65);
+        g.quadraticCurveTo(-150, 15, 0, -8);
+        g.quadraticCurveTo(150, 15, 250, -65);
+        g.lineTo(232, 48);
+        g.lineTo(-232, 48);
+        g.closePath();
+      },
+      420, 720, 0,
+      (g) => {
+        g.fillStyle = '#4f5a8f';
+        g.font = 'italic 18px sans-serif';
+        g.fillText('HT204  حزام قطيفة', -75, 24);
+      }
+    );
+
+    // Draw a realistic dark 30 cm reference ruler on the right bottom (30 cm * 12 px/cm = 360 px)
+    ctx.save();
+    ctx.translate(820, 720);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 390, 54);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(0, 0, 390, 54);
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#f8fafc';
+    ctx.font = 'bold 11px monospace';
+    for (let cm = 0; cm <= 30; cm++) {
+      const rx = 15 + cm * 12;
+      const tickH = cm % 5 === 0 ? 18 : 10;
+      ctx.beginPath();
+      ctx.moveTo(rx, 0);
+      ctx.lineTo(rx, tickH);
+      ctx.stroke();
+      if (cm % 5 === 0) {
+        ctx.fillText(String(cm), rx - (cm >= 10 ? 7 : 3), 32);
+      }
+    }
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 12px Inter, sans-serif';
+    ctx.fillText('30 cm Reference Ruler (drag Ruler Calibrate across 0 → 30)', 16, 48);
+    ctx.restore();
+
+    const img = new Image();
+    img.onload = () => {
+      state.img = img;
+      state.imgName = 'demo_curved_patterns_with_ruler.png';
+      state.pxPerCm = 12.0; // Exact 12 px/cm matching the 30 cm ruler
+      state.pxPerCmX = 12.0;
+      state.pxPerCmY = 12.0;
+      state.eraseMask = null;
+      state.keepMask = null;
+      state.brushHistory = [];
+      state.rulerLine = null;
+      state.measurements = [];
+      state.nextMeasureNum = 1;
+      el.inputProductCode.value = 'HT502';
+      el.psfProductName.value = 'HT502';
+      el.inputProductName.value = 'Butterfly Spacer + HT204';
+      runDetection();
+      showToast('Demo photo loaded with 30 cm ruler — curves extracted cleanly');
+    };
+    img.src = c.toDataURL('image/png');
+  }
+
+  // ---------- 2. Noise-Resistant Segmentation + Curve Smoothing ----------
+  function morphOp(src, w, h, dilate) {
+    const dst = new Uint8Array(w * h);
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = row + x;
+        if (dilate) {
+          if (
+            src[idx] || src[idx - 1] || src[idx + 1] ||
+            src[idx - w] || src[idx + w] ||
+            src[idx - w - 1] || src[idx - w + 1] ||
+            src[idx + w - 1] || src[idx + w + 1]
+          ) {
+            dst[idx] = 1;
+          }
+        } else {
+          if (
+            src[idx] && src[idx - 1] && src[idx + 1] &&
+            src[idx - w] && src[idx + w] &&
+            src[idx - w - 1] && src[idx - w + 1] &&
+            src[idx + w - 1] && src[idx + w + 1]
+          ) {
+            dst[idx] = 1;
+          }
+        }
+      }
+    }
+    return dst;
+  }
+
+  function autoTuneThreshold() {
+    if (!state.img) return;
+    const maxDim = 400;
+    const scale = Math.min(1, maxDim / Math.max(state.img.naturalWidth, state.img.naturalHeight));
+    const w = Math.max(1, Math.round(state.img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(state.img.naturalHeight * scale));
+    const off = document.createElement('canvas');
+    off.width = w; off.height = h;
+    const ctx = off.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(state.img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+
+    // Build luma histogram for low-saturation pixels (white cardboard candidates)
+    const hist = new Int32Array(256);
+    let total = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const luma = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+      hist[luma]++;
+      total++;
+    }
+
+    // Otsu threshold + slight upward bias (+10) to reject grey glass/tile reflections
+    let sum = 0;
+    for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, maxVar = 0, bestT = 165;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t];
+      if (wB === 0) continue;
+      const wF = total - wB;
+      if (wF === 0) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB;
+      const mF = (sum - sumB) / wF;
+      const between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > maxVar) { maxVar = between; bestT = t; }
+    }
+
+    const tuned = Math.max(115, Math.min(215, bestT + 10));
+    el.sliderBrightness.value = tuned;
+    el.sliderSaturation.value = 26;
+    el.sliderMorph.value = 3;
+    syncSlidersAndRedetect();
+    showToast(`Auto-tuned Brightness Cutoff to ${tuned} & White Filter to 26`);
+  }
+
+  function fillInteriorHoles(mask, w, h, eraseMask) {
+    const total = w * h;
+    const outside = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0, tail = 0;
+
+    const pushIfBg = (idx) => {
+      if (mask[idx] === 0 && !outside[idx]) {
+        outside[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+
+    for (let x = 0; x < w; x++) {
+      pushIfBg(x);
+      pushIfBg((h - 1) * w + x);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      pushIfBg(y * w);
+      pushIfBg(y * w + (w - 1));
+    }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const py = Math.floor(idx / w);
+      const px = idx - py * w;
+      if (px > 0) pushIfBg(idx - 1);
+      if (px < w - 1) pushIfBg(idx + 1);
+      if (py > 0) pushIfBg(idx - w);
+      if (py < h - 1) pushIfBg(idx + w);
+    }
+
+    for (let i = 0; i < total; i++) {
+      if (mask[i] === 0 && !outside[i] && !(eraseMask && eraseMask[i])) {
+        mask[i] = 1;
+      }
+    }
+  }
+
+  function buildBinaryMask(img) {
+    const maxDim = 900;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * scale));
+    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const ctx = off.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+
+    const total = w * h;
+    const lumaArr = new Float32Array(total);
+    const satArr = new Float32Array(total);
+
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      lumaArr[p] = 0.299 * r + 0.587 * g + 0.114 * b;
+      satArr[p] = maxC === 0 ? 0 : (maxC - minC) / maxC;
+    }
+
+    let mask = new Uint8Array(total);
+    const brightCut = state.settings.brightness;
+    const maxSat = state.settings.saturation / 100;
+    const invert = state.settings.invert;
+
+    for (let p = 0; p < total; p++) {
+      const isFg = !invert
+        ? (lumaArr[p] >= brightCut && satArr[p] <= maxSat)
+        : (lumaArr[p] <= (255 - brightCut));
+      mask[p] = isFg ? 1 : 0;
+    }
+
+    // Edge-aware Hysteresis Shadow Fix: smoothly grows strong white cardboard
+    // into connected mildly-shadowed white paper without crossing sharp table edges
+    if (state.settings.shadowFix && !invert) {
+      const weakFloor = Math.max(40, brightCut - 14);
+      const weakSatMax = Math.min(maxSat, 0.15);
+      const queue = new Int32Array(total);
+      let head = 0, tail = 0;
+      for (let i = 0; i < total; i++) {
+        if (mask[i]) queue[tail++] = i;
+      }
+      while (head < tail) {
+        const idx = queue[head++];
+        const curL = lumaArr[idx];
+        const py = Math.floor(idx / w);
+        const px = idx - py * w;
+        if (px > 0) {
+          const n = idx - 1;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (px < w - 1) {
+          const n = idx + 1;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (py > 0) {
+          const n = idx - w;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (py < h - 1) {
+          const n = idx + w;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+      }
+    }
+
+    // Ensure eraseMask & keepMask match procW x procH
+    if (!state.eraseMask || state.eraseMask.length !== total) {
+      state.eraseMask = new Uint8Array(total);
+    }
+    if (!state.keepMask || state.keepMask.length !== total) {
+      state.keepMask = new Uint8Array(total);
+    }
+
+    // Apply user brushes BEFORE morphology & hole fill
+    for (let i = 0; i < total; i++) {
+      if (state.keepMask[i]) mask[i] = 1;
+      if (state.eraseMask[i]) mask[i] = 0;
+    }
+
+    // Fill interior holes (pen labels, arrows, or shadowed inner bands inside closed pattern edges)
+    fillInteriorHoles(mask, w, h, state.eraseMask);
+
+    // KEY FIX FOR SPIKES:
+    // 1. First do a small close (1 pass) to seal thin interior pen marks,
+    // 2. Then do OPENING (erode N -> dilate N) to snap off tile grout lines & reflection spikes attached to edges!
+    const passes = state.settings.morphPasses;
+    if (passes > 0) {
+      mask = morphOp(mask, w, h, true);
+      mask = morphOp(mask, w, h, false);
+      for (let k = 0; k < passes; k++) mask = morphOp(mask, w, h, false);
+      for (let k = 0; k < passes; k++) mask = morphOp(mask, w, h, true);
+    }
+
+    // Re-apply user brushes so restored & erased areas stay 100% exact
+    for (let i = 0; i < total; i++) {
+      if (state.keepMask[i]) mask[i] = 1;
+      if (state.eraseMask[i]) mask[i] = 0;
+    }
+
+    state.procScale = scale;
+    state.procW = w;
+    state.procH = h;
+    state.maskBinary = mask;
+    return { mask, w, h, scale };
+  }
+
+  function traceOuterContour(localMask, lw, lh) {
+    let startX = -1, startY = -1;
+    outer: for (let y = 0; y < lh; y++) {
+      for (let x = 0; x < lw; x++) {
+        if (localMask[y * lw + x]) {
+          startX = x; startY = y;
+          break outer;
+        }
+      }
+    }
+    if (startX < 0) return [];
+
+    const dx = [1, 1, 0, -1, -1, -1, 0, 1];
+    const dy = [0, 1, 1, 1, 0, -1, -1, -1];
+    const pts = [[startX, startY]];
+    let cx = startX, cy = startY;
+    let backDir = 4;
+    const maxSteps = lw * lh * 4;
+
+    for (let step = 0; step < maxSteps; step++) {
+      let found = false;
+      for (let i = 1; i <= 8; i++) {
+        const dir = (backDir + i) % 8;
+        const nx = cx + dx[dir];
+        const ny = cy + dy[dir];
+        if (nx >= 0 && nx < lw && ny >= 0 && ny < lh && localMask[ny * lw + nx]) {
+          cx = nx; cy = ny;
+          backDir = (dir + 4) % 8;
+          found = true;
+          break;
+        }
+      }
+      if (!found || (cx === startX && cy === startY && pts.length > 2)) break;
+      pts.push([cx, cy]);
+    }
+    return pts;
+  }
+
+  // Closed-contour Laplacian / moving-average smoothing to remove jagged pixel staircases & micro-spikes
+  function smoothClosedContour(pts, iterations) {
+    if (pts.length < 6 || iterations <= 0) return pts;
+    let cur = pts.map(p => [p[0], p[1]]);
+    for (let it = 0; it < iterations; it++) {
+      const n = cur.length;
+      const next = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const pPrev2 = cur[(i - 2 + n) % n];
+        const pPrev1 = cur[(i - 1 + n) % n];
+        const pCurr = cur[i];
+        const pNext1 = cur[(i + 1) % n];
+        const pNext2 = cur[(i + 2) % n];
+        next[i] = [
+          (pPrev2[0] + 2 * pPrev1[0] + 4 * pCurr[0] + 2 * pNext1[0] + pNext2[0]) / 10,
+          (pPrev2[1] + 2 * pPrev1[1] + 4 * pCurr[1] + 2 * pNext1[1] + pNext2[1]) / 10
+        ];
+      }
+      cur = next;
+    }
+    return cur;
+  }
+
+  function rdpSimplify(points, eps) {
+    if (points.length < 4) return points;
+    let maxDist = 0, idx = 0;
+    const [x1, y1] = points[0];
+    const [x2, y2] = points[points.length - 1];
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+
+    for (let i = 1; i < points.length - 1; i++) {
+      const [px, py] = points[i];
+      let d;
+      if (lenSq === 0) {
+        d = Math.hypot(px - x1, py - y1);
+      } else {
+        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+        d = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      }
+      if (d > maxDist) { maxDist = d; idx = i; }
+    }
+
+    if (maxDist > eps) {
+      const left = rdpSimplify(points.slice(0, idx + 1), eps);
+      const right = rdpSimplify(points.slice(idx), eps);
+      return left.slice(0, -1).concat(right);
+    }
+    return [points[0], points[points.length - 1]];
+  }
+
+  // Exact Shoelace polygon area & perimeter in cm
+  function computeCurvedMetrics(poly, wCm, hCm) {
+    if (!poly || poly.length < 3) return { areaCm2: 0, perimCm: 0 };
+    let area2 = 0;
+    let perim = 0;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const [x1, y1] = poly[i];
+      const [x2, y2] = poly[(i + 1) % n];
+      const ax1 = x1 * wCm, ay1 = y1 * hCm;
+      const ax2 = x2 * wCm, ay2 = y2 * hCm;
+      area2 += ax1 * ay2 - ax2 * ay1;
+      perim += Math.hypot(ax2 - ax1, ay2 - ay1);
+    }
+    return {
+      areaCm2: Math.abs(area2) * 0.5,
+      perimCm: perim
+    };
+  }
+
+  function estimateDeskewAngle(pts) {
+    if (pts.length < 10) return 0;
+    let mx = 0, my = 0;
+    for (const [x, y] of pts) { mx += x; my += y; }
+    mx /= pts.length; my /= pts.length;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const [x, y] of pts) {
+      const dx = x - mx, dy = y - my;
+      sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+    }
+    const angle = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const deg = (angle * 180) / Math.PI;
+    const nearest90 = Math.round(deg / 90) * 90;
+    const delta = deg - nearest90;
+    if (Math.abs(delta) <= 18) return -delta;
+    return 0;
+  }
+
+  function createPartFromComponent(compMask, minX, minY, maxX, maxY, areaPx, idxNum, isManual = false) {
+    const scale = state.procScale;
+    const lw = maxX - minX + 1;
+    const lh = maxY - minY + 1;
+
+    const rawContour = traceOuterContour(compMask, lw, lh);
+    const smoothed = smoothClosedContour(rawContour, state.settings.smoothPasses * 2);
+    const eps = Math.max(0.9, Math.hypot(lw, lh) * (0.004 + state.settings.smoothPasses * 0.0012));
+    let simplified = rdpSimplify(smoothed, eps);
+    if (simplified.length < 3) {
+      simplified = [[0, 0], [lw, 0], [lw, lh], [0, lh]];
+    }
+
+    const normPoly = simplified.map(([x, y]) => [
+      Number(Math.max(0, Math.min(1, x / Math.max(1, lw))).toFixed(4)),
+      Number(Math.max(0, Math.min(1, y / Math.max(1, lh))).toFixed(4))
+    ]);
+
+    const fullBbox = {
+      x: Math.max(0, Math.floor(minX / scale)),
+      y: Math.max(0, Math.floor(minY / scale)),
+      w: Math.max(4, Math.ceil(lw / scale)),
+      h: Math.max(4, Math.ceil(lh / scale))
+    };
+
+    const deskewDeg = state.settings.autoDeskew && !isManual ? estimateDeskewAngle(simplified) : 0;
+    const defaultPxPerCm = Math.max(state.img.naturalWidth, state.img.naturalHeight) / 115;
+    const effX = state.pxPerCmX || state.pxPerCm || defaultPxPerCm;
+    const effY = state.pxPerCmY || state.pxPerCm || defaultPxPerCm;
+    const wCm = Number((fullBbox.w / effX).toFixed(1));
+    const hCm = Number((fullBbox.h / effY).toFixed(1));
+
+    const prodCode = (el.inputProductCode.value || 'PROD').trim();
+    return {
+      id: 'part_' + Date.now() + '_' + idxNum + '_' + Math.random().toString(36).slice(2, 6),
+      num: idxNum,
+      color: PART_COLORS[(idxNum - 1) % PART_COLORS.length],
+      code: `${prodCode}-${idxNum}`,
+      label: `Part ${idxNum}`,
+      fabric: (el.psfBulkFabric && el.psfBulkFabric.value) ? el.psfBulkFabric.value : 'Heidi (هايدي)',
+      orientation: wCm >= hCm ? 'horizontal' : 'vertical',
+      allow180: true,
+      qty: 1,
+      wCm,
+      hCm,
+      rot90: 0,
+      deskewDeg,
+      procBbox: { x: minX, y: minY, w: lw, h: lh },
+      fullBbox,
+      localMask: compMask,
+      basePoly: normPoly.map(pt => [pt[0], pt[1]]),
+      poly: normPoly,
+      areaPx,
+      isManual
+    };
+  }
+
+  function runDetection() {
+    if (!state.img) return;
+    const { mask, w, h } = buildBinaryMask(state.img);
+    const totalPixels = w * h;
+    const minPixels = Math.max(40, Math.floor((state.settings.minAreaPct / 100) * totalPixels));
+
+    const visited = new Uint8Array(totalPixels);
+    const queue = new Int32Array(totalPixels);
+    const components = [];
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const startIdx = y * w + x;
+        if (!mask[startIdx] || visited[startIdx]) continue;
+
+        let head = 0, tail = 0;
+        queue[tail++] = startIdx;
+        visited[startIdx] = 1;
+
+        let minX = x, maxX = x, minY = y, maxY = y;
+        const pixels = [];
+
+        while (head < tail) {
+          const cur = queue[head++];
+          pixels.push(cur);
+          const cx = cur % w;
+          const cy = (cur - cx) / w;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy;
+          if (cy > maxY) maxY = cy;
+
+          if (cx > 0 && mask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+          if (cx < w - 1 && mask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+          if (cy > 0 && mask[cur - w] && !visited[cur - w]) { visited[cur - w] = 1; queue[tail++] = cur - w; }
+          if (cy < h - 1 && mask[cur + w] && !visited[cur + w]) { visited[cur + w] = 1; queue[tail++] = cur + w; }
+        }
+
+        if (pixels.length >= minPixels) {
+          if (pixels.length > totalPixels * 0.85) continue;
+          const lw = maxX - minX + 1;
+          const lh = maxY - minY + 1;
+          const compMask = new Uint8Array(lw * lh);
+          for (let i = 0; i < pixels.length; i++) {
+            const p = pixels[i];
+            const px = p % w;
+            const py = (p - px) / w;
+            compMask[(py - minY) * lw + (px - minX)] = 1;
+          }
+          components.push({ compMask, minX, minY, maxX, maxY, area: pixels.length });
+        }
+      }
+    }
+
+    components.sort((a, b) => {
+      const rowA = Math.floor(a.minY / (h * 0.25));
+      const rowB = Math.floor(b.minY / (h * 0.25));
+      if (rowA !== rowB) return rowA - rowB;
+      return a.minX - b.minX;
+    });
+
+    const manualParts = state.parts.filter(p => p.isManual);
+    state.nextPartNum = 1;
+    const autoParts = components.map((c) => createPartFromComponent(c.compMask, c.minX, c.minY, c.maxX, c.maxY, c.area, state.nextPartNum++, false));
+
+    state.parts = [...autoParts, ...manualParts];
+    state.parts.forEach((p, idx) => {
+      p.num = idx + 1;
+      p.color = PART_COLORS[idx % PART_COLORS.length];
+    });
+
+    if (!state.parts.some(p => p.id === state.selectedId)) {
+      state.selectedId = state.parts.length > 0 ? state.parts[0].id : null;
+    }
+
+    if (state.measurements.length > 0) {
+      recalculateFromMeasurements(false);
+    } else {
+      renderAll();
+    }
+  }
+
+  // ---------- 3. High-Resolution Clean Cutout Renderer ----------
+  function renderCleanCutoutCanvas(part, targetMaxDim = 1200, styleOverride = null) {
+    const img = state.img;
+    const style = styleOverride || state.settings.outputStyle;
+    const { x, y, w, h } = part.fullBbox;
+
+    const fitScale = Math.min(1, targetMaxDim / Math.max(w, h));
+    const rw = Math.max(2, Math.round(w * fitScale));
+    const rh = Math.max(2, Math.round(h * fitScale));
+
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = rw;
+    cropCanvas.height = rh;
+    const cctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+    cctx.drawImage(img, x, y, w, h, 0, 0, rw, rh);
+
+    const maskSmall = document.createElement('canvas');
+    maskSmall.width = part.procBbox.w;
+    maskSmall.height = part.procBbox.h;
+    const msCtx = maskSmall.getContext('2d');
+    const msImg = msCtx.createImageData(part.procBbox.w, part.procBbox.h);
+    for (let i = 0; i < part.localMask.length; i++) {
+      const v = part.localMask[i] ? 255 : 0;
+      const o = i * 4;
+      msImg.data[o] = 255; msImg.data[o + 1] = 255; msImg.data[o + 2] = 255; msImg.data[o + 3] = v;
+    }
+    msCtx.putImageData(msImg, 0, 0);
+
+    const maskBig = document.createElement('canvas');
+    maskBig.width = rw;
+    maskBig.height = rh;
+    const mbCtx = maskBig.getContext('2d', { willReadFrequently: true });
+    mbCtx.imageSmoothingEnabled = true;
+    mbCtx.drawImage(maskSmall, 0, 0, rw, rh);
+    const maskPixels = mbCtx.getImageData(0, 0, rw, rh).data;
+
+    const imgData = cctx.getImageData(0, 0, rw, rh);
+    const px = imgData.data;
+
+    for (let i = 0; i < px.length; i += 4) {
+      const mAlpha = maskPixels[i + 3];
+      const alpha = mAlpha < 95 ? 0 : (mAlpha > 175 ? 255 : Math.round(((mAlpha - 95) / 80) * 255));
+
+      if (alpha === 0) {
+        if (style === 'transparent_clean' || style === 'scan_transparent') {
+          px[i] = 0; px[i + 1] = 0; px[i + 2] = 0; px[i + 3] = 0;
+        } else {
+          px[i] = 255; px[i + 1] = 255; px[i + 2] = 255; px[i + 3] = 255;
+        }
+        continue;
+      }
+
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+
+      if (style === 'vector_mask') {
+        px[i] = 239; px[i + 1] = 246; px[i + 2] = 255; px[i + 3] = alpha;
+      } else if (style === 'scan_white' || style === 'scan_transparent') {
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+        if (luma > 168 && sat < 0.20) {
+          px[i] = 255; px[i + 1] = 255; px[i + 2] = 255;
+        } else {
+          const factor = 1.48;
+          px[i] = Math.max(0, Math.min(255, Math.round((r - 128) * factor + 108)));
+          px[i + 1] = Math.max(0, Math.min(255, Math.round((g - 128) * factor + 108)));
+          px[i + 2] = Math.max(0, Math.min(255, Math.round((b - 128) * factor + 115)));
+        }
+        if (style === 'scan_transparent') {
+          px[i + 3] = alpha;
+        } else {
+          if (alpha < 255) {
+            const a = alpha / 255;
+            px[i] = Math.round(px[i] * a + 255 * (1 - a));
+            px[i + 1] = Math.round(px[i + 1] * a + 255 * (1 - a));
+            px[i + 2] = Math.round(px[i + 2] * a + 255 * (1 - a));
+          }
+          px[i + 3] = 255;
+        }
+      } else if (style === 'white_clean') {
+        const lift = 1.07;
+        const nr = Math.min(255, Math.round(r * lift));
+        const ng = Math.min(255, Math.round(g * lift));
+        const nb = Math.min(255, Math.round(b * lift));
+        const a = alpha / 255;
+        px[i] = Math.round(nr * a + 255 * (1 - a));
+        px[i + 1] = Math.round(ng * a + 255 * (1 - a));
+        px[i + 2] = Math.round(nb * a + 255 * (1 - a));
+        px[i + 3] = 255;
+      } else {
+        px[i] = Math.min(255, Math.round(r * 1.06));
+        px[i + 1] = Math.min(255, Math.round(g * 1.06));
+        px[i + 2] = Math.min(255, Math.round(b * 1.06));
+        px[i + 3] = alpha;
+      }
+    }
+    cctx.putImageData(imgData, 0, 0);
+
+    const totalAngleDeg = (state.settings.autoDeskew ? part.deskewDeg : 0) + part.rot90;
+    const rad = (totalAngleDeg * Math.PI) / 180;
+    const absCos = Math.abs(Math.cos(rad));
+    const absSin = Math.abs(Math.sin(rad));
+    const rotW = Math.ceil(rw * absCos + rh * absSin);
+    const rotH = Math.ceil(rw * absSin + rh * absCos);
+    const pad = Math.max(10, Math.round(Math.max(rotW, rotH) * 0.04));
+
+    const out = document.createElement('canvas');
+    out.width = rotW + pad * 2;
+    out.height = rotH + pad * 2;
+    const octx = out.getContext('2d');
+
+    if (style !== 'transparent_clean' && style !== 'scan_transparent') {
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(0, 0, out.width, out.height);
+    }
+
+    octx.save();
+    octx.translate(out.width / 2, out.height / 2);
+    octx.rotate(rad);
+    octx.drawImage(cropCanvas, -rw / 2, -rh / 2);
+
+    if (style === 'vector_mask' || style === 'scan_white') {
+      octx.beginPath();
+      part.poly.forEach(([nx, ny], idx) => {
+        const pxX = nx * rw - rw / 2;
+        const pxY = ny * rh - rh / 2;
+        if (idx === 0) octx.moveTo(pxX, pxY);
+        else octx.lineTo(pxX, pxY);
+      });
+      octx.closePath();
+      octx.strokeStyle = style === 'vector_mask' ? '#1e293b' : '#94a3b8';
+      octx.lineWidth = Math.max(1.5, Math.round(Math.max(rw, rh) * 0.005));
+      octx.stroke();
+    }
+    octx.restore();
+
+    return out;
+  }
+
+  // ---------- 4. UI Rendering ----------
+  function renderSourceCanvas() {
+    const canvas = el.sourceCanvas;
+    const ctx = canvas.getContext('2d');
+    if (!state.img) {
+      el.emptyOverlay.classList.remove('hidden');
+      return;
+    }
+    el.emptyOverlay.classList.add('hidden');
+
+    canvas.width = state.procW;
+    canvas.height = state.procH;
+    ctx.drawImage(state.img, 0, 0, state.procW, state.procH);
+
+    // Optional binary mask preview overlay
+    if ((state.showMaskOverlay || state.toolMode === 'erase' || state.toolMode === 'restore') && state.maskBinary) {
+      const overlay = ctx.createImageData(state.procW, state.procH);
+      for (let i = 0; i < state.maskBinary.length; i++) {
+        const o = i * 4;
+        if (state.eraseMask && state.eraseMask[i]) {
+          overlay.data[o] = 225; overlay.data[o + 1] = 29; overlay.data[o + 2] = 72; overlay.data[o + 3] = 125;
+        } else if (state.keepMask && state.keepMask[i]) {
+          overlay.data[o] = 16; overlay.data[o + 1] = 185; overlay.data[o + 2] = 129; overlay.data[o + 3] = 125;
+        } else if (state.maskBinary[i]) {
+          overlay.data[o] = 37; overlay.data[o + 1] = 99; overlay.data[o + 2] = 235; overlay.data[o + 3] = 95;
+        } else if (state.showMaskOverlay) {
+          overlay.data[o] = 15; overlay.data[o + 1] = 23; overlay.data[o + 2] = 42; overlay.data[o + 3] = 130;
+        }
+      }
+      const tmp = document.createElement('canvas');
+      tmp.width = state.procW; tmp.height = state.procH;
+      tmp.getContext('2d').putImageData(overlay, 0, 0);
+      ctx.drawImage(tmp, 0, 0);
+    }
+
+    // Draw detected part polygons & labels
+    state.parts.forEach((p) => {
+      const isSel = p.id === state.selectedId;
+      const { x, y, w, h } = p.procBbox;
+
+      ctx.save();
+      ctx.beginPath();
+      p.poly.forEach(([nx, ny], idx) => {
+        const px = x + nx * w;
+        const py = y + ny * h;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fillStyle = isSel ? 'rgba(37, 99, 235, 0.20)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.lineWidth = isSel ? 3.2 : 2.2;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+
+      if (isSel) {
+        ctx.setLineDash([6, 4]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#ffffff';
+        ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+        ctx.setLineDash([]);
+      }
+
+      const tag = `#${p.num} ${p.code} (${p.wCm}×${p.hCm}cm)`;
+      ctx.font = 'bold 12px Inter, sans-serif';
+      const tw = ctx.measureText(tag).width + 14;
+      const th = 22;
+      const bx = Math.max(4, Math.min(state.procW - tw - 4, x + 4));
+      const by = Math.max(4, y - th - 4 < 4 ? y + 6 : y - th - 4);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw, th, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(tag, bx + 7, by + 15);
+      ctx.restore();
+    });
+
+    // Draw Saved Multi-Dimension Measurements (M1, M2, M3...)
+    state.measurements.forEach((m) => {
+      const { x1, y1, x2, y2 } = m;
+      ctx.save();
+      ctx.strokeStyle = '#0ea5e9';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      [ [x1, y1], [x2, y2] ].forEach(([hx, hy]) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      const midX = (x1 + x2) / 2;
+      const midY = (y1 + y2) / 2 - 12;
+      const label = `M${m.num}: ${m.realCm} cm`;
+      ctx.font = 'bold 11px Inter, sans-serif';
+      const lw = ctx.measureText(label).width + 12;
+      ctx.fillStyle = '#0369a1';
+      ctx.beginPath();
+      ctx.roundRect(midX - lw / 2, midY - 11, lw, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, midX - lw / 2 + 6, midY + 3);
+      ctx.restore();
+    });
+
+    // Draw Active Draft Ruler Line if present
+    if (state.rulerLine) {
+      const { x1, y1, x2, y2 } = state.rulerLine;
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // End handles
+      [ [x1, y1], [x2, y2] ].forEach(([hx, hy]) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      const procDist = Math.hypot(x2 - x1, y2 - y1);
+      const fullDist = procDist / state.procScale;
+      const midX = (x1 + x2) / 2;
+      const midY = (y1 + y2) / 2 - 14;
+      const label = `📏 ${fullDist.toFixed(0)} px = ${el.inputRulerCm.value || '?'} cm`;
+      ctx.font = 'bold 12px Inter, sans-serif';
+      const lw = ctx.measureText(label).width + 14;
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.roundRect(midX - lw / 2, midY - 12, lw, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, midX - lw / 2 + 7, midY + 3);
+      ctx.restore();
+    }
+
+    // Manual crop drag box preview
+    if (state.toolMode === 'manualBox' && state.dragStart && state.dragCurrent) {
+      const rx = Math.min(state.dragStart.x, state.dragCurrent.x);
+      const ry = Math.min(state.dragStart.y, state.dragCurrent.y);
+      const rw = Math.abs(state.dragCurrent.x - state.dragStart.x);
+      const rh = Math.abs(state.dragCurrent.y - state.dragStart.y);
+      ctx.save();
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+    }
+
+    // Live brush preview ring in Erase or Restore mode
+    if ((state.toolMode === 'erase' || state.toolMode === 'restore') && state.hoverPt) {
+      const isRestore = state.toolMode === 'restore';
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(state.hoverPt.x, state.hoverPt.y, state.brushRadius, 0, Math.PI * 2);
+      ctx.fillStyle = isRestore ? 'rgba(16, 185, 129, 0.22)' : 'rgba(225, 29, 72, 0.22)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isRestore ? '#10b981' : '#e11d48';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    el.photoMeta.textContent = `${state.imgName} (${state.img.naturalWidth} × ${state.img.naturalHeight}px)`;
+    el.detectedCountBadge.textContent = `${state.parts.length} part${state.parts.length === 1 ? '' : 's'} found`;
+    if (state.pxPerCmX && state.pxPerCmY) {
+      const diffPct = Math.abs(state.pxPerCmX - state.pxPerCmY) / Math.max(0.01, state.pxPerCmX);
+      el.scaleBadge.textContent = diffPct > 0.015
+        ? `X:${state.pxPerCmX.toFixed(1)} · Y:${state.pxPerCmY.toFixed(1)} px/cm`
+        : `${state.pxPerCmX.toFixed(2)} px/cm`;
+    } else {
+      el.scaleBadge.textContent = state.pxPerCm ? `${state.pxPerCm.toFixed(2)} px/cm` : 'Auto (est.)';
+    }
+  }
+
+  function renderInspector() {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (!part) {
+      el.inspectorBadge.textContent = 'None selected';
+      el.inspectorBody.classList.add('opacity-40', 'pointer-events-none');
+      const ctx = el.previewCanvas.getContext('2d');
+      ctx.clearRect(0, 0, el.previewCanvas.width, el.previewCanvas.height);
+      return;
+    }
+
+    el.inspectorBody.classList.remove('opacity-40', 'pointer-events-none');
+    el.inspectorBadge.textContent = `#${part.num} · ${part.code}`;
+    el.inspectorBadge.style.backgroundColor = part.color + '1a';
+    el.inspectorBadge.style.color = part.color;
+
+    el.partCode.value = part.code;
+    el.partLabel.value = part.label;
+    el.partWidthCm.value = part.wCm;
+    el.partHeightCm.value = part.hCm;
+    el.partFabric.value = part.fabric;
+    el.partOrientation.value = part.orientation;
+    el.partQty.value = part.qty;
+    el.partAllow180.checked = part.allow180;
+
+    const metrics = computeCurvedMetrics(part.poly, part.wCm, part.hCm);
+    el.partTrueArea.textContent = `${metrics.areaCm2.toFixed(1)} cm²`;
+    el.partPerimeter.textContent = `${metrics.perimCm.toFixed(1)} cm`;
+    el.partStats.textContent = `${part.poly.length} pts · ${part.fullBbox.w}×${part.fullBbox.h}px`;
+
+    const cut = renderCleanCutoutCanvas(part, 520);
+    el.previewCanvas.width = cut.width;
+    el.previewCanvas.height = cut.height;
+    const pctx = el.previewCanvas.getContext('2d');
+    pctx.clearRect(0, 0, cut.width, cut.height);
+    pctx.drawImage(cut, 0, 0);
+
+    if (state.showPolyOnPreview && state.settings.outputStyle !== 'vector_mask') {
+      const { w, h } = part.fullBbox;
+      const fitScale = Math.min(1, 520 / Math.max(w, h));
+      const rw = Math.max(2, Math.round(w * fitScale));
+      const rh = Math.max(2, Math.round(h * fitScale));
+      const totalAngleDeg = (state.settings.autoDeskew ? part.deskewDeg : 0) + part.rot90;
+      pctx.save();
+      pctx.translate(cut.width / 2, cut.height / 2);
+      pctx.rotate((totalAngleDeg * Math.PI) / 180);
+      pctx.beginPath();
+      part.poly.forEach(([nx, ny], idx) => {
+        const px = nx * rw - rw / 2;
+        const py = ny * rh - rh / 2;
+        if (idx === 0) pctx.moveTo(px, py);
+        else pctx.lineTo(px, py);
+      });
+      pctx.closePath();
+      pctx.strokeStyle = part.color;
+      pctx.lineWidth = 2;
+      pctx.setLineDash([5, 3]);
+      pctx.stroke();
+      pctx.restore();
+    }
+  }
+
+  function renderGallery() {
+    el.gallerySummary.textContent = `${state.parts.length} pc${state.parts.length === 1 ? '' : 's'}`;
+    if (el.btnSendToPsfLabel) {
+      const n = state.parts.length;
+      el.btnSendToPsfLabel.textContent = n > 0
+        ? `Add All ${n} Part${n === 1 ? '' : 's'} to PSF (Products & Digitizer)`
+        : 'Add All Parts to PSF (Products & Digitizer)';
+    }
+    if (state.parts.length === 0) {
+      el.partsGrid.innerHTML = '';
+      el.partsEmpty.classList.remove('hidden');
+      return;
+    }
+    el.partsEmpty.classList.add('hidden');
+    el.partsGrid.innerHTML = '';
+
+    state.parts.forEach((p) => {
+      const card = document.createElement('div');
+      card.className = `part-card rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col shrink-0 cursor-pointer transition hover:border-blue-400 ${p.id === state.selectedId ? 'selected' : ''}`;
+      card.dataset.partId = p.id;
+
+      const thumbCanvas = renderCleanCutoutCanvas(p, 260);
+      const thumbUrl = thumbCanvas.toDataURL('image/png');
+      const metrics = computeCurvedMetrics(p.poly, p.wCm, p.hCm);
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'checkerboard h-36 shrink-0 p-2 flex items-center justify-center relative border-b border-slate-100';
+
+      const img = document.createElement('img');
+      img.src = thumbUrl;
+      img.alt = p.code;
+      img.className = 'max-w-full max-h-full object-contain rounded shadow-xs';
+
+      const numBadge = document.createElement('span');
+      numBadge.className = 'absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[10px] font-bold text-white shadow-sm';
+      numBadge.style.background = p.color;
+      numBadge.textContent = `#${p.num}`;
+
+      const dimBadge = document.createElement('span');
+      dimBadge.className = 'part-dim-badge absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-white/90 text-slate-700 text-[10px] font-mono font-bold border border-slate-200';
+      dimBadge.textContent = `${p.wCm}×${p.hCm} cm`;
+
+      thumbWrap.append(img, numBadge, dimBadge);
+
+      const body = document.createElement('div');
+      body.className = 'p-2.5 flex flex-col gap-2 shrink-0';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'flex items-center justify-between gap-1.5 min-w-0';
+
+      const codeSpan = document.createElement('span');
+      codeSpan.className = 'font-bold text-xs text-slate-900 truncate';
+      codeSpan.textContent = p.code;
+
+      const fabSpan = document.createElement('span');
+      fabSpan.className = 'text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold truncate max-w-[60%]';
+      fabSpan.textContent = `${p.fabric} · ×${p.qty}`;
+      fabSpan.title = `${p.fabric} · ×${p.qty}`;
+
+      topRow.append(codeSpan, fabSpan);
+
+      const actionRow = document.createElement('div');
+      actionRow.className = 'flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100 text-[11px] text-slate-500 shrink-0';
+
+      const areaSpan = document.createElement('span');
+      areaSpan.className = 'truncate font-mono text-[10px]';
+      areaSpan.textContent = `${metrics.areaCm2.toFixed(0)} cm²`;
+
+      const btnsWrap = document.createElement('div');
+      btnsWrap.className = 'flex items-center gap-1 shrink-0';
+
+      const btnPng = document.createElement('button');
+      btnPng.type = 'button';
+      btnPng.dataset.action = 'dl-png';
+      btnPng.dataset.id = p.id;
+      btnPng.title = 'Download PNG cutout';
+      btnPng.className = 'px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[10px] transition';
+      btnPng.textContent = 'PNG';
+
+      const btnSvg = document.createElement('button');
+      btnSvg.type = 'button';
+      btnSvg.dataset.action = 'dl-svg';
+      btnSvg.dataset.id = p.id;
+      btnSvg.title = 'Download 1:1 SVG';
+      btnSvg.className = 'px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[10px] transition';
+      btnSvg.textContent = 'SVG';
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.dataset.action = 'del';
+      btnDel.dataset.id = p.id;
+      btnDel.title = 'Delete this part';
+      btnDel.className = 'px-2 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[10px] transition';
+      btnDel.textContent = '×';
+
+      btnsWrap.append(btnPng, btnSvg, btnDel);
+      actionRow.append(areaSpan, btnsWrap);
+      body.append(topRow, actionRow);
+      card.append(thumbWrap, body);
+
+      el.partsGrid.appendChild(card);
+    });
+  }
+
+  function renderAll() {
+    renderSourceCanvas();
+    renderInspector();
+    renderGallery();
+  }
+
+  // ---------- 5. Export Helpers ----------
+  function triggerDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function sanitizeFilename(s) {
+    return (s || 'part').replace(/[^a-zA-Z0-9._-]+/g, '_');
+  }
+
+  function downloadPartPng(part) {
+    const fullCanvas = renderCleanCutoutCanvas(part, 2400);
+    const fname = `${sanitizeFilename(part.code)}_${part.wCm}x${part.hCm}cm.png`;
+    triggerDownload(fullCanvas.toDataURL('image/png'), fname);
+    showToast(`Downloaded ${fname}`);
+  }
+
+  function buildPartSvgString(part) {
+    const wMm = Number((part.wCm * 10).toFixed(2));
+    const hMm = Number((part.hCm * 10).toFixed(2));
+    const ptsStr = part.poly
+      .map(([nx, ny]) => `${(nx * wMm).toFixed(2)},${(ny * hMm).toFixed(2)}`)
+      .join(' ');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${wMm}mm" height="${hMm}mm" viewBox="0 0 ${wMm} ${hMm}">
+  <!-- ${part.code} | ${part.label} | ${part.fabric} | ${part.wCm}x${part.hCm} cm -->
+  <polygon points="${ptsStr}" fill="#f8fafc" stroke="#0f172a" stroke-width="0.6" />
+</svg>`;
+  }
+
+  function downloadPartSvg(part) {
+    const svg = buildPartSvgString(part);
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const fname = `${sanitizeFilename(part.code)}_${part.wCm}x${part.hCm}cm.svg`;
+    triggerDownload(url, fname);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Downloaded 1:1 SVG: ${fname}`);
+  }
+
+  function downloadAllPngs() {
+    if (state.parts.length === 0) {
+      showToast('No parts to download');
+      return;
+    }
+    state.parts.forEach((p, idx) => {
+      setTimeout(() => {
+        const fullCanvas = renderCleanCutoutCanvas(p, 2200);
+        const fname = `${sanitizeFilename(p.code)}_${p.wCm}x${p.hCm}cm.png`;
+        triggerDownload(fullCanvas.toDataURL('image/png'), fname);
+      }, idx * 240);
+    });
+    showToast(`Downloading ${state.parts.length} clean PNG files...`);
+  }
+
+  function downloadContactSheet() {
+    if (state.parts.length === 0) {
+      showToast('No parts to export');
+      return;
+    }
+    const cols = Math.min(3, state.parts.length);
+    const rows = Math.ceil(state.parts.length / cols);
+    const cellW = 540, cellH = 440, pad = 28, headerH = 74;
+
+    const sheet = document.createElement('canvas');
+    sheet.width = cols * cellW + (cols + 1) * pad;
+    sheet.height = headerH + rows * cellH + (rows + 1) * pad;
+    const ctx = sheet.getContext('2d');
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, sheet.width, sheet.height);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px Inter, sans-serif';
+    ctx.fillText(`${el.inputProductCode.value || 'Pattern'} — ${el.inputProductName.value || 'Extracted Parts'} (${state.parts.length} pieces)`, pad, 44);
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px Inter, sans-serif';
+    ctx.fillText(`Generated by PatternCut Studio · Scale: ${state.pxPerCm ? state.pxPerCm.toFixed(2) + ' px/cm' : 'Estimated'}`, pad, 66);
+
+    state.parts.forEach((p, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = pad + col * (cellW + pad);
+      const cy = headerH + pad + row * (cellH + pad);
+
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx, cy, cellW, cellH);
+
+      const cut = renderCleanCutoutCanvas(p, 480, state.settings.outputStyle === 'transparent_clean' ? 'white_clean' : (state.settings.outputStyle === 'scan_transparent' ? 'scan_white' : state.settings.outputStyle));
+      const maxImgW = cellW - 36;
+      const maxImgH = cellH - 86;
+      const s = Math.min(maxImgW / cut.width, maxImgH / cut.height);
+      const dw = cut.width * s;
+      const dh = cut.height * s;
+      ctx.drawImage(cut, cx + (cellW - dw) / 2, cy + 16 + (maxImgH - dh) / 2, dw, dh);
+
+      const metrics = computeCurvedMetrics(p.poly, p.wCm, p.hCm);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(cx + 1, cy + cellH - 58, cellW - 2, 57);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 16px Inter, sans-serif';
+      ctx.fillText(`#${p.num}  ${p.code} — ${p.label}`, cx + 14, cy + cellH - 34);
+      ctx.fillStyle = '#475569';
+      ctx.font = '13px monospace';
+      ctx.fillText(`${p.wCm}×${p.hCm}cm · ${metrics.areaCm2.toFixed(0)}cm² | ${p.fabric} | ×${p.qty}`, cx + 14, cy + cellH - 14);
+    });
+
+    const fname = `${sanitizeFilename(el.inputProductCode.value || 'pattern')}_all_parts_sheet.png`;
+    triggerDownload(sheet.toDataURL('image/png'), fname);
+    showToast(`Downloaded contact sheet: ${fname}`);
+  }
+
+  function exportPatternNestJson() {
+    if (state.parts.length === 0) {
+      showToast('No parts to export');
+      return;
+    }
+    const prodCode = (el.inputProductCode.value || 'HT_NEW').trim();
+    const prodName = (el.inputProductName.value || 'Extracted Product').trim();
+    const payload = {
+      id: prodCode,
+      name: prodName,
+      sourceImage: state.imgName,
+      pxPerCm: state.pxPerCm ? Number(state.pxPerCm.toFixed(3)) : null,
+      exportedAt: new Date().toISOString(),
+      parts: state.parts.map((p) => {
+        const metrics = computeCurvedMetrics(p.poly, p.wCm, p.hCm);
+        return {
+          id: p.code,
+          name: p.label,
+          fabric: p.fabric,
+          wCm: p.wCm,
+          hCm: p.hCm,
+          trueAreaCm2: Number(metrics.areaCm2.toFixed(1)),
+          perimeterCm: Number(metrics.perimCm.toFixed(1)),
+          qty: p.qty,
+          orientation: p.orientation,
+          allow180: p.allow180,
+          polygon: p.poly
+        };
+      })
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const fname = `${sanitizeFilename(prodCode)}_patternnest.json`;
+    triggerDownload(url, fname);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Exported ${fname} with smooth curved polygons & true cm² area`);
+  }
+
+  // ---------- 5b. Direct Sync with PSF (Products & Digitizer) ----------
+  const PSF_STORAGE_KEY = 'pattern_nest_studio_v3';
+  const PSF_SYNC_EVENT_KEY = 'psf_sync_event';
+  const PSF_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
+
+  function savePartSourceToIdb(key, record) {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === 'undefined') return resolve();
+      try {
+        const req = indexedDB.open('psf_part_sources_db', 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains('sources')) {
+            req.result.createObjectStore('sources');
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('sources', 'readwrite');
+          tx.objectStore('sources').put(record, key);
+          tx.oncomplete = () => { db.close(); resolve(); };
+          tx.onerror = () => { db.close(); resolve(); };
+        };
+        req.onerror = () => resolve();
+      } catch (_) {
+        resolve();
+      }
+    });
+  }
+
+  function captureRawPartCrop(part) {
+    if (!state.img || !part || !part.fullBbox) return null;
+    try {
+      const fb = part.fullBbox;
+      const margin = Math.round(Math.max(fb.w, fb.h) * 0.14) + 14;
+      const sx = Math.max(0, fb.x - margin);
+      const sy = Math.max(0, fb.y - margin);
+      const sw = Math.min(state.img.width - sx, fb.w + margin * 2);
+      const sh = Math.min(state.img.height - sy, fb.h + margin * 2);
+      if (sw < 4 || sh < 4) return null;
+
+      const scale = Math.min(1, 560 / Math.max(sw, sh));
+      const dw = Math.max(10, Math.round(sw * scale));
+      const dh = Math.max(10, Math.round(sh * scale));
+      const rot = (part.rot90 || 0) % 360;
+      const swap = rot === 90 || rot === 270;
+
+      const c = document.createElement('canvas');
+      c.width = swap ? dh : dw;
+      c.height = swap ? dw : dh;
+      const ctx = c.getContext('2d');
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate((rot * Math.PI) / 180);
+      ctx.drawImage(state.img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+      return c.toDataURL('image/jpeg', 0.88);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function populateFabricDropdowns(materials) {
+    if (!Array.isArray(materials) || materials.length === 0) return;
+    const names = [...new Set(materials.map(m => String(m.name || '').trim()).filter(Boolean))];
+    if (names.length === 0) return;
+
+    const fillSelect = (sel, currentVal) => {
+      if (!sel) return;
+      const opts = names.map(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        return opt;
+      });
+      sel.replaceChildren(...opts);
+      if (currentVal && names.includes(currentVal)) {
+        sel.value = currentVal;
+      } else {
+        sel.value = names[0];
+      }
+    };
+
+    fillSelect(el.psfBulkFabric, el.psfBulkFabric.value);
+    fillSelect(el.partFabric, el.partFabric.value);
+  }
+
+  async function fetchCurrentPsfState() {
+    try {
+      const resp = await fetch('/api/state');
+      if (resp.ok) {
+        const db = await resp.json();
+        return { db, apiAvailable: true };
+      }
+    } catch (_) {}
+
+    try {
+      const raw = localStorage.getItem(PSF_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.patterns)) {
+          return {
+            db: {
+              materials: Array.isArray(parsed.materials) ? parsed.materials : [],
+              patterns: parsed.patterns,
+              orderItems: Array.isArray(parsed.orderItems) ? parsed.orderItems : []
+            },
+            apiAvailable: false
+          };
+        }
+      }
+    } catch (_) {}
+
+    return {
+      db: {
+        materials: [
+          { name: 'Heidi (هايدي)', defaultWidthCm: 150, costPerMeter: 120, allow180: true },
+          { name: 'Dotted Base (قماش محبب)', defaultWidthCm: 150, costPerMeter: 95, allow180: true },
+          { name: 'Velvet (قطيفة)', defaultWidthCm: 150, costPerMeter: 145, allow180: false }
+        ],
+        patterns: [],
+        orderItems: []
+      },
+      apiAvailable: false
+    };
+  }
+
+  async function loadPsfMaterials() {
+    const { db } = await fetchCurrentPsfState();
+    if (db && Array.isArray(db.materials) && db.materials.length > 0) {
+      populateFabricDropdowns(db.materials);
+      // Align existing demo parts to the first registered material if still using short default
+      const defaultMat = db.materials[0].name;
+      state.parts.forEach(p => {
+        if (p.fabric === 'Heidi' && defaultMat.toLowerCase().startsWith('heidi')) {
+          p.fabric = defaultMat;
+        }
+      });
+      renderInspector();
+      renderGallery();
+    }
+  }
+
+  function resolveOrAddMaterial(materials, rawFabric, allow180Hint) {
+    const cleaned = String(rawFabric || '').trim().slice(0, 100);
+    if (!cleaned) return materials[0]?.name || 'Heidi (هايدي)';
+    const lower = cleaned.toLowerCase();
+    const exact = materials.find(m => String(m.name || '').toLowerCase() === lower);
+    if (exact) return exact.name;
+
+    const prefix = materials.find(m => {
+      const mLower = String(m.name || '').toLowerCase();
+      return mLower.startsWith(`${lower} (`) || mLower.split('(')[0].trim() === lower;
+    });
+    if (prefix) return prefix.name;
+
+    const isDirectional = lower.includes('velvet') || cleaned.includes('قطيفة');
+    materials.push({
+      name: cleaned,
+      defaultWidthCm: 150,
+      costPerMeter: 120,
+      allow180: typeof allow180Hint === 'boolean' ? (allow180Hint && !isDirectional) : !isDirectional
+    });
+    return cleaned;
+  }
+
+  async function sendAllPartsToPsf() {
+    if (state.parts.length === 0) {
+      showToast('No pattern parts detected to add');
+      return;
+    }
+
+    const prodName = (el.psfProductName.value || el.inputProductCode.value || '').trim().slice(0, 80);
+    if (!prodName) {
+      el.psfProductName.focus();
+      showToast('Please enter a Product Name for this pattern first');
+      return;
+    }
+
+    // Keep product code & part codes synced with the entered product name
+    el.inputProductCode.value = prodName;
+    el.psfProductName.value = prodName;
+
+    const originalLabel = el.btnSendToPsfLabel.textContent;
+    el.btnSendToPsf.disabled = true;
+    el.btnHeaderSendToPsf.disabled = true;
+    el.btnSendToPsfLabel.textContent = 'Saving to PSF...';
+
+    try {
+      const { db, apiAvailable } = await fetchCurrentPsfState();
+      const materials = Array.isArray(db.materials) ? [...db.materials] : [];
+      const existingPatterns = Array.isArray(db.patterns) ? [...db.patterns] : [];
+      const orderItems = Array.isArray(db.orderItems) ? [...db.orderItems] : [];
+
+      const existingForProd = existingPatterns.filter(p => p.product === prodName);
+      const isUpdate = existingForProd.length > 0;
+      const keptPatterns = existingPatterns.filter(p => p.product !== prodName);
+      const usedIds = new Set(keptPatterns.map(p => p.id));
+
+      const newParts = state.parts.map((p, idx) => {
+        const baseId = (p.code && p.code.trim()) ? p.code.trim().slice(0, 80) : `${prodName}-${idx + 1}`;
+        let partId = baseId;
+        let suffix = 2;
+        while (usedIds.has(partId)) {
+          partId = `${baseId}_${suffix++}`;
+        }
+        usedIds.add(partId);
+
+        const fabricName = resolveOrAddMaterial(materials, p.fabric, p.allow180);
+        const matObj = materials.find(m => m.name === fabricName);
+        const poly = Array.isArray(p.poly) && p.poly.length >= 3
+          ? p.poly.map(([nx, ny]) => [
+              Math.max(0, Math.min(1, Number(Number(nx).toFixed(4)) || 0)),
+              Math.max(0, Math.min(1, Number(Number(ny).toFixed(4)) || 0))
+            ])
+          : [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+        return {
+          id: partId,
+          name: String(p.label || `Part ${idx + 1}`).trim().slice(0, 120),
+          product: prodName,
+          fabric: fabricName,
+          widthCm: Math.max(0.5, Number(p.wCm) || 30),
+          heightCm: Math.max(0.5, Number(p.hCm) || 30),
+          qtyPerUnit: Math.max(1, parseInt(p.qty, 10) || 1),
+          orientation: p.orientation === 'vertical' ? 'vertical' : 'horizontal',
+          allow180: typeof p.allow180 === 'boolean' ? p.allow180 : (matObj ? matObj.allow180 !== false : true),
+          color: p.color || PSF_PALETTE[(keptPatterns.length + idx) % PSF_PALETTE.length],
+          poly
+        };
+      });
+
+      const updatedPatterns = [...keptPatterns, ...newParts];
+      if (!orderItems.some(o => o.product === prodName)) {
+        orderItems.push({
+          product: prodName,
+          targetUnits: 60,
+          setsPerLayer: 3,
+          layerMode: 'auto',
+          manualLayers: 20
+        });
+      }
+
+      // Save raw photo crops + slider settings in IndexedDB so each part can be re-tuned later in PSF
+      const cropSettings = {
+        brightness: state.settings.brightness,
+        saturation: state.settings.saturation,
+        morphPasses: state.settings.morphPasses,
+        smoothPasses: state.settings.smoothPasses,
+        minAreaPct: state.settings.minAreaPct
+      };
+      await Promise.all(
+        state.parts.map((srcPart, idx) => {
+          const savedPart = newParts[idx];
+          const dataUrl = captureRawPartCrop(srcPart);
+          if (!dataUrl || !savedPart) return Promise.resolve();
+          return savePartSourceToIdb(`${prodName}::${savedPart.id}`, {
+            dataUrl,
+            settings: cropSettings
+          });
+        })
+      );
+
+      const nextState = { materials, patterns: updatedPatterns, orderItems };
+
+      if (apiAvailable) {
+        const putResp = await fetch('/api/state', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(nextState)
+        });
+        if (!putResp.ok) throw new Error('Failed to save to PSF backend');
+      }
+
+      try {
+        localStorage.setItem(PSF_STORAGE_KEY, JSON.stringify(nextState));
+      } catch (_) {}
+
+      const syncPayload = {
+        type: 'psf-state-updated',
+        product: prodName,
+        partsCount: newParts.length,
+        isUpdate,
+        ts: Date.now()
+      };
+
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('psf_sync_channel');
+          ch.postMessage({ ...syncPayload, state: nextState });
+          ch.close();
+        }
+      } catch (_) {}
+
+      try {
+        localStorage.setItem(PSF_SYNC_EVENT_KEY, JSON.stringify(syncPayload));
+      } catch (_) {}
+
+      populateFabricDropdowns(materials);
+
+      const actionWord = isUpdate ? 'Updated' : 'Added';
+      el.psfSyncStatus.textContent = `${actionWord} "${prodName}" (${newParts.length} part${newParts.length === 1 ? '' : 's'}) in PSF Products & Digitizer`;
+      el.psfSyncStatus.classList.remove('hidden');
+      showToast(`${actionWord} "${prodName}" (${newParts.length} parts) to PSF automatically!`);
+    } catch (_) {
+      showToast('Could not save to PSF — try Export JSON instead');
+    } finally {
+      el.btnSendToPsf.disabled = false;
+      el.btnHeaderSendToPsf.disabled = false;
+      el.btnSendToPsfLabel.textContent = originalLabel;
+    }
+  }
+
+  // ---------- 6. Tool Modes & Event Listeners ----------
+  function setToolMode(mode) {
+    state.toolMode = (state.toolMode === mode) ? 'select' : mode;
+    const isRuler = state.toolMode === 'ruler';
+    const isErase = state.toolMode === 'erase';
+    const isRestore = state.toolMode === 'restore';
+    const isBox = state.toolMode === 'manualBox';
+
+    el.btnRulerMode.classList.toggle('bg-amber-600', isRuler);
+    el.btnRulerMode.classList.toggle('text-white', isRuler);
+    el.btnRulerMode.classList.toggle('border-amber-600', isRuler);
+
+    el.btnEraseMode.classList.toggle('bg-rose-600', isErase);
+    el.btnEraseMode.classList.toggle('text-white', isErase);
+    el.btnEraseMode.classList.toggle('border-rose-600', isErase);
+
+    el.btnRestoreMode.classList.toggle('bg-emerald-600', isRestore);
+    el.btnRestoreMode.classList.toggle('text-white', isRestore);
+    el.btnRestoreMode.classList.toggle('border-emerald-600', isRestore);
+
+    el.btnManualBox.classList.toggle('bg-blue-600', isBox);
+    el.btnManualBox.classList.toggle('text-white', isBox);
+    el.btnManualBox.classList.toggle('border-blue-600', isBox);
+
+    el.rulerBar.classList.toggle('hidden', !isRuler && !state.rulerLine && state.measurements.length === 0);
+    el.eraseBar.classList.toggle('hidden', !isErase && !isRestore);
+
+    if (isRestore) {
+      el.eraseBar.classList.remove('bg-rose-50', 'border-rose-200');
+      el.eraseBar.classList.add('bg-emerald-50', 'border-emerald-200');
+      el.brushBarTitle.textContent = 'Restore Part Brush:';
+      el.brushBarHint.textContent = 'Paint over shadowed or missing corners of a pattern piece to restore them';
+    } else if (isErase) {
+      el.eraseBar.classList.remove('bg-emerald-50', 'border-emerald-200');
+      el.eraseBar.classList.add('bg-rose-50', 'border-rose-200');
+      el.brushBarTitle.textContent = 'Erase Noise Brush:';
+      el.brushBarHint.textContent = 'Drag over extra tile glare or unwanted pieces to cut them off cleanly';
+    }
+
+    if (isRuler) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Drag a line along your ruler, A4 paper edge, or known straight span, then click Apply Scale';
+    } else if (isErase) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Brush over bright table tiles or glare spikes to detach them from the pattern edge';
+    } else if (isRestore) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Brush over shadowed or cut-off areas of a pattern part to fill them back in';
+    } else if (isBox) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Drag a rectangle around a missed part on the photo to cut it out';
+    } else {
+      el.sourceCanvas.style.cursor = 'pointer';
+      el.canvasHint.textContent = 'Click any highlighted part to inspect & edit, or drop a new photo here';
+    }
+    renderSourceCanvas();
+  }
+
+  // ---------- Multi-Dimension Independent X/Y Calibration & Shape Fitting ----------
+  function classifyAxis(dx, dy) {
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (adx > ady * 2.2) return 'Width (X)';
+    if (ady > adx * 2.2) return 'Length (Y)';
+    return 'Diagonal';
+  }
+
+  function findPartForMeasurement(m) {
+    let best = null;
+    let bestArea = Infinity;
+    for (const p of state.parts) {
+      const b = p.procBbox;
+      const padX = Math.max(12, b.w * 0.14);
+      const padY = Math.max(12, b.h * 0.14);
+      const in1 = m.x1 >= b.x - padX && m.x1 <= b.x + b.w + padX && m.y1 >= b.y - padY && m.y1 <= b.y + b.h + padY;
+      const in2 = m.x2 >= b.x - padX && m.x2 <= b.x + b.w + padX && m.y2 >= b.y - padY && m.y2 <= b.y + b.h + padY;
+      if (in1 && in2) {
+        const area = b.w * b.h;
+        if (area < bestArea) {
+          bestArea = area;
+          best = p;
+        }
+      }
+    }
+    return best;
+  }
+
+  function solveXYScales(measurements) {
+    // Each m in full-res pixels: dx = (x2-x1)/procScale, dy = (y2-y1)/procScale
+    const invScale = 1 / Math.max(1e-6, state.procScale);
+    const items = measurements.map(m => ({
+      dx: (m.x2 - m.x1) * invScale,
+      dy: (m.y2 - m.y1) * invScale,
+      cm: m.realCm
+    })).filter(it => Math.hypot(it.dx, it.dy) >= 2 && it.cm > 0);
+
+    if (items.length === 0) return null;
+
+    const totPx = items.reduce((s, it) => s + Math.hypot(it.dx, it.dy), 0);
+    const totCm = items.reduce((s, it) => s + it.cm, 0);
+    const s0 = totPx / Math.max(1e-6, totCm);
+
+    const sumWx = items.reduce((s, it) => s + Math.abs(it.dx) / Math.max(1e-6, Math.hypot(it.dx, it.dy)), 0);
+    const sumWy = items.reduce((s, it) => s + Math.abs(it.dy) / Math.max(1e-6, Math.hypot(it.dx, it.dy)), 0);
+
+    // If only one axis has been measured so far:
+    // preserve the other axis's already-calibrated scale if one exists, otherwise initialize from s0
+    if (sumWx < 0.25) {
+      return { sx: state.pxPerCmX || s0, sy: s0, independent: Boolean(state.pxPerCmX) };
+    }
+    if (sumWy < 0.25) {
+      return { sx: s0, sy: state.pxPerCmY || s0, independent: Boolean(state.pxPerCmY) };
+    }
+
+    // Both X and Y axes measured -> solve independent sx, sy via Gauss-Newton
+    let ix = 1 / s0, iy = 1 / s0;
+    for (let it = 0; it < 40; it++) {
+      let h00 = 1e-9, h01 = 0, h11 = 1e-9, g0 = 0, g1 = 0;
+      for (const m of items) {
+        const u = m.dx * ix;
+        const v = m.dy * iy;
+        const d = Math.hypot(u, v);
+        if (d < 1e-9) continue;
+        const r = d - m.cm;
+        const j0 = (m.dx * m.dx * ix) / d;
+        const j1 = (m.dy * m.dy * iy) / d;
+        h00 += j0 * j0;
+        h01 += j0 * j1;
+        h11 += j1 * j1;
+        g0 += j0 * r;
+        g1 += j1 * r;
+      }
+      const det = h00 * h11 - h01 * h01;
+      if (Math.abs(det) < 1e-18) break;
+      const stepX = (h11 * g0 - h01 * g1) / det;
+      const stepY = (-h01 * g0 + h00 * g1) / det;
+      ix = Math.max(1e-6, ix - stepX);
+      iy = Math.max(1e-6, iy - stepY);
+    }
+    return { sx: 1 / ix, sy: 1 / iy, independent: true };
+  }
+
+  function warpPartToConstraints(basePoly, initWcm, initHcm, constraints) {
+    // Start in real cm coordinates
+    const pts = basePoly.map(([nx, ny]) => [nx * initWcm, ny * initHcm]);
+    const cPts = constraints.map(c => ({
+      a: [c.ax * initWcm, c.ay * initHcm],
+      b: [c.bx * initWcm, c.by * initHcm],
+      target: c.realCm
+    }));
+
+    const span = Math.max(1, Math.hypot(initWcm, initHcm));
+    const sigma = span * 0.28;
+    const inv2s2 = 1 / (2 * sigma * sigma);
+
+    const displace = (p, a0, b0, ux, uy, halfStep) => {
+      const da2 = (p[0] - a0[0]) ** 2 + (p[1] - a0[1]) ** 2;
+      const db2 = (p[0] - b0[0]) ** 2 + (p[1] - b0[1]) ** 2;
+      const shift = (Math.exp(-db2 * inv2s2) - Math.exp(-da2 * inv2s2)) * halfStep;
+      p[0] += ux * shift;
+      p[1] += uy * shift;
+    };
+
+    for (let iter = 0; iter < 60; iter++) {
+      let maxErr = 0;
+      for (const c of cPts) {
+        const dx = c.b[0] - c.a[0];
+        const dy = c.b[1] - c.a[1];
+        const dist = Math.hypot(dx, dy);
+        if (dist < 1e-6) continue;
+        const err = c.target - dist;
+        if (Math.abs(err) > maxErr) maxErr = Math.abs(err);
+        const ux = dx / dist, uy = dy / dist;
+        const gain = Math.max(0.25, 1 - Math.exp(-(dist * dist) * inv2s2));
+        const halfStep = 0.45 * (err * 0.5) / gain;
+        const a0 = [c.a[0], c.a[1]];
+        const b0 = [c.b[0], c.b[1]];
+        for (const p of pts) displace(p, a0, b0, ux, uy, halfStep);
+        for (const c2 of cPts) {
+          displace(c2.a, a0, b0, ux, uy, halfStep);
+          displace(c2.b, a0, b0, ux, uy, halfStep);
+        }
+      }
+      if (maxErr < 0.02) break;
+    }
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const finalW = Math.max(0.5, maxX - minX);
+    const finalH = Math.max(0.5, maxY - minY);
+    const normPoly = pts.map(([x, y]) => [
+      Number(Math.max(0, Math.min(1, (x - minX) / finalW)).toFixed(4)),
+      Number(Math.max(0, Math.min(1, (y - minY) / finalH)).toFixed(4))
+    ]);
+
+    return {
+      poly: normPoly,
+      wCm: Number(finalW.toFixed(1)),
+      hCm: Number(finalH.toFixed(1))
+    };
+  }
+
+  function applyIndependentScaleToAllParts(newSx, newSy) {
+    state.pxPerCmX = newSx;
+    state.pxPerCmY = newSy;
+    state.pxPerCm = (newSx + newSy) * 0.5;
+    state.parts.forEach((p) => {
+      const baseWcm = p.fullBbox.w / state.pxPerCmX;
+      const baseHcm = p.fullBbox.h / state.pxPerCmY;
+      const swap = (p.rot90 % 180) !== 0;
+      p.wCm = Number((swap ? baseHcm : baseWcm).toFixed(1));
+      p.hCm = Number((swap ? baseWcm : baseHcm).toFixed(1));
+      p.orientation = p.wCm >= p.hCm ? 'horizontal' : 'vertical';
+    });
+    renderAll();
+  }
+
+  function renderMeasurementsList() {
+    const hasAny = state.measurements.length > 0;
+    el.measurementsSection.classList.toggle('hidden', !hasAny);
+    el.rulerBar.classList.toggle('hidden', state.toolMode !== 'ruler' && !state.rulerLine && !hasAny);
+    if (!hasAny) {
+      el.measurementsList.replaceChildren();
+      el.rulerFitHint.textContent = '';
+      return;
+    }
+
+    const chips = state.measurements.map((m) => {
+      const part = findPartForMeasurement(m);
+      const chip = document.createElement('div');
+      chip.className = 'inline-flex items-center gap-1.5 bg-white border border-amber-300 rounded-lg px-2 py-1 text-[11px]';
+
+      const tag = document.createElement('span');
+      tag.className = 'font-bold text-sky-700';
+      tag.textContent = `M${m.num}`;
+
+      const meta = document.createElement('span');
+      meta.className = 'text-slate-500';
+      meta.textContent = part ? `${m.axis} · #${part.num}` : m.axis;
+
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.step = '0.1';
+      inp.min = '0.5';
+      inp.value = String(m.realCm);
+      inp.className = 'w-14 px-1.5 py-0.5 rounded border border-slate-300 font-mono font-bold text-slate-900 text-[11px]';
+      inp.addEventListener('change', () => {
+        const val = parseFloat(inp.value);
+        if (val > 0) {
+          m.realCm = Number(val.toFixed(1));
+          recalculateFromMeasurements(true);
+        }
+      });
+
+      const unit = document.createElement('span');
+      unit.className = 'text-slate-500 font-semibold';
+      unit.textContent = 'cm';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.title = `Remove M${m.num}`;
+      delBtn.className = 'text-slate-400 hover:text-rose-600 font-bold px-1';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        state.measurements = state.measurements.filter(x => x.id !== m.id);
+        recalculateFromMeasurements(true);
+      });
+
+      chip.append(tag, meta, inp, unit, delBtn);
+      return chip;
+    });
+
+    el.measurementsList.replaceChildren(...chips);
+
+    const sxTxt = state.pxPerCmX ? state.pxPerCmX.toFixed(2) : '?';
+    const syTxt = state.pxPerCmY ? state.pxPerCmY.toFixed(2) : '?';
+    const warpedCount = state.parts.filter(p => p._fittedCount > 0).length;
+    el.rulerFitHint.textContent = warpedCount > 0
+      ? `Independent X/Y scale (X: ${sxTxt} · Y: ${syTxt} px/cm) + Exact multi-dimension fit applied to ${warpedCount} part${warpedCount === 1 ? '' : 's'}`
+      : `Calibrated with ${state.measurements.length} dimension${state.measurements.length === 1 ? '' : 's'} (X: ${sxTxt} · Y: ${syTxt} px/cm) — add another length/width for independent X/Y & exact shape fit`;
+  }
+
+  function recalculateFromMeasurements(showFeedback = false) {
+    if (state.measurements.length === 0) {
+      // Restore unwarped base polygons
+      state.parts.forEach(p => {
+        if (p.basePoly) p.poly = p.basePoly.map(pt => [pt[0], pt[1]]);
+        p._fittedCount = 0;
+      });
+      renderMeasurementsList();
+      renderAll();
+      return;
+    }
+
+    const solved = solveXYScales(state.measurements);
+    if (!solved) return;
+    state.pxPerCmX = solved.sx;
+    state.pxPerCmY = solved.sy;
+    state.pxPerCm = (solved.sx + solved.sy) * 0.5;
+
+    // Group measurements per part for multi-dimension exact shape warping
+    const byPart = new Map();
+    for (const m of state.measurements) {
+      const p = findPartForMeasurement(m);
+      if (!p) continue;
+      if (!byPart.has(p.id)) byPart.set(p.id, []);
+      byPart.get(p.id).push(m);
+    }
+
+    state.parts.forEach((p) => {
+      if (!p.basePoly) p.basePoly = p.poly.map(pt => [pt[0], pt[1]]);
+      const baseWcm = p.fullBbox.w / state.pxPerCmX;
+      const baseHcm = p.fullBbox.h / state.pxPerCmY;
+      const partMs = byPart.get(p.id) || [];
+
+      if (partMs.length >= 2) {
+        // Multi-dimension exact shape fit (supports 2, 3, 4, 5+ lengths & widths on one part!)
+        const b = p.procBbox;
+        const constraints = partMs.map(m => ({
+          ax: (m.x1 - b.x) / Math.max(1, b.w),
+          ay: (m.y1 - b.y) / Math.max(1, b.h),
+          bx: (m.x2 - b.x) / Math.max(1, b.w),
+          by: (m.y2 - b.y) / Math.max(1, b.h),
+          realCm: m.realCm
+        }));
+        const fitted = warpPartToConstraints(p.basePoly, baseWcm, baseHcm, constraints);
+        p.poly = fitted.poly;
+        const swap = (p.rot90 % 180) !== 0;
+        p.wCm = swap ? fitted.hCm : fitted.wCm;
+        p.hCm = swap ? fitted.wCm : fitted.hCm;
+        p._fittedCount = partMs.length;
+      } else if (partMs.length === 1) {
+        // Single dimension on this part: scale ONLY its axis if horizontal/vertical so the other axis stays untouched!
+        p.poly = p.basePoly.map(pt => [pt[0], pt[1]]);
+        const m = partMs[0];
+        const invScale = 1 / Math.max(1e-6, state.procScale);
+        const dxFull = Math.abs(m.x2 - m.x1) * invScale;
+        const dyFull = Math.abs(m.y2 - m.y1) * invScale;
+        let partW = baseWcm;
+        let partH = baseHcm;
+        if (m.axis === 'Width (X)' && dxFull > 2) {
+          partW = p.fullBbox.w / (dxFull / m.realCm);
+        } else if (m.axis === 'Length (Y)' && dyFull > 2) {
+          partH = p.fullBbox.h / (dyFull / m.realCm);
+        }
+        const swap = (p.rot90 % 180) !== 0;
+        p.wCm = Number((swap ? partH : partW).toFixed(1));
+        p.hCm = Number((swap ? partW : partH).toFixed(1));
+        p._fittedCount = 1;
+      } else {
+        p.poly = p.basePoly.map(pt => [pt[0], pt[1]]);
+        const swap = (p.rot90 % 180) !== 0;
+        p.wCm = Number((swap ? baseHcm : baseWcm).toFixed(1));
+        p.hCm = Number((swap ? baseWcm : baseHcm).toFixed(1));
+        p._fittedCount = 0;
+      }
+      p.orientation = p.wCm >= p.hCm ? 'horizontal' : 'vertical';
+    });
+
+    renderMeasurementsList();
+    renderAll();
+    if (showFeedback) {
+      showToast(`Applied ${state.measurements.length} real dimension${state.measurements.length === 1 ? '' : 's'} (X: ${state.pxPerCmX.toFixed(1)} · Y: ${state.pxPerCmY.toFixed(1)} px/cm)`);
+    }
+  }
+
+  function handleImageFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      showToast('Please select a valid image file (JPG, PNG, WebP)');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        state.img = img;
+        state.imgName = file.name;
+        state.pxPerCm = null;
+        state.pxPerCmX = null;
+        state.pxPerCmY = null;
+        state.eraseMask = null;
+        state.keepMask = null;
+        state.brushHistory = [];
+        state.rulerLine = null;
+        state.measurements = [];
+        state.nextMeasureNum = 1;
+        renderMeasurementsList();
+        state.parts = [];
+        state.selectedId = null;
+        runDetection();
+        showToast(`Detected ${state.parts.length} part(s) from ${file.name} — use Ruler Calibrate for exact cm`);
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  el.photoInput.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  ['dragenter', 'dragover'].forEach(evName => {
+    el.dropZone.addEventListener(evName, (e) => {
+      e.preventDefault();
+      el.dropZone.classList.add('border-blue-500', 'bg-blue-50/30');
+    });
+  });
+  ['dragleave', 'drop'].forEach(evName => {
+    el.dropZone.addEventListener(evName, (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove('border-blue-500', 'bg-blue-50/30');
+    });
+  });
+  el.dropZone.addEventListener('drop', (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleImageFile(file);
+  });
+
+  el.btnDemoPhoto.addEventListener('click', generateDemoImage);
+  el.btnExportJson.addEventListener('click', exportPatternNestJson);
+  el.btnExportAllPng.addEventListener('click', downloadAllPngs);
+  el.btnContactSheet.addEventListener('click', downloadContactSheet);
+  el.btnAutoTune.addEventListener('click', autoTuneThreshold);
+
+  el.btnRulerMode.addEventListener('click', () => setToolMode('ruler'));
+  el.btnEraseMode.addEventListener('click', () => setToolMode('erase'));
+  el.btnRestoreMode.addEventListener('click', () => setToolMode('restore'));
+  el.btnManualBox.addEventListener('click', () => setToolMode('manualBox'));
+
+  // Ruler preset buttons & Apply
+  document.querySelectorAll('[data-ruler-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      el.inputRulerCm.value = btn.dataset.rulerPreset;
+      renderSourceCanvas();
+    });
+  });
+
+  el.btnApplyRuler.addEventListener('click', () => {
+    if (!state.rulerLine) {
+      showToast('Drag a line across any length or width on the photo first');
+      return;
+    }
+    const cm = parseFloat(el.inputRulerCm.value);
+    if (!cm || cm <= 0) {
+      showToast('Enter a valid length in cm');
+      return;
+    }
+    const dx = state.rulerLine.x2 - state.rulerLine.x1;
+    const dy = state.rulerLine.y2 - state.rulerLine.y1;
+    const procDist = Math.hypot(dx, dy);
+    const fullDist = procDist / state.procScale;
+    if (fullDist < 5) {
+      showToast('Reference line is too short — drag across a wider span');
+      return;
+    }
+
+    state.measurements.push({
+      id: 'm_' + Date.now() + '_' + state.nextMeasureNum,
+      num: state.nextMeasureNum++,
+      x1: state.rulerLine.x1,
+      y1: state.rulerLine.y1,
+      x2: state.rulerLine.x2,
+      y2: state.rulerLine.y2,
+      realCm: Number(cm.toFixed(1)),
+      axis: classifyAxis(dx, dy)
+    });
+    state.rulerLine = null;
+    el.rulerPxReadout.textContent = 'Drag another length or width to add more dimensions, or click Done';
+    recalculateFromMeasurements(true);
+  });
+
+  el.inputRulerCm.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      el.btnApplyRuler.click();
+    }
+  });
+
+  el.btnRulerDone?.addEventListener('click', () => {
+    state.rulerLine = null;
+    if (state.toolMode === 'ruler') setToolMode('select');
+    renderMeasurementsList();
+    renderSourceCanvas();
+  });
+
+  el.btnClearMeasurements?.addEventListener('click', () => {
+    state.measurements = [];
+    state.rulerLine = null;
+    state.nextMeasureNum = 1;
+    recalculateFromMeasurements(false);
+    showToast('Cleared all ruler dimensions');
+  });
+
+  el.sliderBrushSize.addEventListener('input', () => {
+    state.brushRadius = Number(el.sliderBrushSize.value);
+    el.valBrushSize.textContent = state.brushRadius + 'px';
+  });
+
+  el.btnUndoBrush.addEventListener('click', () => {
+    if (state.brushHistory.length === 0) {
+      showToast('Nothing to undo');
+      return;
+    }
+    const prev = state.brushHistory.pop();
+    if (prev.erase) state.eraseMask = prev.erase;
+    if (prev.keep) state.keepMask = prev.keep;
+    runDetection();
+    showToast('Undid last brush stroke');
+  });
+
+  el.btnClearErases.addEventListener('click', () => {
+    if (state.eraseMask) state.eraseMask.fill(0);
+    if (state.keepMask) state.keepMask.fill(0);
+    state.brushHistory = [];
+    runDetection();
+    showToast('Cleared all erase & restore brush strokes');
+  });
+
+  function syncSlidersAndRedetect() {
+    state.settings.brightness = Number(el.sliderBrightness.value);
+    state.settings.saturation = Number(el.sliderSaturation.value);
+    state.settings.minAreaPct = Number(el.sliderMinArea.value) / 10;
+    state.settings.morphPasses = Number(el.sliderMorph.value);
+    state.settings.smoothPasses = Number(el.sliderSmooth.value);
+    state.settings.shadowFix = el.chkShadowFix.checked;
+    state.settings.autoDeskew = el.chkAutoDeskew.checked;
+    state.settings.invert = el.chkInvert.checked;
+
+    el.valBrightness.textContent = state.settings.brightness;
+    el.valSaturation.textContent = state.settings.saturation;
+    el.valMinArea.textContent = state.settings.minAreaPct.toFixed(1) + '%';
+    el.valMorph.textContent = state.settings.morphPasses;
+    el.valSmooth.textContent = state.settings.smoothPasses;
+    runDetection();
+  }
+
+  [el.sliderBrightness, el.sliderSaturation, el.sliderMinArea, el.sliderMorph, el.sliderSmooth, el.chkShadowFix, el.chkAutoDeskew, el.chkInvert]
+    .forEach(input => input.addEventListener('input', syncSlidersAndRedetect));
+
+  el.selectOutputStyle.addEventListener('change', () => {
+    state.settings.outputStyle = el.selectOutputStyle.value;
+    renderInspector();
+    renderGallery();
+  });
+
+  el.btnToggleMask.addEventListener('click', () => {
+    state.showMaskOverlay = !state.showMaskOverlay;
+    el.btnToggleMask.classList.toggle('bg-blue-600', state.showMaskOverlay);
+    el.btnToggleMask.classList.toggle('text-white', state.showMaskOverlay);
+    el.btnToggleMask.classList.toggle('border-blue-600', state.showMaskOverlay);
+    renderSourceCanvas();
+  });
+
+  el.btnResetSettings.addEventListener('click', () => {
+    el.sliderBrightness.value = 172;
+    el.sliderSaturation.value = 26;
+    el.sliderMinArea.value = 8;
+    el.sliderMorph.value = 3;
+    el.sliderSmooth.value = 3;
+    el.chkShadowFix.checked = true;
+    el.chkAutoDeskew.checked = false;
+    el.chkInvert.checked = false;
+    el.selectOutputStyle.value = 'scan_transparent';
+    state.settings.outputStyle = 'scan_transparent';
+    if (state.eraseMask) state.eraseMask.fill(0);
+    if (state.keepMask) state.keepMask.fill(0);
+    state.brushHistory = [];
+    syncSlidersAndRedetect();
+    showToast('Detection & smoothing settings reset');
+  });
+
+  function getCanvasCoords(e) {
+    const rect = el.sourceCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(state.procW - 1, Math.round(((e.clientX - rect.left) / rect.width) * state.procW))),
+      y: Math.max(0, Math.min(state.procH - 1, Math.round(((e.clientY - rect.top) / rect.height) * state.procH)))
+    };
+  }
+
+  function pushBrushHistory() {
+    if (!state.eraseMask || !state.keepMask) return;
+    state.brushHistory.push({
+      erase: new Uint8Array(state.eraseMask),
+      keep: new Uint8Array(state.keepMask)
+    });
+    if (state.brushHistory.length > 15) state.brushHistory.shift();
+  }
+
+  function paintBrushAt(pt, mode) {
+    if (!state.eraseMask || !state.keepMask) return;
+    const r = state.brushRadius;
+    const rSq = r * r;
+    const minY = Math.max(0, pt.y - r);
+    const maxY = Math.min(state.procH - 1, pt.y + r);
+    const minX = Math.max(0, pt.x - r);
+    const maxX = Math.min(state.procW - 1, pt.x + r);
+    const isRestore = mode === 'restore';
+    for (let y = minY; y <= maxY; y++) {
+      const dy = y - pt.y;
+      const row = y * state.procW;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = x - pt.x;
+        if (dx * dx + dy * dy <= rSq) {
+          const idx = row + x;
+          if (isRestore) {
+            state.keepMask[idx] = 1;
+            state.eraseMask[idx] = 0;
+          } else {
+            state.eraseMask[idx] = 1;
+            state.keepMask[idx] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  el.sourceCanvas.addEventListener('pointerdown', (e) => {
+    if (!state.img) return;
+    const pt = getCanvasCoords(e);
+
+    if (state.toolMode === 'ruler') {
+      state.rulerLine = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      el.sourceCanvas.setPointerCapture(e.pointerId);
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'erase' || state.toolMode === 'restore') {
+      pushBrushHistory();
+      state.isErasing = true;
+      state.hoverPt = pt;
+      el.sourceCanvas.setPointerCapture(e.pointerId);
+      paintBrushAt(pt, state.toolMode);
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'manualBox') {
+      state.dragStart = pt;
+      state.dragCurrent = pt;
+      el.sourceCanvas.setPointerCapture(e.pointerId);
+      renderSourceCanvas();
+      return;
+    }
+
+    // Select clicked part
+    const hits = state.parts.filter(p => {
+      const b = p.procBbox;
+      return pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+    });
+    if (hits.length > 0) {
+      hits.sort((a, b) => (a.procBbox.w * a.procBbox.h) - (b.procBbox.w * b.procBbox.h));
+      state.selectedId = hits[0].id;
+      renderAll();
+    }
+  });
+
+  el.sourceCanvas.addEventListener('pointermove', (e) => {
+    if (!state.img) return;
+    const pt = getCanvasCoords(e);
+
+    if (state.toolMode === 'ruler' && state.rulerLine && e.buttons === 1) {
+      state.rulerLine.x2 = pt.x;
+      state.rulerLine.y2 = pt.y;
+      const dx = state.rulerLine.x2 - state.rulerLine.x1;
+      const dy = state.rulerLine.y2 - state.rulerLine.y1;
+      const axis = classifyAxis(dx, dy);
+      const invS = 1 / Math.max(1e-6, state.procScale);
+      const fullDist = Math.hypot(dx, dy) * invS;
+      const estCm = (state.pxPerCmX && state.pxPerCmY)
+        ? Math.hypot((dx * invS) / state.pxPerCmX, (dy * invS) / state.pxPerCmY)
+        : (state.pxPerCm ? fullDist / state.pxPerCm : null);
+      el.rulerPxReadout.textContent = estCm
+        ? `${axis} · ${fullDist.toFixed(0)} px (est. ${estCm.toFixed(1)} cm) — enter real cm & press Enter`
+        : `${axis} · ${fullDist.toFixed(0)} px — enter real cm & click + Add Dimension`;
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'erase' || state.toolMode === 'restore') {
+      state.hoverPt = pt;
+      if (state.isErasing) {
+        paintBrushAt(pt, state.toolMode);
+      }
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'manualBox' && state.dragStart) {
+      state.dragCurrent = pt;
+      renderSourceCanvas();
+    }
+  });
+
+  el.sourceCanvas.addEventListener('pointerleave', () => {
+    if (state.hoverPt) {
+      state.hoverPt = null;
+      if (state.toolMode === 'erase' || state.toolMode === 'restore') renderSourceCanvas();
+    }
+  });
+
+  el.sourceCanvas.addEventListener('pointerup', () => {
+    if (state.toolMode === 'ruler' && state.rulerLine) {
+      const dist = Math.hypot(state.rulerLine.x2 - state.rulerLine.x1, state.rulerLine.y2 - state.rulerLine.y1);
+      if (dist >= 5) {
+        el.inputRulerCm.focus();
+        el.inputRulerCm.select();
+      }
+      return;
+    }
+
+    if ((state.toolMode === 'erase' || state.toolMode === 'restore') && state.isErasing) {
+      state.isErasing = false;
+      runDetection();
+      return;
+    }
+
+    if (state.toolMode === 'manualBox' && state.dragStart && state.dragCurrent) {
+      const minX = Math.min(state.dragStart.x, state.dragCurrent.x);
+      const maxX = Math.max(state.dragStart.x, state.dragCurrent.x);
+      const minY = Math.min(state.dragStart.y, state.dragCurrent.y);
+      const maxY = Math.max(state.dragStart.y, state.dragCurrent.y);
+      state.dragStart = null;
+      state.dragCurrent = null;
+
+      if (maxX - minX >= 12 && maxY - minY >= 12) {
+        const lw = maxX - minX + 1;
+        const lh = maxY - minY + 1;
+        const compMask = new Uint8Array(lw * lh);
+        let count = 0;
+        for (let yy = 0; yy < lh; yy++) {
+          for (let xx = 0; xx < lw; xx++) {
+            const val = state.maskBinary ? state.maskBinary[(minY + yy) * state.procW + (minX + xx)] : 1;
+            compMask[yy * lw + xx] = val;
+            if (val) count++;
+          }
+        }
+        if (count < lw * lh * 0.08) compMask.fill(1);
+        const newPart = createPartFromComponent(compMask, minX, minY, maxX, maxY, Math.max(count, lw * lh), state.parts.length + 1, true);
+        state.parts.push(newPart);
+        state.selectedId = newPart.id;
+        showToast(`Added manual part #${newPart.num}`);
+      }
+      setToolMode('select');
+      renderAll();
+    }
+  });
+
+  // Inspector field bindings
+  function updateSelectedPart(mutator) {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (!part) return;
+    mutator(part);
+    renderSourceCanvas();
+    renderInspector();
+    renderGallery();
+  }
+
+  el.partCode.addEventListener('input', () => updateSelectedPart(p => { p.code = el.partCode.value; }));
+  el.partLabel.addEventListener('input', () => updateSelectedPart(p => { p.label = el.partLabel.value; }));
+  el.partWidthCm.addEventListener('change', () => updateSelectedPart(p => {
+    const v = parseFloat(el.partWidthCm.value);
+    if (v > 0) p.wCm = Number(v.toFixed(1));
+  }));
+  el.partHeightCm.addEventListener('change', () => updateSelectedPart(p => {
+    const v = parseFloat(el.partHeightCm.value);
+    if (v > 0) p.hCm = Number(v.toFixed(1));
+  }));
+  el.partFabric.addEventListener('change', () => updateSelectedPart(p => {
+    p.fabric = el.partFabric.value;
+    if (p.fabric === 'Velvet') p.allow180 = false;
+  }));
+  el.partOrientation.addEventListener('change', () => updateSelectedPart(p => { p.orientation = el.partOrientation.value; }));
+  el.partQty.addEventListener('change', () => updateSelectedPart(p => {
+    p.qty = Math.max(1, parseInt(el.partQty.value, 10) || 1);
+  }));
+  el.partAllow180.addEventListener('change', () => updateSelectedPart(p => { p.allow180 = el.partAllow180.checked; }));
+
+  el.btnCalibrateFromPart.addEventListener('click', () => {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (!part) return;
+    const wCm = parseFloat(el.partWidthCm.value);
+    const hCm = parseFloat(el.partHeightCm.value);
+    if (!wCm || wCm <= 0 || !hCm || hCm <= 0) {
+      showToast('Enter valid Width & Height (cm) first');
+      return;
+    }
+    const swap = (part.rot90 % 180) !== 0;
+    const sx = swap ? (part.fullBbox.w / hCm) : (part.fullBbox.w / wCm);
+    const sy = swap ? (part.fullBbox.h / wCm) : (part.fullBbox.h / hCm);
+    applyIndependentScaleToAllParts(sx, sy);
+    showToast(`Calibrated all ${state.parts.length} parts independently (X: ${sx.toFixed(2)} · Y: ${sy.toFixed(2)} px/cm)`);
+  });
+
+  el.btnRotate90.addEventListener('click', () => {
+    updateSelectedPart((p) => {
+      p.rot90 = (p.rot90 + 90) % 360;
+      const tmp = p.wCm; p.wCm = p.hCm; p.hCm = tmp;
+      p.orientation = p.wCm >= p.hCm ? 'horizontal' : 'vertical';
+    });
+  });
+
+  el.btnTogglePoly.addEventListener('click', () => {
+    state.showPolyOnPreview = !state.showPolyOnPreview;
+    renderInspector();
+  });
+
+  el.btnDownloadOnePng.addEventListener('click', () => {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (part) downloadPartPng(part);
+  });
+
+  el.btnDownloadOneSvg.addEventListener('click', () => {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (part) downloadPartSvg(part);
+  });
+
+  function deletePartById(id) {
+    state.parts = state.parts.filter(p => p.id !== id);
+    state.parts.forEach((p, idx) => {
+      p.num = idx + 1;
+      p.color = PART_COLORS[idx % PART_COLORS.length];
+    });
+    if (state.selectedId === id) {
+      state.selectedId = state.parts.length > 0 ? state.parts[0].id : null;
+    }
+    renderAll();
+    showToast('Removed part');
+  }
+
+  el.btnDeletePart.addEventListener('click', () => {
+    if (state.selectedId) deletePartById(state.selectedId);
+  });
+
+  el.partsGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (btn) {
+      e.stopPropagation();
+      const id = btn.dataset.id;
+      const part = state.parts.find(p => p.id === id);
+      if (!part) return;
+      if (btn.dataset.action === 'dl-png') downloadPartPng(part);
+      else if (btn.dataset.action === 'dl-svg') downloadPartSvg(part);
+      else if (btn.dataset.action === 'del') deletePartById(id);
+      return;
+    }
+    const card = e.target.closest('.part-card');
+    if (card) {
+      state.selectedId = card.dataset.partId;
+      renderAll();
+    }
+  });
+
+  function syncProductNameChange(rawVal) {
+    const prefix = (rawVal || '').trim() || 'PROD';
+    el.inputProductCode.value = rawVal;
+    el.psfProductName.value = rawVal;
+    state.parts.forEach((p, i) => {
+      p.code = `${prefix}-${i + 1}`;
+    });
+    renderAll();
+  }
+
+  el.inputProductCode.addEventListener('input', () => syncProductNameChange(el.inputProductCode.value));
+  el.psfProductName.addEventListener('input', () => syncProductNameChange(el.psfProductName.value));
+
+  el.btnApplyFabricAll.addEventListener('click', () => {
+    const fab = el.psfBulkFabric.value;
+    if (!fab || state.parts.length === 0) return;
+    const isVelvet = fab.toLowerCase().includes('velvet') || fab.includes('قطيفة');
+    state.parts.forEach(p => {
+      p.fabric = fab;
+      if (isVelvet) p.allow180 = false;
+    });
+    renderAll();
+    showToast(`Applied ${fab} to all ${state.parts.length} parts`);
+  });
+
+  el.btnSendToPsf.addEventListener('click', sendAllPartsToPsf);
+  el.btnHeaderSendToPsf.addEventListener('click', sendAllPartsToPsf);
+
+  function syncThemeUI() {
+    const isDark = document.documentElement.classList.contains('dark');
+    if (el.themeToggleIcon) {
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+      icon.className = 'w-4 h-4';
+      el.themeToggleIcon.replaceChildren(icon);
+    }
+    if (el.themeToggleLabel) el.themeToggleLabel.textContent = isDark ? 'Light' : 'Dark';
+    if (window.lucide) lucide.createIcons();
+  }
+
+  el.btnThemeToggle?.addEventListener('click', () => {
+    const isDark = document.documentElement.classList.contains('dark');
+    document.documentElement.classList.toggle('dark', !isDark);
+    try { localStorage.setItem('psf_theme', !isDark ? 'dark' : 'light'); } catch (_) {}
+    syncThemeUI();
+  });
+
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === 'psf_theme' && ev.newValue) {
+      document.documentElement.classList.toggle('dark', ev.newValue === 'dark');
+      syncThemeUI();
+    }
+  });
+
+  window.addEventListener('DOMContentLoaded', () => {
+    if (window.lucide) lucide.createIcons();
+    syncThemeUI();
+    generateDemoImage();
+    loadPsfMaterials();
+  });
+})();
+</script>
+</body>
+</html>

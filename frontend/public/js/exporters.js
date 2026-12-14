@@ -1,5 +1,5 @@
-import { state } from './state.js';
-import { transformPoly } from './nesting-engine.js';
+import { state } from './state.js?v=20261213';
+import { transformPoly } from './nesting-engine.js?v=20261213';
 
 export function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });

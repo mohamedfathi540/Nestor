@@ -4,12 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PSF</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('psf_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261210">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
@@ -41,6 +52,15 @@
         <button type="button" data-tab="summary" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
           <span>Order Report</span>
+        </button>
+        <a href="/pattern-cutter.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition whitespace-nowrap flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="scissors" class="w-4 h-4"></i>
+          <span>PatternCut Studio</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-80"></i>
+        </a>
+        <button type="button" id="btn-theme-toggle" title="Toggle Dark / Light Mode" class="px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/80 transition whitespace-nowrap flex items-center gap-1.5">
+          <span id="theme-toggle-icon" class="inline-flex items-center"><i data-lucide="moon" class="w-4 h-4"></i></span>
+          <span id="theme-toggle-label" class="hidden md:inline">Dark</span>
         </button>
       </nav>
     </div>
@@ -84,9 +104,161 @@
           <span>Allow 180° flip (uncheck for directional nap fabrics like Velvet)</span>
         </label>
       </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
-        <button type="button" id="btn-cancel-material" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
-        <button type="button" id="btn-save-material" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">Save Material</button>
+      <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        <button type="button" id="btn-delete-material" class="hidden px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1.5 transition">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <span id="btn-delete-material-label">Delete</span>
+        </button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" id="btn-cancel-material" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="button" id="btn-save-material" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm">Save Material</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Pattern Part Shape & Background Cleanup Modal -->
+  <div id="part-editor-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2 truncate">
+            <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+            <span id="pe-title">Edit Pattern Shape &amp; Cleanup</span>
+          </h3>
+          <p id="pe-subtitle" class="text-[11px] text-slate-500 truncate">Adjust thresholds, remove background noise spikes, or erase artifacts directly</p>
+        </div>
+        <button type="button" id="btn-close-part-editor" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-5 overflow-y-auto space-y-4">
+        <!-- Toolbar -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition">
+              <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+              <span>Load / Replace Photo</span>
+              <input id="pe-photo-input" type="file" accept="image/*" class="hidden">
+            </label>
+            <button type="button" id="pe-btn-erase" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition">
+              <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+              <span>Erase Noise</span>
+            </button>
+            <button type="button" id="pe-btn-restore" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition">
+              <i data-lucide="paintbrush" class="w-3.5 h-3.5"></i>
+              <span>Restore Part</span>
+            </button>
+            <button type="button" id="pe-btn-undo-erase" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition">
+              <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+              <span>Undo Erases</span>
+            </button>
+            <button type="button" id="pe-btn-mask" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition">
+              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+              <span>Show Mask</span>
+            </button>
+            <button type="button" id="pe-btn-rotate" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-xs font-semibold transition">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Rotate 90°</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700">
+              <input id="pe-shadow-fix" type="checkbox" checked class="rounded border-slate-300 text-blue-600">
+              <span>Shadow Fix</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-slate-700">
+              <input id="pe-invert" type="checkbox" class="rounded border-slate-300 text-blue-600">
+              <span>Dark on Light</span>
+            </label>
+            <button type="button" id="pe-btn-reset" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 font-medium">Reset</button>
+          </div>
+        </div>
+
+        <!-- Brush Size Bar -->
+        <div id="pe-erase-bar" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span id="pe-brush-hint" class="font-semibold text-rose-700">Drag on the preview canvas to erase background artifacts or protruding spikes</span>
+          <div class="flex items-center gap-2">
+            <label for="pe-brush-size" class="font-medium text-slate-700">Brush Size:</label>
+            <input id="pe-brush-size" type="range" min="6" max="48" value="18" class="w-24 accent-rose-600">
+            <span id="pe-brush-val" class="font-mono font-bold text-slate-700 w-9">18px</span>
+          </div>
+        </div>
+
+        <!-- 5 Sliders matching PatternCut Studio -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-slate-50 rounded-xl border border-slate-200 p-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="pe-brightness" class="font-medium text-slate-700">Brightness Cutoff</label>
+              <span id="pe-brightness-val" class="font-mono text-blue-600 font-semibold">172</span>
+            </div>
+            <input id="pe-brightness" type="range" min="60" max="235" value="172" class="w-full accent-blue-600">
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="pe-saturation" class="font-medium text-slate-700">Max Color (White)</label>
+              <span id="pe-saturation-val" class="font-mono text-blue-600 font-semibold">26</span>
+            </div>
+            <input id="pe-saturation" type="range" min="8" max="100" value="26" class="w-full accent-blue-600">
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="pe-morph" class="font-medium text-slate-700">Spike Removal</label>
+              <span id="pe-morph-val" class="font-mono text-blue-600 font-semibold">3</span>
+            </div>
+            <input id="pe-morph" type="range" min="0" max="6" value="3" class="w-full accent-blue-600">
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="pe-smooth" class="font-medium text-slate-700">Curve Smooth</label>
+              <span id="pe-smooth-val" class="font-mono text-blue-600 font-semibold">3</span>
+            </div>
+            <input id="pe-smooth" type="range" min="0" max="6" value="3" class="w-full accent-blue-600">
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <label for="pe-min-area" class="font-medium text-slate-700">Min Piece (%)</label>
+              <span id="pe-min-area-val" class="font-mono text-blue-600 font-semibold">0.8%</span>
+            </div>
+            <input id="pe-min-area" type="range" min="1" max="100" value="8" class="w-full accent-blue-600">
+          </div>
+        </div>
+
+        <!-- Mode Hint & Live Canvas -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div class="lg:col-span-8 space-y-2">
+            <div class="flex items-center justify-between text-[11px] text-slate-500">
+              <span id="pe-mode-badge" class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">Polygon Cleanup Mode</span>
+              <span id="pe-stats" class="font-mono">0 pts</span>
+            </div>
+            <div class="checkerboard rounded-xl border border-slate-200 p-2 flex items-center justify-center min-h-[280px] max-h-[420px] overflow-hidden">
+              <canvas id="pe-canvas" class="max-w-full max-h-[400px] w-auto h-auto rounded-lg cursor-crosshair touch-none"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-4 space-y-3">
+            <div class="bg-slate-50 rounded-xl border border-slate-200 p-3 space-y-2">
+              <div class="text-xs font-bold text-slate-800">Cleaned Shape Preview</div>
+              <div class="part-preview-box bg-white rounded-lg border border-slate-200 p-2 flex items-center justify-center">
+                <svg id="pe-preview-svg" width="180" height="140" viewBox="0 0 180 140" class="max-w-full h-auto block"></svg>
+              </div>
+              <div id="pe-dims-label" class="text-[11px] font-mono text-slate-600 text-center"></div>
+            </div>
+            <div id="pe-photo-hint" class="rounded-xl bg-amber-50 border border-amber-200 p-3 text-[11px] text-amber-800 space-y-1">
+              <div class="font-bold">Tip</div>
+              <p>Spike Removal, Curve Smooth, and the Erase Noise brush work immediately on any part. Load the part's source photo (or import from PatternCut Studio) to also tune Brightness Cutoff, Max Color (White), and Min Piece (%).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="btn-cancel-part-editor" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+        <button type="button" id="btn-save-part-editor" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+          <i data-lucide="check" class="w-4 h-4"></i>
+          <span>Save Shape Changes</span>
+        </button>
       </div>
     </div>
   </div>
@@ -193,6 +365,9 @@
                 <button type="button" id="btn-edit-roll-material" title="Edit selected fabric material" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-xs font-semibold text-slate-700 transition flex items-center gap-1 shrink-0">
                   <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                   <span>Edit</span>
+                </button>
+                <button type="button" id="btn-delete-roll-material" title="Delete selected fabric material" class="px-2 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition flex items-center justify-center shrink-0">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
             </div>
@@ -323,7 +498,7 @@
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
                 <button type="button" id="btn-ai-advise" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white flex items-center gap-1">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI Waste Advisor
+                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
                 </button>
                 <button type="button" id="btn-export-svg" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i> 1:1 SVG
@@ -340,13 +515,53 @@
               </div>
             </div>
 
-            <div id="ai-advisor-box" class="hidden mx-4 mt-3 p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 space-y-1.5">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-indigo-800 flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4"></i> AI Cutting-Room Recommendations</span>
-                <button type="button" id="btn-close-ai-advisor" class="text-indigo-400 hover:text-indigo-700"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+            <div id="ai-advisor-box" dir="rtl" class="hidden mx-4 mt-3 p-4 rounded-xl bg-indigo-50 border border-indigo-200 text-xs sm:text-sm text-indigo-950 space-y-3 text-right">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-indigo-800 flex items-center gap-1.5"><i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i> توصيات وتحسينات الذكاء الاصطناعي لتقليل الهالك</span>
+                <button type="button" id="btn-close-ai-advisor" title="إغلاق" class="text-indigo-400 hover:text-indigo-700 p-0.5 rounded"><i data-lucide="x" class="w-4 h-4"></i></button>
               </div>
-              <p id="ai-advisor-headline" class="font-semibold"></p>
-              <ul id="ai-advisor-tips" class="list-disc pl-4 space-y-1 text-indigo-900"></ul>
+
+              <!-- Before vs After + Applied Edits + Undo/Keep -->
+              <div id="ai-compare-bar" class="hidden rounded-xl bg-white border border-indigo-200 p-3 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <i data-lucide="wand-2" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span>تم تطبيق تعديلات الذكاء الاصطناعي تلقائياً — قارن النتيجة:</span>
+                  </span>
+                  <span id="ai-savings-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold"></span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+                    <div class="text-[11px] font-semibold text-slate-500 mb-0.5">قبل التعديل</div>
+                    <div id="ai-before-stats" class="font-bold text-slate-800 tabular-nums"></div>
+                  </div>
+                  <div class="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5">
+                    <div class="text-[11px] font-semibold text-emerald-700 mb-0.5">بعد تعديل الذكاء الاصطناعي</div>
+                    <div id="ai-after-stats" class="font-bold text-emerald-700 tabular-nums"></div>
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="text-[11px] font-bold text-slate-700">التعديلات التي تم تنفيذها:</div>
+                  <ul id="ai-applied-list" class="list-disc pr-5 space-y-0.5 text-xs text-slate-700"></ul>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1.5 border-t border-slate-100">
+                  <button type="button" id="btn-ai-undo" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 transition">
+                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                    <span>تراجع وإلغاء التعديلات</span>
+                  </button>
+                  <button type="button" id="btn-ai-keep" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition">
+                    <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                    <span>اعتماد التعديلات</span>
+                  </button>
+                </div>
+              </div>
+
+              <p id="ai-advisor-headline" class="font-bold leading-relaxed"></p>
+              <p id="ai-advisor-explanation" class="text-xs sm:text-sm text-indigo-900 leading-relaxed"></p>
+              <ul id="ai-advisor-tips" class="list-disc pr-5 space-y-1.5 text-indigo-900 leading-relaxed"></ul>
             </div>
 
             <div class="p-4 bg-slate-100/70 canvas-scroll">
@@ -380,6 +595,10 @@
           <button type="button" id="btn-open-digitizer" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
             <i data-lucide="camera" class="w-4 h-4"></i> Add Part from Photo
           </button>
+          <label class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer">
+            <i data-lucide="file-up" class="w-4 h-4"></i> Import PatternCut JSON
+            <input id="in-import-patterncut" type="file" accept=".json,application/json" class="hidden">
+          </label>
           <button type="button" id="btn-export-json" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i> Backup JSON
           </button>
@@ -564,6 +783,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=20261213"></script>
 </body>
 </html>

@@ -37,6 +37,7 @@ def init_db() -> None:
             qty_per_unit INTEGER NOT NULL DEFAULT 1,
             orientation TEXT NOT NULL DEFAULT 'horizontal',
             allow_180 INTEGER NOT NULL DEFAULT 1,
+            pair_opposite INTEGER NOT NULL DEFAULT 0,
             color TEXT NOT NULL DEFAULT '#2563eb',
             poly_json TEXT NOT NULL
         );
@@ -51,6 +52,12 @@ def init_db() -> None:
         """
     )
     conn.commit()
+
+    # Backwards-compatible migration for existing SQLite databases
+    cols = {row[1] for row in cur.execute("PRAGMA table_info(patterns)")}
+    if "pair_opposite" not in cols:
+        cur.execute("ALTER TABLE patterns ADD COLUMN pair_opposite INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
 
     # Seed defaults on first launch if empty
     if cur.execute("SELECT COUNT(*) FROM patterns").fetchone()[0] == 0:
@@ -124,6 +131,7 @@ def load_full_state() -> Dict[str, List[Dict[str, Any]]]:
             "qtyPerUnit": r["qty_per_unit"],
             "orientation": r["orientation"],
             "allow180": bool(r["allow_180"]),
+            "pairOpposite": bool(r["pair_opposite"]) if "pair_opposite" in r.keys() else False,
             "color": r["color"],
             "poly": json.loads(r["poly_json"]),
         }
@@ -158,12 +166,13 @@ def save_full_state(materials: List[Dict[str, Any]], patterns: List[Dict[str, An
     for p in patterns:
         cur.execute(
             """INSERT OR REPLACE INTO patterns
-               (id, name, product, fabric, width_cm, height_cm, qty_per_unit, orientation, allow_180, color, poly_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (id, name, product, fabric, width_cm, height_cm, qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 p["id"], p["name"], p["product"], p["fabric"],
                 float(p["widthCm"]), float(p["heightCm"]), int(p.get("qtyPerUnit", 1)),
                 p.get("orientation", "horizontal"), 1 if p.get("allow180", True) else 0,
+                1 if p.get("pairOpposite", False) else 0,
                 p.get("color", "#2563eb"), json.dumps(p["poly"]),
             ),
         )

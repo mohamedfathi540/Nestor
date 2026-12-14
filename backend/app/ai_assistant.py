@@ -55,20 +55,40 @@ Return ONLY valid JSON with these exact keys:
 
 
 def ai_advise_waste(nesting_summary: Dict[str, Any]) -> Dict[str, Any]:
-    """Analyze current nesting layout and suggest concrete ways to cut fabric waste and cost."""
+    """Analyze current nesting layout, choose concrete waste-reducing edits, and explain them in clear Arabic words."""
     client = _client()
-    prompt = f"""You are an industrial textile cutting-room engineer optimizing memory foam cover markers.
-Analyze this live nesting result and give 3 to 4 crisp, practical, numbers-driven recommendations (in English, keeping Arabic fabric names where helpful) to reduce waste % and EGP cost:
+    prompt = f"""أنت مهندس تخطيط وغرفة قص صناعي خبير في تقليل هالك أقمشة كفرات الميموري فوم (مثل القطيفة والهايدي والقماش المحبب).
+أمامك بيانات التعشيق الحالية، ومعها قائمة "candidates" تحتوي على تجارب حقيقية تم اختبارها فعلياً على محرك القص مع نتائج الهالك والتكلفة الدقيقة لكل تجربة:
 {json.dumps(nesting_summary, ensure_ascii=False)}
 
-Return ONLY valid JSON:
+مهمتك:
+1. اختر أفضل تعديل عملي من قائمة "candidates" يحقق أقل هالك وأقل تكلفة فعلية (ويحترم قاعدة أن القطيفة/Velvet لا يُسمح فيها بقلب 180 درجة).
+   - إذا كان هناك تعديل يحسّن النتيجة (هالك أقل أو تكلفة أقل)، ضع رقم التجربة في "chosenCandidateId" (مثلاً "cand_1") واكتب التعديلات بدقة في "edits".
+   - إذا كان الوضع الحالي هو الأفضل بالفعل ولا يوجد تعديل يقلل الهالك، اجعل "chosenCandidateId": null و "edits": null.
+2. اشرح للمستخدم بكلمات عربية بسيطة وواضحة جداً (لأن المستخدم لا يقرأ الإنجليزية) ماذا فعلت ولماذا هذه التعديلات أفضل، وقدم 2 إلى 4 نصائح عملية إضافية بالعربية.
+
+قواعد مهمة جداً:
+- اكتب كل الشرح والعناوين والنصائح بكلمات عربية واضحة وسهلة (بدون جمل إنجليزية نهائياً، مع إبقاء أكواد المنتجات مثل HT204 أو HT402 كما هي).
+- استخدم لغة غرفة القص اليومية البسيطة: عرض التوب (سم)، عدد الأطقم في الرقة، عدد الرقات، طول الفرش (متر)، نسبة الهالك، نسبة الاستفادة، ج.م.
+
+أعد JSON صالح فقط بهذا الشكل الدقيق:
 {{
-  "headline": "1-sentence diagnosis of current efficiency",
+  "headline": "جملة واحدة واضحة بالعربية تشرح التقييم الحالي وما إذا كان تم تحسين القص",
+  "explanation": "فقرة قصيرة واضحة بكلمات عربية تشرح التعديلات التي نفّذها الذكاء الاصطناعي وكم وفّرت من القماش والمال",
   "tips": [
-    "concrete tip 1 with exact parameter to adjust (e.g., roll width, sets/lay, or fabric grouping)",
-    "concrete tip 2",
-    "concrete tip 3"
-  ]
+    "نصيحة عملية 1 بالعربية الواضحة",
+    "نصيحة عملية 2 بالعربية الواضحة",
+    "نصيحة عملية 3 بالعربية الواضحة"
+  ],
+  "chosenCandidateId": "معرّف أفضل تجربة من قائمة candidates أو null إذا كان الوضع الحالي هو الأفضل",
+  "edits": {{
+    "rollWidthCm": 150,
+    "truePoly": true,
+    "allow180Global": true,
+    "orderUpdates": [
+      {{"product": "HT204", "setsPerLayer": 4}}
+    ]
+  }}
 }}"""
 
     resp = client.models.generate_content(
