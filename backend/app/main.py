@@ -9,7 +9,7 @@ from .digitizer import extract_polygon_from_bytes
 from .nester import nest_batch_python
 from .ai_assistant import is_ai_configured, ai_read_pattern_photo, ai_advise_waste, ai_perfect_nest_strategy, ai_parse_order
 
-app = FastAPI(title="PSF API", version="2.0.0")
+app = FastAPI(title="Nestor API", version="2.0.0")
 
 _default_origins = "http://localhost:8085,http://localhost:5185,http://127.0.0.1:8085,http://127.0.0.1:5185"
 _cors_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", _default_origins).split(",") if o.strip()]

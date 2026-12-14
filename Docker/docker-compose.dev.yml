@@ -1,7 +1,7 @@
 services:
   nginx:
     image: nginx:1.27-alpine
-    container_name: psf_nginx_dev
+    container_name: nestor_nginx_dev
     restart: unless-stopped
     ports:
       - "${PORT_NGINX:-8085}:80"
@@ -21,9 +21,9 @@ services:
           cpus: "0.5"
           memory: 128M
     networks:
-      - psf_dev_net
+      - nestor_dev_net
 
 networks:
-  psf_dev_net:
-    name: psf_dev_net
+  nestor_dev_net:
+    name: nestor_dev_net
     driver: bridge

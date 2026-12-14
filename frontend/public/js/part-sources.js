@@ -1,4 +1,4 @@
-const DB_NAME = 'psf_part_sources_db';
+const DB_NAME = 'nestor_part_sources_db';
 const STORE_NAME = 'sources';
 
 function openDb() {

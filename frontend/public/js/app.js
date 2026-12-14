@@ -36,7 +36,7 @@ function syncThemeToggleUI() {
 function setTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.classList.toggle('dark', isDark);
-  try { localStorage.setItem('psf_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+  try { localStorage.setItem('nestor_theme', isDark ? 'dark' : 'light'); } catch (_) {}
   syncThemeToggleUI();
   runAndRenderNesting();
   const optView = document.getElementById('view-optimizer');
@@ -1080,7 +1080,7 @@ function bindEvents() {
 let lastSyncedTs = 0;
 
 async function handleExternalSync(msg) {
-  if (!msg || msg.type !== 'psf-state-updated') return;
+  if (!msg || msg.type !== 'nestor-state-updated') return;
   const ts = Number(msg.ts || Date.now());
   if (ts <= lastSyncedTs) return;
   lastSyncedTs = ts;
@@ -1132,19 +1132,19 @@ async function handleExternalSync(msg) {
 function setupPatternCutSyncListener() {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
-      const ch = new BroadcastChannel('psf_sync_channel');
+      const ch = new BroadcastChannel('nestor_sync_channel');
       ch.onmessage = ev => { handleExternalSync(ev.data); };
     } catch (_) {}
   }
 
   window.addEventListener('storage', ev => {
-    if (ev.key === 'psf_theme' && ev.newValue) {
+    if (ev.key === 'nestor_theme' && ev.newValue) {
       document.documentElement.classList.toggle('dark', ev.newValue === 'dark');
       syncThemeToggleUI();
       runAndRenderNesting();
       return;
     }
-    if (ev.key !== 'psf_sync_event' || !ev.newValue) return;
+    if (ev.key !== 'nestor_sync_event' || !ev.newValue) return;
     try {
       handleExternalSync(JSON.parse(ev.newValue));
     } catch (_) {}

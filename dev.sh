@@ -7,15 +7,15 @@ fi
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# PSF — Hybrid Background Development Environment
-#   Docker     : Nginx reverse proxy (psf_nginx_dev)
+# Nestor — Hybrid Background Development Environment
+#   Docker     : Nginx reverse proxy (nestor_nginx_dev)
 #   Local Host : FastAPI backend (uvicorn --reload), static frontend server,
 #                optional Cloudflare tunnel (cloudflared)
 #
 # Completely isolated from RxTract (slug=rxtract, ports 5436/6337/6338/8001/5777/8899)
 # ---------------------------------------------------------------------------
 
-export COMPOSE_PROJECT_NAME="psf"
+export COMPOSE_PROJECT_NAME="nestor"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$SCRIPT_DIR/backend"
@@ -25,13 +25,13 @@ PROD_COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
 ENV_FILE="$SCRIPT_DIR/.env"
 ENV_EXAMPLE="$SCRIPT_DIR/.env.example"
 
-PID_DIR="/tmp/psf"
-LOG_DIR="/tmp/psf/logs"
+PID_DIR="/tmp/nestor"
+LOG_DIR="/tmp/nestor/logs"
 BACKEND_PID="$PID_DIR/backend.pid"
 FRONTEND_PID="$PID_DIR/frontend.pid"
 TUNNEL_PID="$PID_DIR/cloudflared.pid"
 
-# PSF-dedicated host ports (no overlap with RxTract)
+# Nestor-dedicated host ports (no overlap with RxTract)
 PORT_BACKEND="${PORT_BACKEND:-8005}"
 PORT_FRONTEND="${PORT_FRONTEND:-5185}"
 PORT_NGINX="${PORT_NGINX:-8085}"
@@ -50,8 +50,8 @@ show_help() {
   cat <<EOF
 Usage: ./dev.sh [options]
 
-Starts the PSF hybrid development environment in detached background mode:
-  - Docker Nginx Gateway : http://localhost:${PORT_NGINX}  (container: psf_nginx_dev)
+Starts the Nestor hybrid development environment in detached background mode:
+  - Docker Nginx Gateway : http://localhost:${PORT_NGINX}  (container: nestor_nginx_dev)
   - Local FastAPI Backend: http://localhost:${PORT_BACKEND} (hot-reload via uvicorn)
   - Local Frontend Server: http://localhost:${PORT_FRONTEND} (live static files)
   - Optional Cloudflared : enabled automatically if CLOUDFLARE_TUNNEL_TOKEN is set
@@ -108,7 +108,7 @@ fail()    { printf "${C_RED}[FAIL]${C_RESET} %s\n" "$*" >&2; }
 info()    { printf "${C_DIM}[INFO]${C_RESET} %s\n" "$*"; }
 
 # ---------------------------------------------------------------------------
-# Process & Port Helpers (strictly scoped to PSF PIDs and PSF ports)
+# Process & Port Helpers (strictly scoped to Nestor PIDs and Nestor ports)
 # ---------------------------------------------------------------------------
 stop_pid_file() {
   local pid_file="$1"
@@ -133,7 +133,7 @@ stop_pid_file() {
   fi
 }
 
-free_psf_port() {
+free_nestor_port() {
   local port="$1"
   local label="$2"
   local pids=""
@@ -155,19 +155,19 @@ free_psf_port() {
 }
 
 kill_previous() {
-  step "Cleaning up any previous PSF dev processes..."
+  step "Cleaning up any previous Nestor dev processes..."
   stop_pid_file "$FRONTEND_PID" "Frontend"
   stop_pid_file "$BACKEND_PID" "Backend"
   stop_pid_file "$TUNNEL_PID" "Cloudflare Tunnel"
 
-  # Free PSF-only local ports (never touch RxTract ports)
-  free_psf_port "$PORT_BACKEND" "PSF Backend"
-  free_psf_port "$PORT_FRONTEND" "PSF Frontend"
+  # Free Nestor-only local ports (never touch RxTract ports)
+  free_nestor_port "$PORT_BACKEND" "Nestor Backend"
+  free_nestor_port "$PORT_FRONTEND" "Nestor Frontend"
 
-  # If PSF's own production container is holding the Nginx gateway port, stop it cleanly
+  # If Nestor's own production container is holding the Nginx gateway port, stop it cleanly
   if command -v docker >/dev/null 2>&1; then
     if [ -n "$(docker ps -q --filter 'name=^/patternnest-web$' 2>/dev/null || true)" ]; then
-      warn "Stopping PSF production stack (patternnest-web) to free port ${PORT_NGINX} for dev Nginx..."
+      warn "Stopping Nestor production stack (patternnest-web) to free port ${PORT_NGINX} for dev Nginx..."
       docker compose -f "$PROD_COMPOSE_FILE" down --remove-orphans >/dev/null 2>&1 || true
     fi
   fi
@@ -179,7 +179,7 @@ cleanup() {
   fi
   CLEANING_UP=1
   echo ""
-  warn "Startup interrupted — tearing down partial PSF dev services..."
+  warn "Startup interrupted — tearing down partial Nestor dev services..."
   stop_pid_file "$FRONTEND_PID" "Frontend"
   stop_pid_file "$BACKEND_PID" "Backend"
   stop_pid_file "$TUNNEL_PID" "Cloudflare Tunnel"
@@ -235,7 +235,7 @@ launch_detached() {
 # ---------------------------------------------------------------------------
 # Bootstrap Directories & Environment
 # ---------------------------------------------------------------------------
-banner "PSF Hybrid Dev Startup (COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME})"
+banner "Nestor Hybrid Dev Startup (COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME})"
 
 mkdir -p "$PID_DIR" "$LOG_DIR" "$BACKEND_DIR/data"
 
@@ -253,7 +253,7 @@ load_env_file "$ENV_FILE"
 
 # Resolve local SQLite DB_PATH relative to SCRIPT_DIR (never /app/data on host)
 if [ -z "${DB_PATH:-}" ] || [[ "$DB_PATH" == /app/* ]]; then
-  export DB_PATH="$BACKEND_DIR/data/psf.db"
+  export DB_PATH="$BACKEND_DIR/data/nestor.db"
 elif [[ "$DB_PATH" != /* ]]; then
   export DB_PATH="$SCRIPT_DIR/${DB_PATH#./}"
 fi
@@ -284,12 +284,12 @@ kill_previous
 # ---------------------------------------------------------------------------
 # Step 1: Docker Infrastructure (Nginx Dev Gateway)
 # ---------------------------------------------------------------------------
-step "1/5 Starting Docker infrastructure (psf_nginx_dev on port ${PORT_NGINX})..."
+step "1/5 Starting Docker infrastructure (nestor_nginx_dev on port ${PORT_NGINX})..."
 PORT_NGINX="$PORT_NGINX" docker compose -f "$COMPOSE_FILE" up -d --force-recreate --remove-orphans
 
 NGINX_READY=0
 for _ in $(seq 1 30); do
-  running="$(docker inspect -f '{{.State.Running}}' psf_nginx_dev 2>/dev/null || echo false)"
+  running="$(docker inspect -f '{{.State.Running}}' nestor_nginx_dev 2>/dev/null || echo false)"
   if [ "$running" = "true" ] && curl -fsS "http://127.0.0.1:${PORT_NGINX}/health" >/dev/null 2>&1; then
     NGINX_READY=1
     break
@@ -298,8 +298,8 @@ for _ in $(seq 1 30); do
 done
 
 if [ "$NGINX_READY" -ne 1 ]; then
-  fail "Nginx gateway (psf_nginx_dev) failed to become ready on port ${PORT_NGINX}."
-  docker logs --tail 30 psf_nginx_dev 2>&1 || true
+  fail "Nginx gateway (nestor_nginx_dev) failed to become ready on port ${PORT_NGINX}."
+  docker logs --tail 30 nestor_nginx_dev 2>&1 || true
   cleanup
 fi
 success "Docker Nginx gateway ready on http://localhost:${PORT_NGINX}"
@@ -445,7 +445,7 @@ fi
 cat <<EOF
 
 ${C_GREEN}${C_BOLD}======================================================================
-  PSF Hybrid Development Environment is RUNNING (Detached)
+  Nestor Hybrid Development Environment is RUNNING (Detached)
 ======================================================================${C_RESET}
   App (Nginx Gateway) : http://localhost:${PORT_NGINX}
   Frontend (Direct)   : http://localhost:${PORT_FRONTEND}
@@ -454,7 +454,7 @@ ${C_GREEN}${C_BOLD}=============================================================
   SQLite Database     : ${DB_PATH}
   Gateway Status      : ${GATEWAY_STATUS}
   Cloudflare Tunnel   : ${TUNNEL_STATUS}
-  Docker Project      : ${COMPOSE_PROJECT_NAME} (container: psf_nginx_dev)
+  Docker Project      : ${COMPOSE_PROJECT_NAME} (container: nestor_nginx_dev)
 
   Logs Directory      : ${LOG_DIR}
     - Backend         : ${LOG_DIR}/backend.log

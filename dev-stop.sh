@@ -7,23 +7,23 @@ fi
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# PSF — Hybrid Background Development Environment Teardown
+# Nestor — Hybrid Background Development Environment Teardown
 # Completely isolated from RxTract (never touches RxTract ports or containers)
 # ---------------------------------------------------------------------------
 
-export COMPOSE_PROJECT_NAME="psf"
+export COMPOSE_PROJECT_NAME="nestor"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="$SCRIPT_DIR/Docker/docker-compose.dev.yml"
 PROD_COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
 
-PID_DIR="/tmp/psf"
-LOG_DIR="/tmp/psf/logs"
+PID_DIR="/tmp/nestor"
+LOG_DIR="/tmp/nestor/logs"
 BACKEND_PID="$PID_DIR/backend.pid"
 FRONTEND_PID="$PID_DIR/frontend.pid"
 TUNNEL_PID="$PID_DIR/cloudflared.pid"
 
-# PSF-dedicated host ports (matching dev.sh)
+# Nestor-dedicated host ports (matching dev.sh)
 PORT_BACKEND="${PORT_BACKEND:-8005}"
 PORT_FRONTEND="${PORT_FRONTEND:-5185}"
 PORT_NGINX="${PORT_NGINX:-8085}"
@@ -74,7 +74,7 @@ stop_pid_file() {
   fi
 }
 
-free_psf_port() {
+free_nestor_port() {
   local port="$1"
   local label="$2"
   local pids=""
@@ -96,29 +96,29 @@ free_psf_port() {
   fi
 }
 
-banner "Stopping PSF Hybrid Development Environment (COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME})"
+banner "Stopping Nestor Hybrid Development Environment (COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME})"
 
 step "1/4 Stopping local detached services..."
 stop_pid_file "$FRONTEND_PID" "Frontend"
 stop_pid_file "$BACKEND_PID" "Backend"
 stop_pid_file "$TUNNEL_PID" "Cloudflare Tunnel"
 
-step "2/4 Checking PSF-only local ports (${PORT_BACKEND}, ${PORT_FRONTEND})..."
-free_psf_port "$PORT_BACKEND" "PSF Backend"
-free_psf_port "$PORT_FRONTEND" "PSF Frontend"
+step "2/4 Checking Nestor-only local ports (${PORT_BACKEND}, ${PORT_FRONTEND})..."
+free_nestor_port "$PORT_BACKEND" "Nestor Backend"
+free_nestor_port "$PORT_FRONTEND" "Nestor Frontend"
 
-step "3/4 Stopping PSF Docker containers..."
+step "3/4 Stopping Nestor Docker containers..."
 if command -v docker >/dev/null 2>&1; then
   if [ -f "$COMPOSE_FILE" ]; then
     PORT_NGINX="$PORT_NGINX" docker compose -f "$COMPOSE_FILE" down --remove-orphans 2>/dev/null || true
   fi
   if [ -f "$PROD_COMPOSE_FILE" ]; then
-    # Also stop PSF full compose stack if it was started under this project
+    # Also stop Nestor full compose stack if it was started under this project
     if [ -n "$(docker compose -f "$PROD_COMPOSE_FILE" ps -q 2>/dev/null || true)" ]; then
       docker compose -f "$PROD_COMPOSE_FILE" down --remove-orphans 2>/dev/null || true
     fi
   fi
-  success "PSF Docker containers stopped."
+  success "Nestor Docker containers stopped."
 else
   warn "Docker CLI not found — skipped Docker teardown."
 fi
@@ -132,7 +132,7 @@ success "Cleaned temporary files."
 cat <<EOF
 
 ${C_GREEN}${C_BOLD}======================================================================
-  PSF Development Environment Stopped Cleanly
+  Nestor Development Environment Stopped Cleanly
 ======================================================================${C_RESET}
   To start again: ./dev.sh
 

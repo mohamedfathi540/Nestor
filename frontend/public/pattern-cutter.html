@@ -8,7 +8,7 @@
   <script>
     (function () {
       try {
-        var saved = localStorage.getItem('psf_theme');
+        var saved = localStorage.getItem('nestor_theme');
         if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('dark');
         }
@@ -61,7 +61,7 @@
             PatternCut Studio
           </h1>
           <p class="text-[11px] text-slate-500 hidden sm:block">
-            Clean curve extraction, noise-eraser brush &amp; 2-point ruler calibration for PSF
+            Clean curve extraction, noise-eraser brush &amp; 2-point ruler calibration for Nestor
           </p>
         </div>
       </div>
@@ -78,9 +78,9 @@
           <span>Demo Photo</span>
         </button>
 
-        <button id="btnHeaderSendToPsf" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+        <button id="btnHeaderSendToNestor" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
           <i data-lucide="send" class="w-4 h-4"></i>
-          <span>Add to PSF</span>
+          <span>Add to Nestor</span>
         </button>
 
         <button id="btnExportJson" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
@@ -413,22 +413,22 @@
         <div class="flex items-center justify-between gap-2 mb-3">
           <div>
             <h2 class="text-sm font-bold text-slate-900">3. Extracted Individual Parts</h2>
-            <p class="text-[11px] text-slate-500">Set a product name and send all parts straight to PSF Products &amp; Digitizer</p>
+            <p class="text-[11px] text-slate-500">Set a product name and send all parts straight to Nestor Products &amp; Digitizer</p>
           </div>
           <span id="gallerySummary" class="text-xs font-mono font-semibold text-slate-600">0 pcs</span>
         </div>
 
-        <!-- Direct Add Whole Pattern to PSF Card -->
+        <!-- Direct Add Whole Pattern to Nestor Card -->
         <div class="mb-3 rounded-xl bg-indigo-50/70 border border-indigo-200 p-3 space-y-2.5 text-xs">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label for="psfProductName" class="block font-semibold text-indigo-950 mb-1">Product Name (Whole Pattern)</label>
-              <input id="psfProductName" type="text" value="HT502" placeholder="e.g., HT505 or Neck Pillow" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <label for="nestorProductName" class="block font-semibold text-indigo-950 mb-1">Product Name (Whole Pattern)</label>
+              <input id="nestorProductName" type="text" value="HT502" placeholder="e.g., HT505 or Neck Pillow" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div>
-              <label for="psfBulkFabric" class="block font-semibold text-indigo-950 mb-1">Fabric for All Parts</label>
+              <label for="nestorBulkFabric" class="block font-semibold text-indigo-950 mb-1">Fabric for All Parts</label>
               <div class="flex items-center gap-1">
-                <select id="psfBulkFabric" class="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-indigo-300 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <select id="nestorBulkFabric" class="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-indigo-300 bg-white font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                   <option value="Heidi (هايدي)">Heidi (هايدي)</option>
                   <option value="Dotted Base (قماش محبب)">Dotted Base (قماش محبب)</option>
                   <option value="Velvet (قطيفة)">Velvet (قطيفة)</option>
@@ -437,11 +437,11 @@
               </div>
             </div>
           </div>
-          <button id="btnSendToPsf" type="button" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm transition flex items-center justify-center gap-1.5">
+          <button id="btnSendToNestor" type="button" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm transition flex items-center justify-center gap-1.5">
             <i data-lucide="send" class="w-4 h-4"></i>
-            <span id="btnSendToPsfLabel">Add All Parts to PSF (Products &amp; Digitizer)</span>
+            <span id="btnSendToNestorLabel">Add All Parts to Nestor (Products &amp; Digitizer)</span>
           </button>
-          <p id="psfSyncStatus" class="hidden text-[11px] font-medium text-emerald-700 text-center"></p>
+          <p id="nestorSyncStatus" class="hidden text-[11px] font-medium text-emerald-700 text-center"></p>
         </div>
 
         <div id="partsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 auto-rows-max content-start items-start overflow-y-auto pr-1 max-h-[70vh]">
@@ -520,13 +520,13 @@
     photoInput: document.getElementById('photoInput'),
     btnDemoPhoto: document.getElementById('btnDemoPhoto'),
     btnExportJson: document.getElementById('btnExportJson'),
-    btnHeaderSendToPsf: document.getElementById('btnHeaderSendToPsf'),
-    btnSendToPsf: document.getElementById('btnSendToPsf'),
-    btnSendToPsfLabel: document.getElementById('btnSendToPsfLabel'),
-    psfProductName: document.getElementById('psfProductName'),
-    psfBulkFabric: document.getElementById('psfBulkFabric'),
+    btnHeaderSendToNestor: document.getElementById('btnHeaderSendToNestor'),
+    btnSendToNestor: document.getElementById('btnSendToNestor'),
+    btnSendToNestorLabel: document.getElementById('btnSendToNestorLabel'),
+    nestorProductName: document.getElementById('nestorProductName'),
+    nestorBulkFabric: document.getElementById('nestorBulkFabric'),
     btnApplyFabricAll: document.getElementById('btnApplyFabricAll'),
-    psfSyncStatus: document.getElementById('psfSyncStatus'),
+    nestorSyncStatus: document.getElementById('nestorSyncStatus'),
     btnExportAllPng: document.getElementById('btnExportAllPng'),
     btnThemeToggle: document.getElementById('btnThemeToggle'),
     themeToggleIcon: document.getElementById('themeToggleIcon'),
@@ -789,7 +789,7 @@
       state.measurements = [];
       state.nextMeasureNum = 1;
       el.inputProductCode.value = 'HT502';
-      el.psfProductName.value = 'HT502';
+      el.nestorProductName.value = 'HT502';
       el.inputProductName.value = 'Butterfly Spacer + HT204';
       runDetection();
       showToast('Demo photo loaded with 30 cm ruler — curves extracted cleanly');
@@ -1199,7 +1199,7 @@
       color: PART_COLORS[(idxNum - 1) % PART_COLORS.length],
       code: `${prodCode}-${idxNum}`,
       label: `Part ${idxNum}`,
-      fabric: (el.psfBulkFabric && el.psfBulkFabric.value) ? el.psfBulkFabric.value : 'Heidi (هايدي)',
+      fabric: (el.nestorBulkFabric && el.nestorBulkFabric.value) ? el.nestorBulkFabric.value : 'Heidi (هايدي)',
       orientation: wCm >= hCm ? 'horizontal' : 'vertical',
       allow180: true,
       qty: 1,
@@ -1696,11 +1696,11 @@
 
   function renderGallery() {
     el.gallerySummary.textContent = `${state.parts.length} pc${state.parts.length === 1 ? '' : 's'}`;
-    if (el.btnSendToPsfLabel) {
+    if (el.btnSendToNestorLabel) {
       const n = state.parts.length;
-      el.btnSendToPsfLabel.textContent = n > 0
-        ? `Add All ${n} Part${n === 1 ? '' : 's'} to PSF (Products & Digitizer)`
-        : 'Add All Parts to PSF (Products & Digitizer)';
+      el.btnSendToNestorLabel.textContent = n > 0
+        ? `Add All ${n} Part${n === 1 ? '' : 's'} to Nestor (Products & Digitizer)`
+        : 'Add All Parts to Nestor (Products & Digitizer)';
     }
     if (state.parts.length === 0) {
       el.partsGrid.innerHTML = '';
@@ -1960,16 +1960,16 @@
     showToast(`Exported ${fname} with smooth curved polygons & true cm² area`);
   }
 
-  // ---------- 5b. Direct Sync with PSF (Products & Digitizer) ----------
-  const PSF_STORAGE_KEY = 'pattern_nest_studio_v3';
-  const PSF_SYNC_EVENT_KEY = 'psf_sync_event';
-  const PSF_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
+  // ---------- 5b. Direct Sync with Nestor (Products & Digitizer) ----------
+  const NESTOR_STORAGE_KEY = 'pattern_nest_studio_v3';
+  const NESTOR_SYNC_EVENT_KEY = 'nestor_sync_event';
+  const NESTOR_PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 
   function savePartSourceToIdb(key, record) {
     return new Promise((resolve) => {
       if (typeof indexedDB === 'undefined') return resolve();
       try {
-        const req = indexedDB.open('psf_part_sources_db', 1);
+        const req = indexedDB.open('nestor_part_sources_db', 1);
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains('sources')) {
             req.result.createObjectStore('sources');
@@ -2040,11 +2040,11 @@
       }
     };
 
-    fillSelect(el.psfBulkFabric, el.psfBulkFabric.value);
+    fillSelect(el.nestorBulkFabric, el.nestorBulkFabric.value);
     fillSelect(el.partFabric, el.partFabric.value);
   }
 
-  async function fetchCurrentPsfState() {
+  async function fetchCurrentNestorState() {
     try {
       const resp = await fetch('/api/state');
       if (resp.ok) {
@@ -2054,7 +2054,7 @@
     } catch (_) {}
 
     try {
-      const raw = localStorage.getItem(PSF_STORAGE_KEY);
+      const raw = localStorage.getItem(NESTOR_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.patterns)) {
@@ -2084,8 +2084,8 @@
     };
   }
 
-  async function loadPsfMaterials() {
-    const { db } = await fetchCurrentPsfState();
+  async function loadNestorMaterials() {
+    const { db } = await fetchCurrentNestorState();
     if (db && Array.isArray(db.materials) && db.materials.length > 0) {
       populateFabricDropdowns(db.materials);
       // Align existing demo parts to the first registered material if still using short default
@@ -2123,30 +2123,30 @@
     return cleaned;
   }
 
-  async function sendAllPartsToPsf() {
+  async function sendAllPartsToNestor() {
     if (state.parts.length === 0) {
       showToast('No pattern parts detected to add');
       return;
     }
 
-    const prodName = (el.psfProductName.value || el.inputProductCode.value || '').trim().slice(0, 80);
+    const prodName = (el.nestorProductName.value || el.inputProductCode.value || '').trim().slice(0, 80);
     if (!prodName) {
-      el.psfProductName.focus();
+      el.nestorProductName.focus();
       showToast('Please enter a Product Name for this pattern first');
       return;
     }
 
     // Keep product code & part codes synced with the entered product name
     el.inputProductCode.value = prodName;
-    el.psfProductName.value = prodName;
+    el.nestorProductName.value = prodName;
 
-    const originalLabel = el.btnSendToPsfLabel.textContent;
-    el.btnSendToPsf.disabled = true;
-    el.btnHeaderSendToPsf.disabled = true;
-    el.btnSendToPsfLabel.textContent = 'Saving to PSF...';
+    const originalLabel = el.btnSendToNestorLabel.textContent;
+    el.btnSendToNestor.disabled = true;
+    el.btnHeaderSendToNestor.disabled = true;
+    el.btnSendToNestorLabel.textContent = 'Saving to Nestor...';
 
     try {
-      const { db, apiAvailable } = await fetchCurrentPsfState();
+      const { db, apiAvailable } = await fetchCurrentNestorState();
       const materials = Array.isArray(db.materials) ? [...db.materials] : [];
       const existingPatterns = Array.isArray(db.patterns) ? [...db.patterns] : [];
       const orderItems = Array.isArray(db.orderItems) ? [...db.orderItems] : [];
@@ -2184,7 +2184,7 @@
           qtyPerUnit: Math.max(1, parseInt(p.qty, 10) || 1),
           orientation: p.orientation === 'vertical' ? 'vertical' : 'horizontal',
           allow180: typeof p.allow180 === 'boolean' ? p.allow180 : (matObj ? matObj.allow180 !== false : true),
-          color: p.color || PSF_PALETTE[(keptPatterns.length + idx) % PSF_PALETTE.length],
+          color: p.color || NESTOR_PALETTE[(keptPatterns.length + idx) % NESTOR_PALETTE.length],
           poly
         };
       });
@@ -2200,7 +2200,7 @@
         });
       }
 
-      // Save raw photo crops + slider settings in IndexedDB so each part can be re-tuned later in PSF
+      // Save raw photo crops + slider settings in IndexedDB so each part can be re-tuned later in Nestor
       const cropSettings = {
         brightness: state.settings.brightness,
         saturation: state.settings.saturation,
@@ -2228,15 +2228,15 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(nextState)
         });
-        if (!putResp.ok) throw new Error('Failed to save to PSF backend');
+        if (!putResp.ok) throw new Error('Failed to save to Nestor backend');
       }
 
       try {
-        localStorage.setItem(PSF_STORAGE_KEY, JSON.stringify(nextState));
+        localStorage.setItem(NESTOR_STORAGE_KEY, JSON.stringify(nextState));
       } catch (_) {}
 
       const syncPayload = {
-        type: 'psf-state-updated',
+        type: 'nestor-state-updated',
         product: prodName,
         partsCount: newParts.length,
         isUpdate,
@@ -2245,28 +2245,28 @@
 
       try {
         if (typeof BroadcastChannel !== 'undefined') {
-          const ch = new BroadcastChannel('psf_sync_channel');
+          const ch = new BroadcastChannel('nestor_sync_channel');
           ch.postMessage({ ...syncPayload, state: nextState });
           ch.close();
         }
       } catch (_) {}
 
       try {
-        localStorage.setItem(PSF_SYNC_EVENT_KEY, JSON.stringify(syncPayload));
+        localStorage.setItem(NESTOR_SYNC_EVENT_KEY, JSON.stringify(syncPayload));
       } catch (_) {}
 
       populateFabricDropdowns(materials);
 
       const actionWord = isUpdate ? 'Updated' : 'Added';
-      el.psfSyncStatus.textContent = `${actionWord} "${prodName}" (${newParts.length} part${newParts.length === 1 ? '' : 's'}) in PSF Products & Digitizer`;
-      el.psfSyncStatus.classList.remove('hidden');
-      showToast(`${actionWord} "${prodName}" (${newParts.length} parts) to PSF automatically!`);
+      el.nestorSyncStatus.textContent = `${actionWord} "${prodName}" (${newParts.length} part${newParts.length === 1 ? '' : 's'}) in Nestor Products & Digitizer`;
+      el.nestorSyncStatus.classList.remove('hidden');
+      showToast(`${actionWord} "${prodName}" (${newParts.length} parts) to Nestor automatically!`);
     } catch (_) {
-      showToast('Could not save to PSF — try Export JSON instead');
+      showToast('Could not save to Nestor — try Export JSON instead');
     } finally {
-      el.btnSendToPsf.disabled = false;
-      el.btnHeaderSendToPsf.disabled = false;
-      el.btnSendToPsfLabel.textContent = originalLabel;
+      el.btnSendToNestor.disabled = false;
+      el.btnHeaderSendToNestor.disabled = false;
+      el.btnSendToNestorLabel.textContent = originalLabel;
     }
   }
 
@@ -3131,7 +3131,7 @@
   function syncProductNameChange(rawVal) {
     const prefix = (rawVal || '').trim() || 'PROD';
     el.inputProductCode.value = rawVal;
-    el.psfProductName.value = rawVal;
+    el.nestorProductName.value = rawVal;
     state.parts.forEach((p, i) => {
       p.code = `${prefix}-${i + 1}`;
     });
@@ -3139,10 +3139,10 @@
   }
 
   el.inputProductCode.addEventListener('input', () => syncProductNameChange(el.inputProductCode.value));
-  el.psfProductName.addEventListener('input', () => syncProductNameChange(el.psfProductName.value));
+  el.nestorProductName.addEventListener('input', () => syncProductNameChange(el.nestorProductName.value));
 
   el.btnApplyFabricAll.addEventListener('click', () => {
-    const fab = el.psfBulkFabric.value;
+    const fab = el.nestorBulkFabric.value;
     if (!fab || state.parts.length === 0) return;
     const isVelvet = fab.toLowerCase().includes('velvet') || fab.includes('قطيفة');
     state.parts.forEach(p => {
@@ -3153,8 +3153,8 @@
     showToast(`Applied ${fab} to all ${state.parts.length} parts`);
   });
 
-  el.btnSendToPsf.addEventListener('click', sendAllPartsToPsf);
-  el.btnHeaderSendToPsf.addEventListener('click', sendAllPartsToPsf);
+  el.btnSendToNestor.addEventListener('click', sendAllPartsToNestor);
+  el.btnHeaderSendToNestor.addEventListener('click', sendAllPartsToNestor);
 
   function syncThemeUI() {
     const isDark = document.documentElement.classList.contains('dark');
@@ -3171,12 +3171,12 @@
   el.btnThemeToggle?.addEventListener('click', () => {
     const isDark = document.documentElement.classList.contains('dark');
     document.documentElement.classList.toggle('dark', !isDark);
-    try { localStorage.setItem('psf_theme', !isDark ? 'dark' : 'light'); } catch (_) {}
+    try { localStorage.setItem('nestor_theme', !isDark ? 'dark' : 'light'); } catch (_) {}
     syncThemeUI();
   });
 
   window.addEventListener('storage', (ev) => {
-    if (ev.key === 'psf_theme' && ev.newValue) {
+    if (ev.key === 'nestor_theme' && ev.newValue) {
       document.documentElement.classList.toggle('dark', ev.newValue === 'dark');
       syncThemeUI();
     }
@@ -3186,7 +3186,7 @@
     if (window.lucide) lucide.createIcons();
     syncThemeUI();
     generateDemoImage();
-    loadPsfMaterials();
+    loadNestorMaterials();
   });
 })();
 </script>
