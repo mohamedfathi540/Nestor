@@ -579,6 +579,10 @@
                 <span id="marker-layer-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">1-Layer Marker × 20 layers</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
+                <div class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-0.5 text-[11px] font-semibold" role="group" aria-label="AI Control Mode">
+                  <button type="button" id="btn-ai-mode-controlled" data-ai-mode="controlled" title="Keep Sets/Lay, Layers, Roll Width, Selvage, Blade Gap &amp; 90° Rotation locked — optimize stacking only" class="px-2 py-1 rounded-md bg-indigo-600 text-white transition">Controlled</button>
+                  <button type="button" id="btn-ai-mode-full" data-ai-mode="full" title="Allow AI to also optimize Sets/Lay, Roll Width, Selvage &amp; Blade Gap for lowest possible fabric loss" class="px-2 py-1 rounded-md text-indigo-700 hover:bg-indigo-100 transition">Full Control</button>
+                </div>
                 <button type="button" id="btn-ai-advise" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white flex items-center gap-1">
                   <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
                 </button>
@@ -878,6 +882,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261214f"></script>
+  <script type="module" src="js/app.js?v=20261214i"></script>
 </body>
 </html>

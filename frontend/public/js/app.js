@@ -604,6 +604,8 @@ function bindEvents() {
     });
     return {
       rollWidthCm: state.rollWidthCm,
+      selvageCm: state.selvageCm,
+      spacingCm: state.spacingCm,
       truePoly: state.truePoly,
       allow180Global: state.allow180Global,
       allow90Global: state.allow90Global,
@@ -621,10 +623,52 @@ function bindEvents() {
     };
   }
 
+  function syncAiControlModeUI() {
+    const isFull = state.aiControlMode === 'full';
+    const btnCtrl = document.getElementById('btn-ai-mode-controlled');
+    const btnFull = document.getElementById('btn-ai-mode-full');
+    if (btnCtrl) {
+      btnCtrl.classList.toggle('bg-indigo-600', !isFull);
+      btnCtrl.classList.toggle('text-white', !isFull);
+      btnCtrl.classList.toggle('text-indigo-700', isFull);
+      btnCtrl.classList.toggle('hover:bg-indigo-100', isFull);
+    }
+    if (btnFull) {
+      btnFull.classList.toggle('bg-indigo-600', isFull);
+      btnFull.classList.toggle('text-white', isFull);
+      btnFull.classList.toggle('text-indigo-700', !isFull);
+      btnFull.classList.toggle('hover:bg-indigo-100', !isFull);
+    }
+  }
+
+  try {
+    const savedAiMode = localStorage.getItem('nestor_ai_control_mode');
+    if (savedAiMode === 'full' || savedAiMode === 'controlled') {
+      state.aiControlMode = savedAiMode;
+    }
+  } catch (_) {}
+  syncAiControlModeUI();
+
+  document.querySelectorAll('[data-ai-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.aiMode === 'full' ? 'full' : 'controlled';
+      state.aiControlMode = nextMode;
+      try { localStorage.setItem('nestor_ai_control_mode', nextMode); } catch (_) {}
+      syncAiControlModeUI();
+      showToast(
+        nextMode === 'full'
+          ? 'AI Mode: Full Control (can optimize Roll Width, Sets/Lay, Selvage & Blade Gap)'
+          : 'AI Mode: Controlled (keeps your Roll Width, Sets/Lay, Layers, Selvage & Blade Gap locked)'
+      );
+    });
+  });
+
   function simulateEdits(edits, mode, groupKey) {
+    const isFull = state.aiControlMode === 'full';
     const savedOrders = state.orderItems;
     const tempOrders = structuredClone(savedOrders);
-    if (Array.isArray(edits.orderUpdates)) {
+
+    if (isFull && Array.isArray(edits.orderUpdates)) {
       for (const upd of edits.orderUpdates) {
         const item = tempOrders.find(o => o.product === upd.product);
         if (item && Number.isFinite(Number(upd.setsPerLayer))) {
@@ -632,14 +676,24 @@ function bindEvents() {
         }
       }
     }
-    const wCm = Math.max(80, Math.min(260, Math.round(Number(edits.rollWidthCm ?? state.rollWidthCm))));
+
+    const wCm = isFull
+      ? Math.max(80, Math.min(260, Math.round(Number(edits.rollWidthCm ?? state.rollWidthCm))))
+      : state.rollWidthCm;
+    const selvCm = isFull && Number.isFinite(Number(edits.selvageCm))
+      ? Math.max(0.5, Math.min(10, Number(edits.selvageCm)))
+      : state.selvageCm;
+    const gapCm = isFull && Number.isFinite(Number(edits.spacingCm))
+      ? Math.max(0, Math.min(3, Number(edits.spacingCm)))
+      : state.spacingCm;
     const truePoly = typeof edits.truePoly === 'boolean' ? edits.truePoly : state.truePoly;
     const allow180 = typeof edits.allow180Global === 'boolean' ? edits.allow180Global : state.allow180Global;
 
     let sim;
     try {
       state.orderItems = tempOrders;
-      sim = nestBatch(mode, groupKey, wCm, state.selvageCm, state.spacingCm, truePoly, allow180, {
+      // Allow 90° Rotation is ALWAYS preserved (critical for fabric grain/stretch)
+      sim = nestBatch(mode, groupKey, wCm, selvCm, gapCm, truePoly, allow180, {
         quality: 'fast',
         allow90Global: state.allow90Global,
         groupByProduct: state.groupByProduct
@@ -658,16 +712,24 @@ function bindEvents() {
       markerMeters: Number((sim.markerLengthCm / 100).toFixed(2)),
       layers: sim.layers,
       costEgp: Math.round(totalMeters * state.costPerMeter),
-      edits: {
-        rollWidthCm: wCm,
-        truePoly,
-        allow180Global: allow180,
-        orderUpdates: edits.orderUpdates || []
-      }
+      edits: isFull
+        ? {
+            rollWidthCm: wCm,
+            selvageCm: selvCm,
+            spacingCm: gapCm,
+            truePoly,
+            allow180Global: allow180,
+            orderUpdates: edits.orderUpdates || []
+          }
+        : {
+            truePoly,
+            allow180Global: allow180
+          }
     };
   }
 
   function generateVerifiedCandidates(res) {
+    const isFull = state.aiControlMode === 'full';
     const mode = res.mode;
     const groupKey = res.groupKey;
     const baseWaste = res.waste;
@@ -690,79 +752,108 @@ function bindEvents() {
       if (out.placedCount === 0 || out.unfitCount > res.unfitCount) return;
       const wasteSaved = Number((baseWaste - out.wastePct).toFixed(2));
       const costSaved = baseCost - out.costEgp;
-      if (wasteSaved >= 0.2 || costSaved >= 10) {
+      if (wasteSaved >= 0.1 || costSaved >= 5) {
         trials.push({ labelAr, wasteSaved, costSaved, ...out });
       }
     };
 
-    // 1. Same roll width: test truePoly + allow180 (if non-nap) and setsPerLayer 1..6
+    // Baseline stacking improvement (available in both Controlled & Full Control)
     if (!state.truePoly || (!hasDirectionalNap && !state.allow180Global)) {
-      tryAdd('تفعيل التعشيق الحقيقي للمنحنيات والقلب 180° على نفس عرض التوب', {
+      tryAdd('تفعيل التعشيق الحقيقي للمنحنيات والقلب 180° دون تغيير إعدادات التوب أو الرقات', {
         rollWidthCm: state.rollWidthCm,
+        selvageCm: state.selvageCm,
+        spacingCm: state.spacingCm,
         truePoly: true,
         allow180Global: bestAllow180,
         orderUpdates: []
       });
     }
 
-    if (involvedProds.length === 1) {
-      const prod = involvedProds[0];
-      for (const sets of [1, 2, 3, 4, 5, 6]) {
-        tryAdd(`تعديل عدد الأطقم في الرقة لـ ${prod} إلى ${sets} على عرض توب ${state.rollWidthCm} سم`, {
-          rollWidthCm: state.rollWidthCm,
-          truePoly: true,
-          allow180Global: bestAllow180,
-          orderUpdates: [{ product: prod, setsPerLayer: sets }]
-        });
-      }
-    } else if (involvedProds.length > 1) {
-      for (const sets of [2, 3, 4, 5]) {
-        tryAdd(`توحيد عدد الأطقم في الرقة إلى ${sets} لكل المنتجات على عرض توب ${state.rollWidthCm} سم`, {
-          rollWidthCm: state.rollWidthCm,
-          truePoly: true,
-          allow180Global: bestAllow180,
-          orderUpdates: involvedProds.map(p => ({ product: p, setsPerLayer: sets }))
-        });
-      }
-      for (const prod of involvedProds.slice(0, 3)) {
-        const cur = getOrderItem(prod)?.setsPerLayer || 3;
-        for (const sets of [cur - 1, cur + 1, cur + 2]) {
-          if (sets < 1 || sets > 8 || sets === cur) continue;
-          tryAdd(`تعديل عدد الأطقم في الرقة لـ ${prod} إلى ${sets}`, {
+    if (isFull) {
+      // Full Control: explore Sets/Lay, Roll Width, Selvage, and Blade Gap
+      if (involvedProds.length === 1) {
+        const prod = involvedProds[0];
+        for (const sets of [1, 2, 3, 4, 5, 6]) {
+          tryAdd(`تعديل عدد الأطقم في الرقة لـ ${prod} إلى ${sets} على عرض توب ${state.rollWidthCm} سم`, {
             rollWidthCm: state.rollWidthCm,
+            selvageCm: state.selvageCm,
+            spacingCm: state.spacingCm,
             truePoly: true,
             allow180Global: bestAllow180,
             orderUpdates: [{ product: prod, setsPerLayer: sets }]
           });
         }
+      } else if (involvedProds.length > 1) {
+        for (const sets of [2, 3, 4, 5]) {
+          tryAdd(`توحيد عدد الأطقم في الرقة إلى ${sets} لكل المنتجات على عرض توب ${state.rollWidthCm} سم`, {
+            rollWidthCm: state.rollWidthCm,
+            selvageCm: state.selvageCm,
+            spacingCm: state.spacingCm,
+            truePoly: true,
+            allow180Global: bestAllow180,
+            orderUpdates: involvedProds.map(p => ({ product: p, setsPerLayer: sets }))
+          });
+        }
+        for (const prod of involvedProds.slice(0, 3)) {
+          const cur = getOrderItem(prod)?.setsPerLayer || 3;
+          for (const sets of [cur - 1, cur + 1, cur + 2]) {
+            if (sets < 1 || sets > 8 || sets === cur) continue;
+            tryAdd(`تعديل عدد الأطقم في الرقة لـ ${prod} إلى ${sets}`, {
+              rollWidthCm: state.rollWidthCm,
+              selvageCm: state.selvageCm,
+              spacingCm: state.spacingCm,
+              truePoly: true,
+              allow180Global: bestAllow180,
+              orderUpdates: [{ product: prod, setsPerLayer: sets }]
+            });
+          }
+        }
       }
-    }
 
-    // 2. Test standard supplier roll widths with current sets & best same-width sets
-    const bestSameWidth = [...trials].sort((a, b) => a.wastePct - b.wastePct || a.costEgp - b.costEgp)[0];
-    const widthOptions = [140, 145, 150, 155, 160, 170, 180];
-    for (const wCm of widthOptions) {
-      if (wCm === state.rollWidthCm) continue;
-      tryAdd(`تغيير عرض التوب إلى ${wCm} سم`, {
-        rollWidthCm: wCm,
-        truePoly: true,
-        allow180Global: bestAllow180,
-        orderUpdates: []
-      });
-      if (bestSameWidth && bestSameWidth.edits.orderUpdates.length > 0) {
-        tryAdd(`تغيير عرض التوب إلى ${wCm} سم مع تعديل عدد الأطقم في الرقة`, {
-          rollWidthCm: wCm,
+      // Tighter selvage / blade gap on current roll width
+      if (state.selvageCm > 1.0 || state.spacingCm > 0.2) {
+        const tightSelv = Math.min(state.selvageCm, 1.0);
+        const tightGap = Math.min(state.spacingCm, 0.2);
+        tryAdd(`تقليل البرسل إلى ${tightSelv} سم وخلوص المقص إلى ${tightGap} سم`, {
+          rollWidthCm: state.rollWidthCm,
+          selvageCm: tightSelv,
+          spacingCm: tightGap,
           truePoly: true,
           allow180Global: bestAllow180,
-          orderUpdates: bestSameWidth.edits.orderUpdates
+          orderUpdates: []
         });
+      }
+
+      // Standard supplier roll widths
+      const bestSameWidth = [...trials].sort((a, b) => a.wastePct - b.wastePct || a.costEgp - b.costEgp)[0];
+      const widthOptions = [140, 145, 150, 155, 160, 170, 180];
+      for (const wCm of widthOptions) {
+        if (wCm === state.rollWidthCm) continue;
+        tryAdd(`تغيير عرض التوب إلى ${wCm} سم`, {
+          rollWidthCm: wCm,
+          selvageCm: state.selvageCm,
+          spacingCm: state.spacingCm,
+          truePoly: true,
+          allow180Global: bestAllow180,
+          orderUpdates: []
+        });
+        if (bestSameWidth && Array.isArray(bestSameWidth.edits.orderUpdates) && bestSameWidth.edits.orderUpdates.length > 0) {
+          tryAdd(`تغيير عرض التوب إلى ${wCm} سم مع تعديل عدد الأطقم في الرقة`, {
+            rollWidthCm: wCm,
+            selvageCm: state.selvageCm,
+            spacingCm: state.spacingCm,
+            truePoly: true,
+            allow180Global: bestAllow180,
+            orderUpdates: bestSameWidth.edits.orderUpdates
+          });
+        }
       }
     }
 
     trials.sort((a, b) => (a.wastePct - b.wastePct) || (a.costEgp - b.costEgp));
 
     const picked = [];
-    const sameW = trials.find(t => t.edits.rollWidthCm === state.rollWidthCm);
+    const sameW = trials.find(t => (t.edits.rollWidthCm ?? state.rollWidthCm) === state.rollWidthCm);
     if (sameW) picked.push(sameW);
     for (const t of trials) {
       if (picked.length >= 4) break;
@@ -772,7 +863,7 @@ function bindEvents() {
     return picked.map((t, idx) => ({
       id: `cand_${idx + 1}`,
       descriptionAr: t.labelAr,
-      sameRollWidth: t.edits.rollWidthCm === state.rollWidthCm,
+      sameRollWidth: (t.edits.rollWidthCm ?? state.rollWidthCm) === state.rollWidthCm,
       wastePct: t.wastePct,
       utilizationPct: t.utilizationPct,
       totalMeters: t.totalMeters,
@@ -786,8 +877,22 @@ function bindEvents() {
 
   function describeAppliedEditsAr(beforeSnap, appliedEdits) {
     const lines = [];
-    if (appliedEdits.rollWidthCm !== beforeSnap.rollWidthCm) {
-      lines.push(`تغيير عرض التوب من ${beforeSnap.rollWidthCm} سم إلى ${appliedEdits.rollWidthCm} سم`);
+    if (state.aiControlMode === 'full') {
+      if (typeof appliedEdits.rollWidthCm === 'number' && appliedEdits.rollWidthCm !== beforeSnap.rollWidthCm) {
+        lines.push(`تغيير عرض التوب من ${beforeSnap.rollWidthCm} سم إلى ${appliedEdits.rollWidthCm} سم`);
+      }
+      if (typeof appliedEdits.selvageCm === 'number' && appliedEdits.selvageCm !== beforeSnap.selvageCm) {
+        lines.push(`تعديل البرسل الجانبي من ${beforeSnap.selvageCm} سم إلى ${appliedEdits.selvageCm} سم`);
+      }
+      if (typeof appliedEdits.spacingCm === 'number' && appliedEdits.spacingCm !== beforeSnap.spacingCm) {
+        lines.push(`تعديل خلوص المقص من ${beforeSnap.spacingCm} سم إلى ${appliedEdits.spacingCm} سم`);
+      }
+      for (const upd of (appliedEdits.orderUpdates || [])) {
+        const prev = beforeSnap.orderItems.find(o => o.product === upd.product);
+        if (prev && prev.setsPerLayer !== upd.setsPerLayer) {
+          lines.push(`تغيير عدد الأطقم في الرقة للمنتج ${upd.product} من ${prev.setsPerLayer} إلى ${upd.setsPerLayer}`);
+        }
+      }
     }
     if (appliedEdits.truePoly && !beforeSnap.truePoly) {
       lines.push('تفعيل التعشيق الحقيقي للمنحنيات لتداخل القطع وتقليل الفراغات');
@@ -795,40 +900,53 @@ function bindEvents() {
     if (appliedEdits.allow180Global !== beforeSnap.allow180Global) {
       lines.push(appliedEdits.allow180Global ? 'السماح بقلب القطع 180 درجة لتقليل الفاقد' : 'قفل اتجاه القص على 0 درجة للحفاظ على اتجاه الوبرة');
     }
-    for (const upd of (appliedEdits.orderUpdates || [])) {
-      const prev = beforeSnap.orderItems.find(o => o.product === upd.product);
-      if (prev && prev.setsPerLayer !== upd.setsPerLayer) {
-        lines.push(`تغيير عدد الأطقم في الرقة للمنتج ${upd.product} من ${prev.setsPerLayer} إلى ${upd.setsPerLayer}`);
-      }
-    }
     return lines;
   }
 
   function applyAiEditsToState(edits) {
-    state.rollWidthCm = Math.max(80, Math.min(260, Math.round(Number(edits.rollWidthCm ?? state.rollWidthCm))));
-    state.truePoly = typeof edits.truePoly === 'boolean' ? edits.truePoly : state.truePoly;
-    state.allow180Global = typeof edits.allow180Global === 'boolean' ? edits.allow180Global : state.allow180Global;
+    const isFull = state.aiControlMode === 'full';
+    if (isFull) {
+      if (Number.isFinite(Number(edits.rollWidthCm))) {
+        state.rollWidthCm = Math.max(80, Math.min(260, Math.round(Number(edits.rollWidthCm))));
+      }
+      if (Number.isFinite(Number(edits.selvageCm))) {
+        state.selvageCm = Math.max(0.5, Math.min(10, Number(edits.selvageCm)));
+      }
+      if (Number.isFinite(Number(edits.spacingCm))) {
+        state.spacingCm = Math.max(0, Math.min(3, Number(edits.spacingCm)));
+      }
+      const widthEl = document.getElementById('in-roll-width');
+      const selvEl = document.getElementById('in-selvage');
+      const gapEl = document.getElementById('in-spacing');
+      if (widthEl) widthEl.value = String(state.rollWidthCm);
+      if (selvEl) selvEl.value = String(state.selvageCm);
+      if (gapEl) gapEl.value = String(state.spacingCm);
 
-    const widthEl = document.getElementById('in-roll-width');
-    const polyEl = document.getElementById('chk-true-poly');
-    const allowEl = document.getElementById('chk-allow-180');
-    if (widthEl) widthEl.value = String(state.rollWidthCm);
-    if (polyEl) polyEl.checked = state.truePoly;
-    if (allowEl) allowEl.checked = state.allow180Global;
-
-    if (Array.isArray(edits.orderUpdates)) {
-      for (const upd of edits.orderUpdates) {
-        const item = getOrderItem(upd.product);
-        if (item && Number.isFinite(Number(upd.setsPerLayer))) {
-          item.setsPerLayer = Math.max(1, Math.min(20, Math.round(Number(upd.setsPerLayer))));
+      if (Array.isArray(edits.orderUpdates)) {
+        for (const upd of edits.orderUpdates) {
+          const item = getOrderItem(upd.product);
+          if (item && Number.isFinite(Number(upd.setsPerLayer))) {
+            item.setsPerLayer = Math.max(1, Math.min(20, Math.round(Number(upd.setsPerLayer))));
+          }
         }
       }
     }
 
+    // Allow 90° Rotation is NEVER modified by AI
+    state.truePoly = typeof edits.truePoly === 'boolean' ? edits.truePoly : state.truePoly;
+    state.allow180Global = typeof edits.allow180Global === 'boolean' ? edits.allow180Global : state.allow180Global;
+
+    const polyEl = document.getElementById('chk-true-poly');
+    const allowEl = document.getElementById('chk-allow-180');
+    if (polyEl) polyEl.checked = state.truePoly;
+    if (allowEl) allowEl.checked = state.allow180Global;
+
     syncRollLabels();
     saveState();
-    renderOrderInputs();
-    renderGroupPills();
+    if (isFull) {
+      renderOrderInputs();
+      renderGroupPills();
+    }
     runAndRenderNesting();
   }
 
@@ -838,6 +956,8 @@ function bindEvents() {
     aiUndoSnapshot = null;
 
     state.rollWidthCm = snap.rollWidthCm;
+    if (typeof snap.selvageCm === 'number') state.selvageCm = snap.selvageCm;
+    if (typeof snap.spacingCm === 'number') state.spacingCm = snap.spacingCm;
     state.truePoly = snap.truePoly;
     state.allow180Global = snap.allow180Global;
     state.allow90Global = Boolean(snap.allow90Global);
@@ -852,10 +972,14 @@ function bindEvents() {
     }
 
     const widthEl = document.getElementById('in-roll-width');
+    const selvEl = document.getElementById('in-selvage');
+    const gapEl = document.getElementById('in-spacing');
     const polyEl = document.getElementById('chk-true-poly');
     const allowEl = document.getElementById('chk-allow-180');
     const allow90El = document.getElementById('chk-allow-90');
     if (widthEl) widthEl.value = String(state.rollWidthCm);
+    if (selvEl) selvEl.value = String(state.selvageCm);
+    if (gapEl) gapEl.value = String(state.spacingCm);
     if (polyEl) polyEl.checked = state.truePoly;
     if (allowEl) allowEl.checked = state.allow180Global;
     if (allow90El) allow90El.checked = state.allow90Global;
@@ -934,6 +1058,7 @@ function bindEvents() {
           allow180Global: state.allow180Global,
           allow90Global: state.allow90Global,
           groupByProduct: state.groupByProduct,
+          aiControlMode: state.aiControlMode,
           parts: [...uniquePartsMap.values()],
           candidates
         })

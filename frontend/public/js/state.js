@@ -24,6 +24,7 @@ export const state = {
   allow180Global: true,
   allow90Global: false,
   groupByProduct: true,
+  aiControlMode: 'controlled',
   lastResult: null,
   optChart: null,
   digitizerPoly: [[0, 0], [1, 0], [1, 1], [0, 1]]
