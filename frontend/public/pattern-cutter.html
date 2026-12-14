@@ -236,9 +236,19 @@
 
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
           <div class="flex flex-wrap items-center gap-3 text-xs">
+            <label class="inline-flex items-center gap-1.5 font-medium text-slate-700">
+              <span>Mode:</span>
+              <select id="selectDetectMode" class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="auto">Auto (Any Pattern Image)</option>
+                <option value="diagram">Digital / Colored Background</option>
+                <option value="outline">Line Art / Black-on-White</option>
+                <option value="photo">Camera Photo (White on Dark)</option>
+                <option value="dark">Dark Parts on Light BG</option>
+              </select>
+            </label>
             <button id="btnAutoTune" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold transition">
               <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
-              <span>Auto-Tune Threshold</span>
+              <span>Auto-Tune</span>
             </button>
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700" title="Compensate for uneven lighting &amp; body shadows across the table">
               <input id="chkShadowFix" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
@@ -512,10 +522,12 @@
     nextPartNum: 1,
     settings: {
       brightness: 172,
+      detectMode: 'auto',
+      lastResolvedMode: 'auto',
       saturation: 26,
-      minAreaPct: 0.8,
-      morphPasses: 3,
-      smoothPasses: 3,
+      minAreaPct: 0.4,
+      morphPasses: 2,
+      smoothPasses: 2,
       shadowFix: true,
       autoDeskew: false,
       invert: false,
@@ -576,6 +588,7 @@
     valSmooth: document.getElementById('valSmooth'),
     chkAutoDeskew: document.getElementById('chkAutoDeskew'),
     chkInvert: document.getElementById('chkInvert'),
+    selectDetectMode: document.getElementById('selectDetectMode'),
     selectOutputStyle: document.getElementById('selectOutputStyle'),
     dropZone: document.getElementById('dropZone'),
     sourceCanvas: document.getElementById('sourceCanvas'),
@@ -836,7 +849,236 @@
     return dst;
   }
 
-  function autoTuneThreshold() {
+  function analyzeImageBorder(data, w, h) {
+    const rs = [], gs = [], bs = [], lumas = [];
+    let transparentCount = 0;
+    let borderTotal = 0;
+    const strip = Math.max(2, Math.min(6, Math.floor(Math.min(w, h) * 0.015)));
+    const pushPx = (x, y) => {
+      const idx = (y * w + x) * 4;
+      borderTotal++;
+      if (data[idx + 3] < 200) {
+        transparentCount++;
+        return;
+      }
+      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+      rs.push(r); gs.push(g); bs.push(b);
+      lumas.push(0.299 * r + 0.587 * g + 0.114 * b);
+    };
+    for (let y = 0; y < strip; y++) {
+      for (let x = 0; x < w; x += 2) { pushPx(x, y); pushPx(x, h - 1 - y); }
+    }
+    for (let y = strip; y < h - strip; y += 2) {
+      for (let x = 0; x < strip; x++) { pushPx(x, y); pushPx(w - 1 - x, y); }
+    }
+    const hasTransparency = borderTotal > 0 && (transparentCount / borderTotal) > 0.05;
+    if (rs.length === 0) {
+      return { hasTransparency: true, bgR: 255, bgG: 255, bgB: 255, bgLuma: 255, bgSpread: 0 };
+    }
+    const median = (arr) => {
+      const s = arr.slice().sort((a, b) => a - b);
+      return s[Math.floor(s.length / 2)];
+    };
+    const bgR = median(rs), bgG = median(gs), bgB = median(bs), bgLuma = median(lumas);
+    const dists = [];
+    for (let i = 0; i < rs.length; i++) {
+      dists.push(Math.hypot(rs[i] - bgR, gs[i] - bgG, bs[i] - bgB));
+    }
+    const bgSpread = median(dists);
+    return { hasTransparency, bgR, bgG, bgB, bgLuma, bgSpread };
+  }
+
+  function buildDiagramMask(data, lumaArr, w, h, border, colorTol) {
+    const total = w * h;
+    const { bgR, bgG, bgB, bgLuma } = border;
+    const tol = Math.max(8, Math.min(70, colorTol));
+    const outlineDiff = Math.max(24, tol * 1.35);
+
+    const isBgLike = new Uint8Array(total);
+    for (let p = 0, i = 0; p < total; p++, i += 4) {
+      if (data[i + 3] < 128) {
+        isBgLike[p] = 1;
+        continue;
+      }
+      const dr = data[i] - bgR;
+      const dg = data[i + 1] - bgG;
+      const db = data[i + 2] - bgB;
+      const dist = Math.hypot(dr, dg, db);
+      const isDarkLine = (bgLuma - lumaArr[p]) >= outlineDiff;
+      isBgLike[p] = (!isDarkLine && dist <= tol) ? 1 : 0;
+    }
+
+    // Flood-fill outside background starting from all 4 image borders
+    const outside = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0, tail = 0;
+    const pushIfOutside = (idx) => {
+      if (isBgLike[idx] && !outside[idx]) {
+        outside[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+    for (let x = 0; x < w; x++) {
+      pushIfOutside(x);
+      pushIfOutside((h - 1) * w + x);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      pushIfOutside(y * w);
+      pushIfOutside(y * w + (w - 1));
+    }
+    while (head < tail) {
+      const idx = queue[head++];
+      const py = Math.floor(idx / w);
+      const px = idx - py * w;
+      if (px > 0) pushIfOutside(idx - 1);
+      if (px < w - 1) pushIfOutside(idx + 1);
+      if (py > 0) pushIfOutside(idx - w);
+      if (py < h - 1) pushIfOutside(idx + w);
+    }
+
+    const mask = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+      mask[p] = outside[p] ? 0 : 1;
+    }
+    return mask;
+  }
+
+  function buildOutlineMask(lumaArr, w, h, border, inkThreshold) {
+    const total = w * h;
+    const { bgLuma } = border;
+    const inkCut = Math.max(12, Math.min(120, inkThreshold));
+
+    // Mark dark outline strokes & strong local edges
+    let barrier = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+      if (Math.abs(bgLuma - lumaArr[p]) >= inkCut) {
+        barrier[p] = 1;
+      }
+    }
+    // 1-pass dilate closes tiny 1px anti-aliased or dashed gaps in thin pattern outlines
+    const closedBarrier = morphOp(barrier, w, h, true);
+
+    // Flood-fill outside background around closed outlines
+    const outside = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0, tail = 0;
+    const pushIfOut = (idx) => {
+      if (!closedBarrier[idx] && !outside[idx]) {
+        outside[idx] = 1;
+        queue[tail++] = idx;
+      }
+    };
+    for (let x = 0; x < w; x++) {
+      pushIfOut(x);
+      pushIfOut((h - 1) * w + x);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      pushIfOut(y * w);
+      pushIfOut(y * w + (w - 1));
+    }
+    while (head < tail) {
+      const idx = queue[head++];
+      const py = Math.floor(idx / w);
+      const px = idx - py * w;
+      if (px > 0) pushIfOut(idx - 1);
+      if (px < w - 1) pushIfOut(idx + 1);
+      if (py > 0) pushIfOut(idx - w);
+      if (py < h - 1) pushIfOut(idx + w);
+    }
+
+    let mask = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+      mask[p] = outside[p] ? 0 : 1;
+    }
+    // Erode 1px to compensate for the 1px barrier dilation so contour sits right on the true line
+    mask = morphOp(mask, w, h, false);
+    return mask;
+  }
+
+  function buildPhotoMask(lumaArr, satArr, w, h, brightCut, maxSat, invert, shadowFix) {
+    const total = w * h;
+    const mask = new Uint8Array(total);
+    for (let p = 0; p < total; p++) {
+      const isFg = !invert
+        ? (lumaArr[p] >= brightCut && satArr[p] <= maxSat)
+        : (lumaArr[p] <= (255 - brightCut));
+      mask[p] = isFg ? 1 : 0;
+    }
+
+    if (shadowFix && !invert) {
+      const weakFloor = Math.max(40, brightCut - 14);
+      const weakSatMax = Math.min(maxSat, 0.15);
+      const queue = new Int32Array(total);
+      let head = 0, tail = 0;
+      for (let i = 0; i < total; i++) {
+        if (mask[i]) queue[tail++] = i;
+      }
+      while (head < tail) {
+        const idx = queue[head++];
+        const curL = lumaArr[idx];
+        const py = Math.floor(idx / w);
+        const px = idx - py * w;
+        if (px > 0) {
+          const n = idx - 1;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (px < w - 1) {
+          const n = idx + 1;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (py > 0) {
+          const n = idx - w;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+        if (py < h - 1) {
+          const n = idx + w;
+          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
+            mask[n] = 1; queue[tail++] = n;
+          }
+        }
+      }
+    }
+    return mask;
+  }
+
+  function evaluateMaskCandidate(mask, w, h, minAreaPct) {
+    const total = w * h;
+    const minPx = Math.max(40, Math.floor((minAreaPct / 100) * total));
+    const maxPx = total * 0.85;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let validCount = 0;
+    let validArea = 0;
+    for (let i = 0; i < total; i++) {
+      if (!mask[i] || visited[i]) continue;
+      let head = 0, tail = 0, area = 0;
+      queue[tail++] = i;
+      visited[i] = 1;
+      while (head < tail) {
+        const cur = queue[head++];
+        area++;
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx > 0 && mask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+        if (cx < w - 1 && mask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+        if (cy > 0 && mask[cur - w] && !visited[cur - w]) { visited[cur - w] = 1; queue[tail++] = cur - w; }
+        if (cy < h - 1 && mask[cur + w] && !visited[cur + w]) { visited[cur + w] = 1; queue[tail++] = cur + w; }
+      }
+      if (area >= minPx && area <= maxPx) {
+        validCount++;
+        validArea += area;
+      }
+    }
+    return { validCount, coverage: validArea / Math.max(1, total) };
+  }
+
+  function autoTuneThreshold(silent = false) {
     if (!state.img) return;
     const maxDim = 400;
     const scale = Math.min(1, maxDim / Math.max(state.img.naturalWidth, state.img.naturalHeight));
@@ -847,8 +1089,25 @@
     const ctx = off.getContext('2d', { willReadFrequently: true });
     ctx.drawImage(state.img, 0, 0, w, h);
     const data = ctx.getImageData(0, 0, w, h).data;
+    const border = analyzeImageBorder(data, w, h);
 
-    // Build luma histogram for low-saturation pixels (white cardboard candidates)
+    // If uniform light/colored background or transparent PNG -> Digital/Line-Art friendly defaults
+    if (border.hasTransparency || (border.bgSpread < 18 && border.bgLuma >= 150)) {
+      el.selectDetectMode.value = 'auto';
+      el.sliderBrightness.value = 172;
+      el.sliderSaturation.value = 100;
+      el.sliderMorph.value = 0;
+      el.sliderSmooth.value = 2;
+      el.sliderMinArea.value = 3;
+      el.chkInvert.checked = false;
+      syncSlidersAndRedetect();
+      if (!silent) {
+        showToast(`Auto-tuned for Digital / Clean Pattern (${state.parts.length} part(s) found)`);
+      }
+      return;
+    }
+
+    // Otherwise camera photo on dark/textured table -> Otsu white-cardboard tune
     const hist = new Int32Array(256);
     let total = 0;
     for (let i = 0; i < data.length; i += 4) {
@@ -857,8 +1116,6 @@
       hist[luma]++;
       total++;
     }
-
-    // Otsu threshold + slight upward bias (+10) to reject grey glass/tile reflections
     let sum = 0;
     for (let t = 0; t < 256; t++) sum += t * hist[t];
     let sumB = 0, wB = 0, maxVar = 0, bestT = 165;
@@ -875,11 +1132,17 @@
     }
 
     const tuned = Math.max(115, Math.min(215, bestT + 10));
+    el.selectDetectMode.value = 'auto';
     el.sliderBrightness.value = tuned;
     el.sliderSaturation.value = 26;
     el.sliderMorph.value = 3;
+    el.sliderSmooth.value = 3;
+    el.sliderMinArea.value = 8;
+    el.chkInvert.checked = false;
     syncSlidersAndRedetect();
-    showToast(`Auto-tuned Brightness Cutoff to ${tuned} & White Filter to 26`);
+    if (!silent) {
+      showToast(`Auto-tuned for Camera Photo (Cutoff ${tuned}, ${state.parts.length} part(s) found)`);
+    }
   }
 
   function fillInteriorHoles(mask, w, h, eraseMask) {
@@ -950,55 +1213,67 @@
     const brightCut = state.settings.brightness;
     const maxSat = state.settings.saturation / 100;
     const invert = state.settings.invert;
+    const requestedMode = invert ? 'dark' : (state.settings.detectMode || 'auto');
+    const border = analyzeImageBorder(data, w, h);
 
-    for (let p = 0; p < total; p++) {
-      const isFg = !invert
-        ? (lumaArr[p] >= brightCut && satArr[p] <= maxSat)
-        : (lumaArr[p] <= (255 - brightCut));
-      mask[p] = isFg ? 1 : 0;
-    }
+    // Map brightness slider (60..235) cleanly to color/outline sensitivity for digital/line-art modes
+    // Lower brightness slider -> stricter tolerance (10), default 172 -> ~18, higher -> looser (48)
+    const diagramTol = Math.round(10 + ((brightCut - 60) / 175) * 34);
+    const outlineInkCut = Math.round(18 + ((brightCut - 60) / 175) * 45);
 
-    // Edge-aware Hysteresis Shadow Fix: smoothly grows strong white cardboard
-    // into connected mildly-shadowed white paper without crossing sharp table edges
-    if (state.settings.shadowFix && !invert) {
-      const weakFloor = Math.max(40, brightCut - 14);
-      const weakSatMax = Math.min(maxSat, 0.15);
-      const queue = new Int32Array(total);
-      let head = 0, tail = 0;
-      for (let i = 0; i < total; i++) {
-        if (mask[i]) queue[tail++] = i;
-      }
-      while (head < tail) {
-        const idx = queue[head++];
-        const curL = lumaArr[idx];
-        const py = Math.floor(idx / w);
-        const px = idx - py * w;
-        if (px > 0) {
-          const n = idx - 1;
-          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
-            mask[n] = 1; queue[tail++] = n;
+    let resolvedMode = requestedMode;
+
+    if (requestedMode === 'diagram') {
+      mask = buildDiagramMask(data, lumaArr, w, h, border, diagramTol);
+    } else if (requestedMode === 'outline') {
+      mask = buildOutlineMask(lumaArr, w, h, border, outlineInkCut);
+    } else if (requestedMode === 'photo') {
+      mask = buildPhotoMask(lumaArr, satArr, w, h, brightCut, maxSat, false, state.settings.shadowFix);
+    } else if (requestedMode === 'dark') {
+      mask = buildPhotoMask(lumaArr, satArr, w, h, brightCut, maxSat, true, false);
+    } else {
+      // SMART AUTO MODE: works on transparent PNGs, digital/colored pattern sheets,
+      // black-on-white line art, AND camera photos on dark/textured tables
+      if (border.hasTransparency) {
+        resolvedMode = 'alpha';
+        for (let p = 0, i = 0; p < total; p++, i += 4) {
+          mask[p] = data[i + 3] >= 128 ? 1 : 0;
+        }
+      } else if (border.bgSpread < 18 && border.bgLuma >= 150) {
+        // Uniform light/colored backdrop -> try Digital Diagram flood-fill first
+        const diagMask = buildDiagramMask(data, lumaArr, w, h, border, diagramTol);
+        const diagEval = evaluateMaskCandidate(diagMask, w, h, state.settings.minAreaPct);
+        if (diagEval.validCount >= 1 && diagEval.coverage >= 0.015 && diagEval.coverage <= 0.85) {
+          mask = diagMask;
+          resolvedMode = 'diagram';
+        } else {
+          // Pure white-on-white CAD / PDF line drawing -> try Outline flood-fill
+          const outMask = buildOutlineMask(lumaArr, w, h, border, outlineInkCut);
+          const outEval = evaluateMaskCandidate(outMask, w, h, state.settings.minAreaPct);
+          if (outEval.validCount >= 1 && outEval.coverage >= 0.01 && outEval.coverage <= 0.85) {
+            mask = outMask;
+            resolvedMode = 'outline';
+          } else {
+            mask = buildPhotoMask(lumaArr, satArr, w, h, brightCut, maxSat, false, state.settings.shadowFix);
+            resolvedMode = 'photo';
           }
         }
-        if (px < w - 1) {
-          const n = idx + 1;
-          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
-            mask[n] = 1; queue[tail++] = n;
-          }
-        }
-        if (py > 0) {
-          const n = idx - w;
-          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
-            mask[n] = 1; queue[tail++] = n;
-          }
-        }
-        if (py < h - 1) {
-          const n = idx + w;
-          if (!mask[n] && lumaArr[n] >= weakFloor && satArr[n] <= weakSatMax && Math.abs(lumaArr[n] - curL) <= 8) {
-            mask[n] = 1; queue[tail++] = n;
-          }
+      } else {
+        // Textured or darker background (camera photo on table)
+        const photoMask = buildPhotoMask(lumaArr, satArr, w, h, brightCut, maxSat, false, state.settings.shadowFix);
+        const photoEval = evaluateMaskCandidate(photoMask, w, h, state.settings.minAreaPct);
+        if (photoEval.validCount >= 1) {
+          mask = photoMask;
+          resolvedMode = 'photo';
+        } else {
+          // Fallback to diagram flood-fill if photo threshold found nothing
+          const diagMask = buildDiagramMask(data, lumaArr, w, h, border, Math.max(22, diagramTol));
+          mask = diagMask;
+          resolvedMode = 'diagram';
         }
       }
     }
+    state.settings.lastResolvedMode = resolvedMode;
 
     // Ensure eraseMask & keepMask match procW x procH
     if (!state.eraseMask || state.eraseMask.length !== total) {
@@ -2690,8 +2965,8 @@
         renderMeasurementsList();
         state.parts = [];
         state.selectedId = null;
-        runDetection();
-        showToast(`Detected ${state.parts.length} part(s) from ${file.name} — use Ruler Calibrate for exact cm`);
+        autoTuneThreshold(true);
+        showToast(`Detected ${state.parts.length} part(s) from ${file.name} (${state.settings.lastResolvedMode} mode)`);
       };
       img.src = ev.target.result;
     };
@@ -2821,6 +3096,7 @@
   });
 
   function syncSlidersAndRedetect() {
+    state.settings.detectMode = el.selectDetectMode ? el.selectDetectMode.value : 'auto';
     state.settings.brightness = Number(el.sliderBrightness.value);
     state.settings.saturation = Number(el.sliderSaturation.value);
     state.settings.minAreaPct = Number(el.sliderMinArea.value) / 10;
@@ -2838,8 +3114,10 @@
     runDetection();
   }
 
-  [el.sliderBrightness, el.sliderSaturation, el.sliderMinArea, el.sliderMorph, el.sliderSmooth, el.chkShadowFix, el.chkAutoDeskew, el.chkInvert]
+  [el.selectDetectMode, el.sliderBrightness, el.sliderSaturation, el.sliderMinArea, el.sliderMorph, el.sliderSmooth, el.chkShadowFix, el.chkAutoDeskew, el.chkInvert]
+    .filter(Boolean)
     .forEach(input => input.addEventListener('input', syncSlidersAndRedetect));
+  el.selectDetectMode?.addEventListener('change', syncSlidersAndRedetect);
 
   el.selectOutputStyle.addEventListener('change', () => {
     state.settings.outputStyle = el.selectOutputStyle.value;
@@ -2856,11 +3134,12 @@
   });
 
   el.btnResetSettings.addEventListener('click', () => {
+    if (el.selectDetectMode) el.selectDetectMode.value = 'auto';
     el.sliderBrightness.value = 172;
     el.sliderSaturation.value = 26;
-    el.sliderMinArea.value = 8;
-    el.sliderMorph.value = 3;
-    el.sliderSmooth.value = 3;
+    el.sliderMinArea.value = 4;
+    el.sliderMorph.value = 2;
+    el.sliderSmooth.value = 2;
     el.chkShadowFix.checked = true;
     el.chkAutoDeskew.checked = false;
     el.chkInvert.checked = false;
@@ -2869,7 +3148,7 @@
     if (state.eraseMask) state.eraseMask.fill(0);
     if (state.keepMask) state.keepMask.fill(0);
     state.brushHistory = [];
-    syncSlidersAndRedetect();
+    autoTuneThreshold(true);
     showToast('Detection & smoothing settings reset');
   });
 
