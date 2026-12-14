@@ -1,5 +1,5 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
-import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214a';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
+import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214b';
 import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214c';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
 import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214c';
@@ -46,7 +46,8 @@ function setTheme(theme) {
   }
 }
 
-function switchTab(tabName) {
+function switchTab(tabName, { preserveLibraryProduct = false } = {}) {
+  state.activeTab = tabName;
   document.querySelectorAll('.tab-btn').forEach(b => {
     const active = b.dataset.tab === tabName;
     b.classList.toggle('active', active);
@@ -58,9 +59,10 @@ function switchTab(tabName) {
   if (tabName === 'optimizer') runRollWidthOptimizer(switchTab);
   if (tabName === 'summary') renderFullSummary();
   if (tabName === 'library') {
-    state.selectedLibraryProduct = null;
+    if (!preserveLibraryProduct) state.selectedLibraryProduct = null;
     renderPatternLibrary();
   }
+  saveUiSession();
 }
 
 function openMaterialModal(materialName = null) {
@@ -572,7 +574,11 @@ function bindEvents() {
   });
 
   document.getElementById('btn-run-optimizer').addEventListener('click', () => runRollWidthOptimizer(switchTab));
-  document.getElementById('opt-fabric-select').addEventListener('change', () => runRollWidthOptimizer(switchTab));
+  document.getElementById('opt-fabric-select').addEventListener('change', (e) => {
+    state.optFabricSelect = e.target.value;
+    saveUiSession();
+    runRollWidthOptimizer(switchTab);
+  });
 
   // ==================== AI & PYTHON BACKEND FEATURES ====================
   document.getElementById('btn-ai-order')?.addEventListener('click', async () => {
@@ -654,6 +660,7 @@ function bindEvents() {
       const nextMode = btn.dataset.aiMode === 'full' ? 'full' : 'controlled';
       state.aiControlMode = nextMode;
       try { localStorage.setItem('nestor_ai_control_mode', nextMode); } catch (_) {}
+      saveUiSession();
       syncAiControlModeUI();
       showToast(
         nextMode === 'full'
@@ -1351,18 +1358,44 @@ function initAccountUI() {
 async function init() {
   if (!requireAuth()) return;
   await loadInitialData();
+  const hadSession = loadUiSession();
   bindEvents();
   initAccountUI();
   setupPatternCutSyncListener();
   syncThemeToggleUI();
   renderMaterialsBar();
-  if (state.activeFabric) {
+  if (!hadSession && state.activeFabric) {
     applyMaterialToRollControls(state.activeFabric);
+  } else {
+    const widthEl = document.getElementById('in-roll-width');
+    const selvEl = document.getElementById('in-selvage');
+    const gapEl = document.getElementById('in-spacing');
+    const costEl = document.getElementById('in-cost-meter');
+    const polyEl = document.getElementById('chk-true-poly');
+    const allow180El = document.getElementById('chk-allow-180');
+    const allow90El = document.getElementById('chk-allow-90');
+    const groupEl = document.getElementById('chk-group-product');
+    if (widthEl) widthEl.value = String(state.rollWidthCm);
+    if (selvEl) selvEl.value = String(state.selvageCm);
+    if (gapEl) gapEl.value = String(state.spacingCm);
+    if (costEl) costEl.value = String(state.costPerMeter);
+    if (polyEl) polyEl.checked = Boolean(state.truePoly);
+    if (allow180El) allow180El.checked = Boolean(state.allow180Global);
+    if (allow90El) allow90El.checked = Boolean(state.allow90Global);
+    if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
   }
   syncRollLabels();
   renderOrderInputs();
   renderGroupPills();
+  const optSel = document.getElementById('opt-fabric-select');
+  if (optSel && state.optFabricSelect && [...optSel.options].some(o => o.value === state.optFabricSelect)) {
+    optSel.value = state.optFabricSelect;
+  }
   runAndRenderNesting();
+  if (state.activeTab && state.activeTab !== 'nesting') {
+    switchTab(state.activeTab, { preserveLibraryProduct: true });
+  }
+  window.addEventListener('beforeunload', saveUiSession);
   window.lucide?.createIcons();
 }
 

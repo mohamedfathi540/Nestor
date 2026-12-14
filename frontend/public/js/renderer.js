@@ -1,5 +1,5 @@
 import {
-  state, saveState, getUniqueProducts, getActiveOrderProducts,
+  state, saveState, saveUiSession, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
 } from './state.js?v=20261214d';
 import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214c';
@@ -365,6 +365,7 @@ export function renderNestingResult(res, badgeOverride = null) {
 }
 
 export function runAndRenderNesting(quality = 'standard') {
+  saveUiSession();
   const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
   const res = nestBatch(
     state.layoutMode,
@@ -769,6 +770,7 @@ export function renderPatternLibrary() {
     grid.querySelectorAll('[data-open-prod]').forEach(card => {
       card.addEventListener('click', () => {
         state.selectedLibraryProduct = card.dataset.openProd;
+        saveUiSession();
         renderPatternLibrary();
         document.getElementById('view-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
@@ -916,6 +918,7 @@ export function renderPatternLibrary() {
 
   document.getElementById('btn-back-to-products')?.addEventListener('click', () => {
     state.selectedLibraryProduct = null;
+    saveUiSession();
     renderPatternLibrary();
   });
 

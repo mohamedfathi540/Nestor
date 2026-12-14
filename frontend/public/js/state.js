@@ -1,4 +1,4 @@
-import { apiFetch, getUserStorageKey, isAuthenticated } from './auth.js?v=20261214a';
+import { apiFetch, getUserStorageKey, getUiSessionKey, isAuthenticated } from './auth.js?v=20261214b';
 
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
@@ -12,7 +12,9 @@ export const state = {
   patterns: [],
   orderItems: [],
   productCovers: {},
+  activeTab: 'nesting',
   selectedLibraryProduct: null,
+  optFabricSelect: '',
   layoutMode: 'product',
   activeProduct: '',
   activeFabric: '',
@@ -84,6 +86,94 @@ export async function loadInitialData() {
   state.activeFabric = '';
 }
 
+export function saveUiSession() {
+  const snap = {
+    activeTab: state.activeTab || 'nesting',
+    selectedLibraryProduct: state.selectedLibraryProduct || null,
+    optFabricSelect: state.optFabricSelect || '',
+    layoutMode: state.layoutMode === 'fabric' ? 'fabric' : 'product',
+    activeProduct: state.activeProduct || '',
+    activeFabric: state.activeFabric || '',
+    rollWidthCm: state.rollWidthCm,
+    selvageCm: state.selvageCm,
+    spacingCm: state.spacingCm,
+    costPerMeter: state.costPerMeter,
+    truePoly: Boolean(state.truePoly),
+    allow180Global: Boolean(state.allow180Global),
+    allow90Global: Boolean(state.allow90Global),
+    groupByProduct: Boolean(state.groupByProduct),
+    aiControlMode: state.aiControlMode === 'full' ? 'full' : 'controlled',
+  };
+  try {
+    localStorage.setItem(getUiSessionKey(), JSON.stringify(snap));
+  } catch (_) {}
+}
+
+export function loadUiSession() {
+  try {
+    const raw = localStorage.getItem(getUiSessionKey());
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return false;
+
+    const validTabs = new Set(['nesting', 'library', 'optimizer', 'summary']);
+    if (validTabs.has(saved.activeTab)) state.activeTab = saved.activeTab;
+
+    const prods = getUniqueProducts();
+    const orderProds = getActiveOrderProducts();
+    const fabrics = getUniqueFabrics();
+
+    if (saved.selectedLibraryProduct && prods.includes(saved.selectedLibraryProduct)) {
+      state.selectedLibraryProduct = saved.selectedLibraryProduct;
+    } else {
+      state.selectedLibraryProduct = null;
+    }
+
+    if (saved.layoutMode === 'fabric' || saved.layoutMode === 'product') {
+      state.layoutMode = saved.layoutMode;
+    }
+
+    if (
+      saved.activeProduct === '__ALL__' ||
+      orderProds.includes(saved.activeProduct) ||
+      prods.includes(saved.activeProduct)
+    ) {
+      state.activeProduct = saved.activeProduct;
+    }
+
+    if (saved.activeFabric && fabrics.includes(saved.activeFabric)) {
+      state.activeFabric = saved.activeFabric;
+    }
+
+    if (typeof saved.optFabricSelect === 'string') {
+      state.optFabricSelect = saved.optFabricSelect;
+    }
+
+    if (Number.isFinite(Number(saved.rollWidthCm))) {
+      state.rollWidthCm = Math.max(80, Math.min(260, Number(saved.rollWidthCm)));
+    }
+    if (Number.isFinite(Number(saved.selvageCm))) {
+      state.selvageCm = Math.max(0, Math.min(10, Number(saved.selvageCm)));
+    }
+    if (Number.isFinite(Number(saved.spacingCm))) {
+      state.spacingCm = Math.max(0, Math.min(5, Number(saved.spacingCm)));
+    }
+    if (Number.isFinite(Number(saved.costPerMeter))) {
+      state.costPerMeter = Math.max(0, Number(saved.costPerMeter));
+    }
+    if (typeof saved.truePoly === 'boolean') state.truePoly = saved.truePoly;
+    if (typeof saved.allow180Global === 'boolean') state.allow180Global = saved.allow180Global;
+    if (typeof saved.allow90Global === 'boolean') state.allow90Global = saved.allow90Global;
+    if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
+    if (saved.aiControlMode === 'full' || saved.aiControlMode === 'controlled') {
+      state.aiControlMode = saved.aiControlMode;
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 export function saveState() {
   const payload = {
     materials: state.materials,
@@ -92,6 +182,7 @@ export function saveState() {
     productCovers: state.productCovers || {},
   };
   try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
+  saveUiSession();
   if (state.apiAvailable && isAuthenticated()) {
     apiFetch('/api/state', {
       method: 'PUT',

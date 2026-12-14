@@ -2770,6 +2770,7 @@
       const img = new Image();
       img.onload = () => {
         state.img = img;
+        state.imgDataUrl = ev.target.result;
         state.imgName = file.name;
         state.pxPerCm = null;
         state.pxPerCmX = null;
@@ -2784,6 +2785,7 @@
         state.parts = [];
         state.selectedId = null;
         autoTuneThreshold(true);
+        saveStudioSession();
         showToast(`Detected ${state.parts.length} part(s) from ${file.name} (${state.settings.lastResolvedMode} mode)`);
       };
       img.src = ev.target.result;
@@ -2929,6 +2931,7 @@
     el.valMorph.textContent = state.settings.morphPasses;
     el.valSmooth.textContent = state.settings.smoothPasses;
     runDetection();
+    saveStudioSession();
   }
 
   [el.selectDetectMode, el.sliderBrightness, el.sliderSaturation, el.sliderMinArea, el.sliderMorph, el.sliderSmooth, el.chkShadowFix, el.chkAutoDeskew, el.chkInvert]
@@ -3305,11 +3308,130 @@
     }
   });
 
-  window.addEventListener('DOMContentLoaded', () => {
+  function getStudioSessionKey() {
+    try {
+      const auth = JSON.parse(localStorage.getItem('nestor-auth') || 'null');
+      if (auth && auth.email) return `studio_session::${auth.email}`;
+    } catch (_) {}
+    return 'studio_session::guest';
+  }
+
+  function openStudioSessionDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') return reject(new Error('No IndexedDB'));
+      const req = indexedDB.open('nestor_studio_session_db', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  let _studioSaveTimer = null;
+  function saveStudioSession() {
+    clearTimeout(_studioSaveTimer);
+    _studioSaveTimer = setTimeout(async () => {
+      try {
+        const db = await openStudioSessionDb();
+        const key = getStudioSessionKey();
+        const payload = {
+          imgDataUrl: state.imgDataUrl || null,
+          imgName: state.imgName || '',
+          productCode: el.inputProductCode?.value || '',
+          productName: el.inputProductName?.value || '',
+          nestorProductName: el.nestorProductName?.value || '',
+          bulkFabric: el.nestorBulkFabric?.value || '',
+          settings: { ...state.settings },
+          pxPerCm: state.pxPerCm,
+          pxPerCmX: state.pxPerCmX,
+          pxPerCmY: state.pxPerCmY,
+          measurements: Array.isArray(state.measurements) ? state.measurements : [],
+          nextMeasureNum: state.nextMeasureNum || 1
+        };
+        const tx = db.transaction('sessions', 'readwrite');
+        tx.objectStore('sessions').put(payload, key);
+      } catch (_) {}
+    }, 150);
+  }
+
+  async function restoreStudioSession() {
+    try {
+      const db = await openStudioSessionDb();
+      const key = getStudioSessionKey();
+      const saved = await new Promise((resolve) => {
+        const tx = db.transaction('sessions', 'readonly');
+        const req = tx.objectStore('sessions').get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+      if (!saved) return false;
+
+      if (saved.productCode && el.inputProductCode) el.inputProductCode.value = saved.productCode;
+      if (saved.productName && el.inputProductName) el.inputProductName.value = saved.productName;
+      if (saved.nestorProductName && el.nestorProductName) el.nestorProductName.value = saved.nestorProductName;
+      if (saved.bulkFabric && el.nestorBulkFabric && [...el.nestorBulkFabric.options].some(o => o.value === saved.bulkFabric)) {
+        el.nestorBulkFabric.value = saved.bulkFabric;
+      }
+
+      if (saved.settings && typeof saved.settings === 'object') {
+        Object.assign(state.settings, saved.settings);
+        if (el.selectDetectMode) el.selectDetectMode.value = state.settings.detectMode || 'auto';
+        if (el.sliderBrightness) el.sliderBrightness.value = String(state.settings.brightness ?? 172);
+        if (el.sliderSaturation) el.sliderSaturation.value = String(state.settings.saturation ?? 26);
+        if (el.sliderMinArea) el.sliderMinArea.value = String(Math.round((state.settings.minAreaPct ?? 0.4) * 10));
+        if (el.sliderMorph) el.sliderMorph.value = String(state.settings.morphPasses ?? 2);
+        if (el.sliderSmooth) el.sliderSmooth.value = String(state.settings.smoothPasses ?? 2);
+        if (el.chkShadowFix) el.chkShadowFix.checked = Boolean(state.settings.shadowFix);
+        if (el.chkAutoDeskew) el.chkAutoDeskew.checked = Boolean(state.settings.autoDeskew);
+        if (el.chkInvert) el.chkInvert.checked = Boolean(state.settings.invert);
+        if (el.selectOutputStyle) el.selectOutputStyle.value = state.settings.outputStyle || 'scan_transparent';
+        el.valBrightness.textContent = state.settings.brightness;
+        el.valSaturation.textContent = state.settings.saturation;
+        el.valMinArea.textContent = Number(state.settings.minAreaPct).toFixed(1) + '%';
+        el.valMorph.textContent = state.settings.morphPasses;
+        el.valSmooth.textContent = state.settings.smoothPasses;
+      }
+
+      if (saved.imgDataUrl && typeof saved.imgDataUrl === 'string' && saved.imgDataUrl.startsWith('data:image/')) {
+        await new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            state.img = img;
+            state.imgDataUrl = saved.imgDataUrl;
+            state.imgName = saved.imgName || 'restored_pattern.png';
+            state.pxPerCm = saved.pxPerCm || null;
+            state.pxPerCmX = saved.pxPerCmX || null;
+            state.pxPerCmY = saved.pxPerCmY || null;
+            state.measurements = Array.isArray(saved.measurements) ? saved.measurements : [];
+            state.nextMeasureNum = saved.nextMeasureNum || 1;
+            renderMeasurementsList();
+            runDetection();
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = saved.imgDataUrl;
+        });
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  [el.inputProductCode, el.inputProductName, el.nestorProductName, el.nestorBulkFabric, el.selectOutputStyle]
+    .filter(Boolean)
+    .forEach(node => node.addEventListener('change', saveStudioSession));
+  window.addEventListener('beforeunload', saveStudioSession);
+
+  window.addEventListener('DOMContentLoaded', async () => {
     if (window.lucide) lucide.createIcons();
     syncThemeUI();
-    renderAll();
-    loadNestorMaterials();
+    await loadNestorMaterials();
+    const restored = await restoreStudioSession();
+    if (!restored) renderAll();
   });
 })();
 </script>

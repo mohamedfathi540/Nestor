@@ -34,6 +34,7 @@ export function logout(redirect = false) {
     localStorage.removeItem(LEGACY_STATE_STORAGE_KEY);
     if (current.email) {
       localStorage.removeItem(`nestor_state_${current.email}`);
+      localStorage.removeItem(`nestor_ui_session_${current.email}`);
     }
   } catch (_) {}
   if (redirect && !window.location.pathname.endsWith('/login.html') && window.location.pathname !== '/login') {
@@ -48,6 +49,11 @@ export function isAuthenticated() {
 export function getUserStorageKey() {
   const { email } = getAuth();
   return email ? `nestor_state_${email}` : LEGACY_STATE_STORAGE_KEY;
+}
+
+export function getUiSessionKey() {
+  const { email } = getAuth();
+  return email ? `nestor_ui_session_${email}` : 'nestor_ui_session_guest';
 }
 
 export function requireAuth() {
