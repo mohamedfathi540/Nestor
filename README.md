@@ -28,31 +28,31 @@ Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitizati
 
 ```mermaid
 flowchart TB
-    subgraph Frontend ["Frontend Layer (Nginx + Vanilla ES Modules + Tailwind)"]
+    subgraph Frontend["Frontend Layer (Nginx, Vanilla ES Modules, Tailwind)"]
         AuthPages["Auth Pages (/login, /register, /verify-email)"]
-        AppUI["Nestor Workspace (index.html + app.js + renderer.js)"]
+        AppUI["Nestor Workspace (index.html, app.js, renderer.js)"]
         CutterUI["PatternCut Studio (pattern-cutter.html)"]
-        AuthClient["Auth Store & API Client (auth.js + state.js)"]
+        AuthClient["Auth Store and API Client (auth.js, state.js)"]
     end
 
-    subgraph Proxy ["Reverse Proxy (Nginx 1.27 Alpine)"]
+    subgraph Proxy["Reverse Proxy (Nginx 1.27 Alpine)"]
         Nginx["Nginx Gateway (:8085)"]
     end
 
-    subgraph Backend ["Backend Services (FastAPI + Python 3.11)"]
-        AuthRoutes["Auth Routes (/api/v1/auth/* + SlowAPI)"]
-        ProtectedRoutes["Protected API Routes (/api/state, /nest, /digitize, /ai/*)"]
+    subgraph Backend["Backend Services (FastAPI, Python 3.11)"]
+        AuthRoutes["Auth Routes (/api/v1/auth, SlowAPI)"]
+        ProtectedRoutes["Protected API Routes (/api/state, /nest, /digitize, /ai)"]
         AuthCtrl["AuthController (JWT HS256, bcrypt, Brevo)"]
-        Engines["Nesting & CV Engines (nester.py + digitizer.py)"]
+        Engines["Nesting and CV Engines (nester.py, digitizer.py)"]
         AIMod["AI Assistant (ai_assistant.py)"]
         UserRepo["UserModel Repository (user_model.py)"]
     end
 
-    subgraph Data ["Data Layer"]
+    subgraph Data["Data Layer"]
         SQLite["SQLite Database (users, materials, patterns, order_items, product_covers)"]
     end
 
-    subgraph External ["External Services (Optional)"]
+    subgraph External["External Services (Optional)"]
         Gemini["Google Gemini API"]
         Brevo["Brevo Transactional Email API"]
         Cloudflare["Cloudflare Tunnel (cloudflared)"]
