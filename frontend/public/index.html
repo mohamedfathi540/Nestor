@@ -13,6 +13,14 @@
           document.documentElement.classList.add('dark');
         }
       } catch (_) {}
+      try {
+        var auth = JSON.parse(localStorage.getItem('nestor-auth') || 'null');
+        if (!auth || !auth.token) {
+          window.location.replace('/login.html');
+        }
+      } catch (_) {
+        window.location.replace('/login.html');
+      }
     })();
   </script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -20,51 +28,119 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261210">
+  <link rel="stylesheet" href="css/styles.css?v=20261214e">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
   <!-- Top Navigation -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2.5 min-w-0">
+    <div class="max-w-[1440px] mx-auto px-3 sm:px-5 py-2.5 min-h-16 flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2 shrink-0">
         <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
           <i data-lucide="scissors" class="w-5 h-5"></i>
         </div>
-        <div class="min-w-0">
-          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">Nestor</h1>
-        </div>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">Nestor</h1>
       </div>
 
-      <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto" aria-label="Main workspace tabs">
-        <button type="button" data-tab="nesting" class="tab-btn active px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition whitespace-nowrap flex items-center gap-1.5">
-          <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl" aria-label="Main workspace tabs">
+        <button type="button" data-tab="nesting" class="tab-btn active px-2.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
           <span>Marker Nesting</span>
         </button>
-        <button type="button" data-tab="library" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
-          <i data-lucide="shapes" class="w-4 h-4"></i>
+        <button type="button" data-tab="library" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="shapes" class="w-3.5 h-3.5"></i>
           <span>Products &amp; Digitizer</span>
         </button>
-        <button type="button" data-tab="optimizer" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
-          <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+        <button type="button" data-tab="optimizer" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
           <span>Roll Width Optimizer</span>
         </button>
-        <button type="button" data-tab="summary" class="tab-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
-          <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+        <button type="button" data-tab="summary" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i>
           <span>Order Report</span>
         </button>
-        <a href="/pattern-cutter.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition whitespace-nowrap flex items-center gap-1.5 shadow-xs">
-          <i data-lucide="scissors" class="w-4 h-4"></i>
+        <a href="/pattern-cutter.html" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white transition whitespace-nowrap flex items-center gap-1.5 shadow-xs">
+          <i data-lucide="scissors" class="w-3.5 h-3.5"></i>
           <span>PatternCut Studio</span>
-          <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-80"></i>
+          <i data-lucide="external-link" class="w-3 h-3 opacity-80"></i>
         </a>
-        <button type="button" id="btn-theme-toggle" title="Toggle Dark / Light Mode" class="px-2.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-white/80 transition whitespace-nowrap flex items-center gap-1.5">
-          <span id="theme-toggle-icon" class="inline-flex items-center"><i data-lucide="moon" class="w-4 h-4"></i></span>
-          <span id="theme-toggle-label" class="hidden md:inline">Dark</span>
-        </button>
       </nav>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btn-theme-toggle" title="Toggle Dark / Light Mode" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <span id="theme-toggle-icon" class="inline-flex items-center"><i data-lucide="moon" class="w-3.5 h-3.5"></i></span>
+          <span id="theme-toggle-label" class="hidden sm:inline">Dark</span>
+        </button>
+        <button type="button" id="btn-open-account" title="Account Settings" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition whitespace-nowrap flex items-center gap-1.5 max-w-[190px]">
+          <i data-lucide="user-circle-2" class="w-4 h-4 shrink-0 text-blue-600"></i>
+          <span id="nav-user-email" class="truncate">Account</span>
+        </button>
+        <button type="button" id="btn-sign-out" title="Sign out" class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          <span>Sign out</span>
+        </button>
+      </div>
     </div>
   </header>
+
+  <!-- Account Settings & Danger Zone Modal -->
+  <div id="account-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-5">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="shield-check" class="w-4 h-4 text-blue-600"></i>
+          <span>Account &amp; Security</span>
+        </h3>
+        <button type="button" id="btn-close-account-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Signed in as</p>
+            <p id="account-modal-email" class="text-sm font-semibold text-slate-900 truncate"></p>
+          </div>
+          <button type="button" id="btn-modal-sign-out" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0">
+            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+            <span>Sign out</span>
+          </button>
+        </div>
+
+        <!-- Danger Zone -->
+        <div class="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-3">
+          <div>
+            <h4 class="text-xs font-bold text-rose-800 uppercase tracking-wide flex items-center gap-1.5">
+              <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+              <span>Danger Zone — Delete Account</span>
+            </h4>
+            <p class="text-xs text-rose-700 mt-1">
+              Permanently delete your account and all saved materials, patterns, and orders. This action cannot be undone.
+            </p>
+          </div>
+
+          <button type="button" id="btn-delete-account-start" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition">
+            Delete Account
+          </button>
+
+          <div id="delete-account-confirm-box" class="hidden space-y-2.5 pt-2 border-t border-rose-200">
+            <p class="text-xs font-semibold text-rose-900">Are you sure? All your workspace data will be permanently erased.</p>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-delete-account-confirm" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-semibold transition">
+                Yes, permanently delete
+              </button>
+              <button type="button" id="btn-delete-account-cancel" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                Cancel
+              </button>
+            </div>
+          </div>
+
+          <p id="delete-account-error" class="hidden text-xs text-rose-700 font-medium"></p>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Notification -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 no-print">
@@ -278,7 +354,7 @@
       <div class="space-y-3">
         <div>
           <label for="new-prod-code" class="block text-xs font-medium text-slate-700 mb-1">Product Code / Name</label>
-          <input id="new-prod-code" type="text" placeholder="e.g., HT205 or Neck Pillow" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <input id="new-prod-code" type="text" placeholder="e.g., Model-A or Product-01" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
         </div>
         <div>
           <label for="new-prod-part-name" class="block text-xs font-medium text-slate-700 mb-1">First Part Name</label>
@@ -334,7 +410,7 @@
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI Quick Order (Arabic / English)
               </label>
               <div class="flex gap-1.5">
-                <input id="in-ai-order" type="text" placeholder="e.g. 120 HT204 (3/lay) and 80 HT202 (4/lay)" class="flex-1 min-w-0 rounded-lg border border-indigo-200 bg-indigo-50/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <input id="in-ai-order" type="text" placeholder="e.g. 120 Model-A (3/lay) and 80 Model-B (4/lay)" class="flex-1 min-w-0 rounded-lg border border-indigo-200 bg-indigo-50/40 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <button type="button" id="btn-ai-order" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap">Apply</button>
               </div>
             </div>
@@ -604,7 +680,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-slate-900">Products, Pattern Parts &amp; Photo Digitizer</h2>
-          <p class="text-xs sm:text-sm text-slate-500">All cuts are grouped under their parent product (HT204, HT202). Edit a whole product or any individual part, or add new parts from photos.</p>
+          <p class="text-xs sm:text-sm text-slate-500">All cuts are grouped under their parent product. Edit a whole product or any individual part, or add new parts from photos.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" id="btn-open-product-modal" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
@@ -684,7 +760,7 @@
             </div>
             <div>
               <label for="dig-prod" class="block text-xs font-medium text-slate-700 mb-1">Parent Product</label>
-              <input id="dig-prod" type="text" placeholder="e.g., HT204" value="HT204" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+              <input id="dig-prod" type="text" placeholder="e.g., Product-01" value="" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
             </div>
             <div>
               <label for="dig-fabric" class="block text-xs font-medium text-slate-700 mb-1">Fabric Material</label>
@@ -804,6 +880,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261214c"></script>
+  <script type="module" src="js/app.js?v=20261214d"></script>
 </body>
 </html>

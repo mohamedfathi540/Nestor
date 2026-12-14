@@ -13,11 +13,19 @@
           document.documentElement.classList.add('dark');
         }
       } catch (_) {}
+      try {
+        var auth = JSON.parse(localStorage.getItem('nestor-auth') || 'null');
+        if (!auth || !auth.token) {
+          window.location.replace('/login.html');
+        }
+      } catch (_) {
+        window.location.replace('/login.html');
+      }
     })();
   </script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="css/styles.css?v=20261208b" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214e" />
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
     body {
@@ -284,9 +292,9 @@
         <div class="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="flex flex-wrap items-center gap-2">
             <label for="inputProductCode" class="font-semibold text-slate-700">Product Code:</label>
-            <input id="inputProductCode" type="text" value="HT502" class="w-24 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono font-bold text-slate-900 text-xs" />
+            <input id="inputProductCode" type="text" value="" placeholder="e.g., PRD-01" class="w-24 px-2 py-1 rounded-md border border-slate-300 bg-white font-mono font-bold text-slate-900 text-xs" />
             <label for="inputProductName" class="font-semibold text-slate-700 ml-1">Name:</label>
-            <input id="inputProductName" type="text" value="Butterfly Spacer + HT204" class="w-36 sm:w-44 px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs" />
+            <input id="inputProductName" type="text" value="" placeholder="Product name" class="w-36 sm:w-44 px-2 py-1 rounded-md border border-slate-300 bg-white text-slate-800 text-xs" />
           </div>
 
           <div class="flex items-center gap-2">
@@ -423,7 +431,7 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label for="nestorProductName" class="block font-semibold text-indigo-950 mb-1">Product Name (Whole Pattern)</label>
-              <input id="nestorProductName" type="text" value="HT502" placeholder="e.g., HT505 or Neck Pillow" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <input id="nestorProductName" type="text" value="" placeholder="e.g., Model-A or Product-01" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div>
               <label for="nestorBulkFabric" class="block font-semibold text-indigo-950 mb-1">Fabric for All Parts</label>
@@ -744,7 +752,7 @@
       (g) => {
         g.fillStyle = '#4f5a8f';
         g.font = 'italic 18px sans-serif';
-        g.fillText('HT204  حزام قطيفة', -75, 24);
+        g.fillText('SAMPLE-01  قطعة قماش', -75, 24);
       }
     );
 
@@ -788,9 +796,9 @@
       state.rulerLine = null;
       state.measurements = [];
       state.nextMeasureNum = 1;
-      el.inputProductCode.value = 'HT502';
-      el.nestorProductName.value = 'HT502';
-      el.inputProductName.value = 'Butterfly Spacer + HT204';
+      el.inputProductCode.value = 'SAMPLE-01';
+      el.nestorProductName.value = 'SAMPLE-01';
+      el.inputProductName.value = 'Sample Pattern Set';
       runDetection();
       showToast('Demo photo loaded with 30 cm ruler — curves extracted cleanly');
     };
@@ -2044,9 +2052,23 @@
     fillSelect(el.partFabric, el.partFabric.value);
   }
 
+  function getAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    try {
+      const auth = JSON.parse(localStorage.getItem('nestor-auth') || 'null');
+      if (auth && auth.token) headers.Authorization = `Bearer ${auth.token}`;
+    } catch (_) {}
+    return headers;
+  }
+
   async function fetchCurrentNestorState() {
     try {
-      const resp = await fetch('/api/state');
+      const resp = await fetch('/api/state', { headers: getAuthHeaders() });
+      if (resp.status === 401) {
+        try { localStorage.removeItem('nestor-auth'); } catch (_) {}
+        window.location.replace('/login.html');
+        return { db: { materials: [], patterns: [], orderItems: [] }, apiAvailable: false };
+      }
       if (resp.ok) {
         const db = await resp.json();
         return { db, apiAvailable: true };
@@ -2225,9 +2247,14 @@
       if (apiAvailable) {
         const putResp = await fetch('/api/state', {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(nextState)
         });
+        if (putResp.status === 401) {
+          try { localStorage.removeItem('nestor-auth'); } catch (_) {}
+          window.location.replace('/login.html');
+          return;
+        }
         if (!putResp.ok) throw new Error('Failed to save to Nestor backend');
       }
 

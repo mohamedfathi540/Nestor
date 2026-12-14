@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify Email — Nestor</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('nestor_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css?v=20261214e">
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
+  <main class="w-full max-w-sm">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 text-center space-y-4">
+      <!-- Loading State -->
+      <div id="state-loading" class="space-y-3 py-4">
+        <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
+          <i data-lucide="loader-2" class="w-6 h-6 animate-spin"></i>
+        </div>
+        <h1 class="text-lg font-bold text-slate-900">Verifying your email…</h1>
+        <p class="text-xs text-slate-500">Please wait while we confirm your verification link.</p>
+      </div>
+
+      <!-- Success State -->
+      <div id="state-success" class="hidden space-y-4 py-2">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+          <i data-lucide="mail-check" class="w-6 h-6"></i>
+        </div>
+        <div class="space-y-1">
+          <h1 class="text-lg font-bold text-slate-900">Email verified!</h1>
+          <p class="text-xs text-slate-500">Your Nestor account is now active. You can sign in to start working.</p>
+        </div>
+        <a
+          href="/login.html"
+          class="inline-flex w-full items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition"
+        >
+          <span>Go to Sign In</span>
+        </a>
+      </div>
+
+      <!-- Error State -->
+      <div id="state-error" class="hidden space-y-4 py-2">
+        <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+          <i data-lucide="alert-circle" class="w-6 h-6"></i>
+        </div>
+        <div class="space-y-1">
+          <h1 class="text-lg font-bold text-slate-900">Verification failed</h1>
+          <p id="error-message" class="text-xs text-rose-700"></p>
+        </div>
+        <a
+          href="/login.html"
+          class="inline-flex w-full items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+        >
+          <span>Back to Sign In</span>
+        </a>
+      </div>
+
+      <!-- Missing Token State -->
+      <div id="state-missing" class="hidden space-y-4 py-2">
+        <div class="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+          <i data-lucide="alert-circle" class="w-6 h-6"></i>
+        </div>
+        <div class="space-y-1">
+          <h1 class="text-lg font-bold text-slate-900">Missing token</h1>
+          <p class="text-xs text-slate-500">No verification token was found in this link. Please use the link from your email.</p>
+        </div>
+        <a
+          href="/login.html"
+          class="inline-flex w-full items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+        >
+          <span>Back to Sign In</span>
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { verifyEmail } from '/js/auth.js?v=20261214a';
+
+    const loadingEl = document.getElementById('state-loading');
+    const successEl = document.getElementById('state-success');
+    const errorEl = document.getElementById('state-error');
+    const missingEl = document.getElementById('state-missing');
+    const errorMsgEl = document.getElementById('error-message');
+
+    function showState(state, message = '') {
+      loadingEl.classList.toggle('hidden', state !== 'loading');
+      successEl.classList.toggle('hidden', state !== 'success');
+      errorEl.classList.toggle('hidden', state !== 'error');
+      missingEl.classList.toggle('hidden', state !== 'missing');
+      if (state === 'error') {
+        errorMsgEl.textContent = message || 'Invalid or expired verification token.';
+      }
+      window.lucide?.createIcons();
+    }
+
+    let hasFetched = false;
+    async function run() {
+      if (hasFetched) return;
+      hasFetched = true;
+
+      const params = new URLSearchParams(window.location.search);
+      const token = (params.get('token') || '').trim();
+      if (!token) {
+        showState('missing');
+        return;
+      }
+
+      showState('loading');
+      try {
+        await verifyEmail(token);
+        showState('success');
+      } catch (err) {
+        showState('error', err?.message || 'Invalid or expired verification token.');
+      }
+    }
+
+    window.lucide?.createIcons();
+    run();
+  </script>
+</body>
+</html>

@@ -1,4 +1,5 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214c';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
+import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214a';
 import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214c';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
 import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214c';
@@ -559,10 +560,10 @@ function bindEvents() {
     state.materials = structuredClone(defaults.materials);
     state.patterns = structuredClone(defaults.patterns);
     state.orderItems = structuredClone(defaults.orderItems);
-    state.activeProduct = state.orderItems[0]?.product || 'HT204';
+    state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
     if (state.materials.length > 0) applyMaterialToRollControls(state.materials[0].name);
     saveState(); renderMaterialsBar(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
-    showToast('Reset to default HT204 & HT202 products');
+    showToast('Restored workspace to last loaded state');
   });
 
   document.getElementById('btn-run-optimizer').addEventListener('click', () => runRollWidthOptimizer(switchTab));
@@ -575,7 +576,7 @@ function bindEvents() {
     if (!state.apiAvailable) return showToast('Start the Python Docker backend to use AI features');
     showToast('AI parsing order...');
     try {
-      const resp = await fetch('/api/ai/parse-order', {
+      const resp = await apiFetch('/api/ai/parse-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text })
@@ -909,7 +910,7 @@ function bindEvents() {
         }
       }
 
-      const resp = await fetch('/api/ai/perfect-nest', {
+      const resp = await apiFetch('/api/ai/perfect-nest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1052,7 +1053,7 @@ function bindEvents() {
     fd.append('file', file);
     fd.append('orientation', document.getElementById('dig-orient').value);
     try {
-      const resp = await fetch('/api/ai/read-pattern', { method: 'POST', body: fd });
+      const resp = await apiFetch('/api/ai/read-pattern', { method: 'POST', body: fd });
       const data = await resp.json();
       if (!resp.ok) return showToast(data.detail || 'Photo analysis failed');
       if (data.cv?.poly) state.digitizerPoly = data.cv.poly;
@@ -1088,7 +1089,7 @@ async function handleExternalSync(msg) {
   let nextDb = null;
   if (state.apiAvailable) {
     try {
-      const resp = await fetch('/api/state');
+      const resp = await apiFetch('/api/state');
       if (resp.ok) nextDb = await resp.json();
     } catch (_) {}
   }
@@ -1097,7 +1098,7 @@ async function handleExternalSync(msg) {
   }
   if (!nextDb) {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      const saved = JSON.parse(localStorage.getItem(getUserStorageKey()) || 'null');
       if (saved && Array.isArray(saved.patterns)) nextDb = saved;
     } catch (_) {}
   }
@@ -1151,13 +1152,82 @@ function setupPatternCutSyncListener() {
   });
 }
 
+function initAccountUI() {
+  const { email } = getAuth();
+  const navEmailEl = document.getElementById('nav-user-email');
+  const modalEmailEl = document.getElementById('account-modal-email');
+  if (navEmailEl && email) navEmailEl.textContent = email;
+  if (modalEmailEl && email) modalEmailEl.textContent = email;
+
+  const modal = document.getElementById('account-modal');
+  const deleteStartBtn = document.getElementById('btn-delete-account-start');
+  const deleteConfirmBox = document.getElementById('delete-account-confirm-box');
+  const deleteConfirmBtn = document.getElementById('btn-delete-account-confirm');
+  const deleteCancelBtn = document.getElementById('btn-delete-account-cancel');
+  const deleteErrorEl = document.getElementById('delete-account-error');
+
+  const closeAccountModal = () => {
+    modal?.classList.add('hidden');
+    deleteConfirmBox?.classList.add('hidden');
+    deleteStartBtn?.classList.remove('hidden');
+    deleteErrorEl?.classList.add('hidden');
+  };
+
+  document.getElementById('btn-open-account')?.addEventListener('click', () => {
+    modal?.classList.remove('hidden');
+    window.lucide?.createIcons();
+  });
+
+  document.getElementById('btn-close-account-modal')?.addEventListener('click', closeAccountModal);
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) closeAccountModal();
+  });
+
+  const handleSignOut = () => logout(true);
+  document.getElementById('btn-sign-out')?.addEventListener('click', handleSignOut);
+  document.getElementById('btn-modal-sign-out')?.addEventListener('click', handleSignOut);
+
+  deleteStartBtn?.addEventListener('click', () => {
+    deleteStartBtn.classList.add('hidden');
+    deleteConfirmBox?.classList.remove('hidden');
+    deleteErrorEl?.classList.add('hidden');
+  });
+
+  deleteCancelBtn?.addEventListener('click', () => {
+    deleteConfirmBox?.classList.add('hidden');
+    deleteStartBtn?.classList.remove('hidden');
+    deleteErrorEl?.classList.add('hidden');
+  });
+
+  deleteConfirmBtn?.addEventListener('click', async () => {
+    deleteConfirmBtn.disabled = true;
+    deleteConfirmBtn.textContent = 'Deleting…';
+    deleteErrorEl?.classList.add('hidden');
+    try {
+      await deleteAccount();
+      logout(true);
+    } catch (err) {
+      if (deleteErrorEl) {
+        deleteErrorEl.textContent = err?.message || 'Failed to delete account';
+        deleteErrorEl.classList.remove('hidden');
+      }
+      deleteConfirmBtn.disabled = false;
+      deleteConfirmBtn.textContent = 'Yes, permanently delete';
+    }
+  });
+}
+
 async function init() {
+  if (!requireAuth()) return;
   await loadInitialData();
   bindEvents();
+  initAccountUI();
   setupPatternCutSyncListener();
   syncThemeToggleUI();
   renderMaterialsBar();
-  applyMaterialToRollControls(state.activeFabric);
+  if (state.activeFabric) {
+    applyMaterialToRollControls(state.activeFabric);
+  }
   syncRollLabels();
   renderOrderInputs();
   renderGroupPills();

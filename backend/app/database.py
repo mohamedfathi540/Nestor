@@ -1,34 +1,68 @@
 import json
 import os
 import sqlite3
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 
-DB_PATH = os.getenv("DB_PATH", "/app/data/patternnest.db")
+from passlib.context import CryptContext
+
+from .config import get_settings
+
 SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
+
+# One-time bootstrap owner account requested by the project owner to hold
+# existing project data exclusively; new accounts start empty.
+_BOOTSTRAP_OWNER_EMAIL = "mo.fathi5090@gmail.com"
+_BOOTSTRAP_OWNER_PASSWORD = "123"
+_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def _resolve_db_path() -> str:
+    raw = os.getenv("DB_PATH") or get_settings().DB_PATH
+    return raw
 
 
 def get_conn() -> sqlite3.Connection:
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    db_path = _resolve_db_path()
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def init_db() -> None:
-    conn = get_conn()
-    cur = conn.cursor()
+def _table_exists(cur: sqlite3.Cursor, table_name: str) -> bool:
+    row = cur.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _table_columns(cur: sqlite3.Cursor, table_name: str) -> set[str]:
+    if not _table_exists(cur, table_name):
+        return set()
+    return {row[1] for row in cur.execute(f"PRAGMA table_info({table_name})")}
+
+
+def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
     cur.executescript(
         """
         CREATE TABLE IF NOT EXISTS materials (
-            name TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
             default_width_cm REAL NOT NULL DEFAULT 150,
             cost_per_meter REAL NOT NULL DEFAULT 120,
-            allow_180 INTEGER NOT NULL DEFAULT 1
+            allow_180 INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (user_id, name),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS patterns (
-            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            id TEXT NOT NULL,
             name TEXT NOT NULL,
             product TEXT NOT NULL,
             fabric TEXT NOT NULL,
@@ -39,76 +73,242 @@ def init_db() -> None:
             allow_180 INTEGER NOT NULL DEFAULT 1,
             pair_opposite INTEGER NOT NULL DEFAULT 0,
             color TEXT NOT NULL DEFAULT '#2563eb',
-            poly_json TEXT NOT NULL
+            poly_json TEXT NOT NULL,
+            PRIMARY KEY (user_id, id),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
 
         CREATE TABLE IF NOT EXISTS order_items (
-            product TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            product TEXT NOT NULL,
             target_units INTEGER NOT NULL DEFAULT 60,
             sets_per_layer INTEGER NOT NULL DEFAULT 3,
             layer_mode TEXT NOT NULL DEFAULT 'auto',
-            manual_layers INTEGER NOT NULL DEFAULT 20
+            manual_layers INTEGER NOT NULL DEFAULT 20,
+            PRIMARY KEY (user_id, product),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
         """
     )
-    conn.commit()
-
-    # Backwards-compatible migration for existing SQLite databases
-    cols = {row[1] for row in cur.execute("PRAGMA table_info(patterns)")}
-    if "pair_opposite" not in cols:
-        cur.execute("ALTER TABLE patterns ADD COLUMN pair_opposite INTEGER NOT NULL DEFAULT 0")
-        conn.commit()
-
-    # Seed defaults on first launch if empty
-    if cur.execute("SELECT COUNT(*) FROM patterns").fetchone()[0] == 0:
-        seed_defaults(conn)
-    conn.close()
 
 
-def seed_defaults(conn: sqlite3.Connection | None = None) -> None:
-    own = conn is None
-    if own:
-        conn = get_conn()
-    cur = conn.cursor()
-    cur.execute("DELETE FROM materials")
-    cur.execute("DELETE FROM patterns")
-    cur.execute("DELETE FROM order_items")
+def _ensure_bootstrap_owner(cur: sqlite3.Cursor) -> int:
+    email_norm = _BOOTSTRAP_OWNER_EMAIL.strip().lower()
+    existing = cur.execute(
+        "SELECT user_id FROM users WHERE email = ?", (email_norm,)
+    ).fetchone()
+    if existing:
+        return int(existing["user_id"])
 
+    now_iso = datetime.now(timezone.utc).isoformat()
+    hashed = _pwd_context.hash(_BOOTSTRAP_OWNER_PASSWORD)
+    cur.execute(
+        """
+        INSERT INTO users (
+            user_uuid, email, hashed_password,
+            is_active, is_verified,
+            verification_token, verification_token_expires_at,
+            create_at, update_at
+        )
+        VALUES (?, ?, ?, 1, 1, NULL, NULL, ?, ?)
+        """,
+        (str(uuid.uuid4()), email_norm, hashed, now_iso, now_iso),
+    )
+    return int(cur.lastrowid)
+
+
+def _seed_defaults_for_user(cur: sqlite3.Cursor, user_id: int) -> None:
     mats = json.loads((SEED_DIR / "materials.json").read_text(encoding="utf-8"))
     for m in mats:
         cur.execute(
-            "INSERT OR REPLACE INTO materials (name, default_width_cm, cost_per_meter, allow_180) VALUES (?, ?, ?, ?)",
-            (m["name"], m["defaultWidthCm"], m["costPerMeter"], 1 if m.get("allow180", True) else 0),
+            """
+            INSERT OR REPLACE INTO materials
+                (user_id, name, default_width_cm, cost_per_meter, allow_180)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                m["name"],
+                m["defaultWidthCm"],
+                m["costPerMeter"],
+                1 if m.get("allow180", True) else 0,
+            ),
         )
 
     pats = json.loads((SEED_DIR / "products.json").read_text(encoding="utf-8"))
     for p in pats:
         cur.execute(
-            """INSERT OR REPLACE INTO patterns
-               (id, name, product, fabric, width_cm, height_cm, qty_per_unit, orientation, allow_180, color, poly_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """
+            INSERT OR REPLACE INTO patterns
+                (user_id, id, name, product, fabric, width_cm, height_cm,
+                 qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
-                p["id"], p["name"], p["product"], p["fabric"],
-                p["widthCm"], p["heightCm"], p["qtyPerUnit"],
-                p["orientation"], 1 if p.get("allow180", True) else 0,
-                p.get("color", "#2563eb"), json.dumps(p["poly"]),
+                user_id,
+                p["id"],
+                p["name"],
+                p["product"],
+                p["fabric"],
+                p["widthCm"],
+                p["heightCm"],
+                p["qtyPerUnit"],
+                p["orientation"],
+                1 if p.get("allow180", True) else 0,
+                1 if p.get("pairOpposite", False) else 0,
+                p.get("color", "#2563eb"),
+                json.dumps(p["poly"]),
             ),
         )
 
     orders = json.loads((SEED_DIR / "default-order.json").read_text(encoding="utf-8"))
     for o in orders:
         cur.execute(
-            """INSERT OR REPLACE INTO order_items
-               (product, target_units, sets_per_layer, layer_mode, manual_layers)
-               VALUES (?, ?, ?, ?, ?)""",
-            (o["product"], o["targetUnits"], o["setsPerLayer"], o["layerMode"], o["manualLayers"]),
+            """
+            INSERT OR REPLACE INTO order_items
+                (user_id, product, target_units, sets_per_layer, layer_mode, manual_layers)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                o["product"],
+                o["targetUnits"],
+                o["setsPerLayer"],
+                o["layerMode"],
+                o["manualLayers"],
+            ),
         )
+
+
+def init_db() -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS app_meta (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_uuid TEXT UNIQUE NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            hashed_password TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            is_verified INTEGER NOT NULL DEFAULT 0,
+            verification_token TEXT,
+            verification_token_expires_at TEXT,
+            create_at TEXT NOT NULL,
+            update_at TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users(email);
+        """
+    )
     conn.commit()
-    if own:
-        conn.close()
+
+    migrated_row = cur.execute(
+        "SELECT value FROM app_meta WHERE key = 'owner_migrated'"
+    ).fetchone()
+
+    if not migrated_row or migrated_row["value"] != "1":
+        owner_id = _ensure_bootstrap_owner(cur)
+
+        has_legacy_materials = (
+            _table_exists(cur, "materials")
+            and "user_id" not in _table_columns(cur, "materials")
+        )
+        has_legacy_patterns = (
+            _table_exists(cur, "patterns")
+            and "user_id" not in _table_columns(cur, "patterns")
+        )
+        has_legacy_orders = (
+            _table_exists(cur, "order_items")
+            and "user_id" not in _table_columns(cur, "order_items")
+        )
+
+        if has_legacy_materials or has_legacy_patterns or has_legacy_orders:
+            # Preserve all existing project data one time only under the owner account
+            if has_legacy_materials:
+                cur.execute("ALTER TABLE materials RENAME TO materials_legacy")
+            if has_legacy_patterns:
+                cur.execute("ALTER TABLE patterns RENAME TO patterns_legacy")
+            if has_legacy_orders:
+                cur.execute("ALTER TABLE order_items RENAME TO order_items_legacy")
+
+            _create_user_scoped_data_tables(cur)
+
+            if has_legacy_materials:
+                cur.execute(
+                    """
+                    INSERT OR REPLACE INTO materials
+                        (user_id, name, default_width_cm, cost_per_meter, allow_180)
+                    SELECT ?, name, default_width_cm, cost_per_meter, allow_180
+                    FROM materials_legacy
+                    """,
+                    (owner_id,),
+                )
+                cur.execute("DROP TABLE materials_legacy")
+
+            if has_legacy_patterns:
+                legacy_pat_cols = _table_columns(cur, "patterns_legacy")
+                pair_col = "pair_opposite" if "pair_opposite" in legacy_pat_cols else "0"
+                cur.execute(
+                    f"""
+                    INSERT OR REPLACE INTO patterns
+                        (user_id, id, name, product, fabric, width_cm, height_cm,
+                         qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
+                    SELECT ?, id, name, product, fabric, width_cm, height_cm,
+                           qty_per_unit, orientation, allow_180, {pair_col}, color, poly_json
+                    FROM patterns_legacy
+                    """,
+                    (owner_id,),
+                )
+                cur.execute("DROP TABLE patterns_legacy")
+
+            if has_legacy_orders:
+                cur.execute(
+                    """
+                    INSERT OR REPLACE INTO order_items
+                        (user_id, product, target_units, sets_per_layer, layer_mode, manual_layers)
+                    SELECT ?, product, target_units, sets_per_layer, layer_mode, manual_layers
+                    FROM order_items_legacy
+                    """,
+                    (owner_id,),
+                )
+                cur.execute("DROP TABLE order_items_legacy")
+        else:
+            _create_user_scoped_data_tables(cur)
+            owner_pattern_count = cur.execute(
+                "SELECT COUNT(*) FROM patterns WHERE user_id = ?", (owner_id,)
+            ).fetchone()[0]
+            if owner_pattern_count == 0:
+                _seed_defaults_for_user(cur, owner_id)
+
+        cur.execute(
+            "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_migrated', '1')"
+        )
+        conn.commit()
+    else:
+        _create_user_scoped_data_tables(cur)
+        conn.commit()
+
+    conn.close()
 
 
-def load_full_state() -> Dict[str, List[Dict[str, Any]]]:
+def reset_user_state(user_id: int) -> None:
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM materials WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+
+
+def load_full_state(user_id: int) -> Dict[str, List[Dict[str, Any]]]:
     conn = get_conn()
     cur = conn.cursor()
     materials = [
@@ -118,7 +318,9 @@ def load_full_state() -> Dict[str, List[Dict[str, Any]]]:
             "costPerMeter": r["cost_per_meter"],
             "allow180": bool(r["allow_180"]),
         }
-        for r in cur.execute("SELECT * FROM materials ORDER BY rowid")
+        for r in cur.execute(
+            "SELECT * FROM materials WHERE user_id = ? ORDER BY rowid", (user_id,)
+        )
     ]
     patterns = [
         {
@@ -135,7 +337,9 @@ def load_full_state() -> Dict[str, List[Dict[str, Any]]]:
             "color": r["color"],
             "poly": json.loads(r["poly_json"]),
         }
-        for r in cur.execute("SELECT * FROM patterns ORDER BY rowid")
+        for r in cur.execute(
+            "SELECT * FROM patterns WHERE user_id = ? ORDER BY rowid", (user_id,)
+        )
     ]
     order_items = [
         {
@@ -145,45 +349,79 @@ def load_full_state() -> Dict[str, List[Dict[str, Any]]]:
             "layerMode": r["layer_mode"],
             "manualLayers": r["manual_layers"],
         }
-        for r in cur.execute("SELECT * FROM order_items ORDER BY rowid")
+        for r in cur.execute(
+            "SELECT * FROM order_items WHERE user_id = ? ORDER BY rowid", (user_id,)
+        )
     ]
     conn.close()
     return {"materials": materials, "patterns": patterns, "orderItems": order_items}
 
 
-def save_full_state(materials: List[Dict[str, Any]], patterns: List[Dict[str, Any]], order_items: List[Dict[str, Any]]) -> None:
+def save_full_state(
+    user_id: int,
+    materials: List[Dict[str, Any]],
+    patterns: List[Dict[str, Any]],
+    order_items: List[Dict[str, Any]],
+) -> None:
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute("DELETE FROM materials")
-    cur.execute("DELETE FROM patterns")
-    cur.execute("DELETE FROM order_items")
+    cur.execute("DELETE FROM materials WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
 
     for m in materials:
         cur.execute(
-            "INSERT OR REPLACE INTO materials (name, default_width_cm, cost_per_meter, allow_180) VALUES (?, ?, ?, ?)",
-            (m["name"], float(m.get("defaultWidthCm", 150)), float(m.get("costPerMeter", 120)), 1 if m.get("allow180", True) else 0),
+            """
+            INSERT OR REPLACE INTO materials
+                (user_id, name, default_width_cm, cost_per_meter, allow_180)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                m["name"],
+                float(m.get("defaultWidthCm", 150)),
+                float(m.get("costPerMeter", 120)),
+                1 if m.get("allow180", True) else 0,
+            ),
         )
     for p in patterns:
         cur.execute(
-            """INSERT OR REPLACE INTO patterns
-               (id, name, product, fabric, width_cm, height_cm, qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            """
+            INSERT OR REPLACE INTO patterns
+                (user_id, id, name, product, fabric, width_cm, height_cm,
+                 qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
             (
-                p["id"], p["name"], p["product"], p["fabric"],
-                float(p["widthCm"]), float(p["heightCm"]), int(p.get("qtyPerUnit", 1)),
-                p.get("orientation", "horizontal"), 1 if p.get("allow180", True) else 0,
+                user_id,
+                p["id"],
+                p["name"],
+                p["product"],
+                p["fabric"],
+                float(p["widthCm"]),
+                float(p["heightCm"]),
+                int(p.get("qtyPerUnit", 1)),
+                p.get("orientation", "horizontal"),
+                1 if p.get("allow180", True) else 0,
                 1 if p.get("pairOpposite", False) else 0,
-                p.get("color", "#2563eb"), json.dumps(p["poly"]),
+                p.get("color", "#2563eb"),
+                json.dumps(p["poly"]),
             ),
         )
     for o in order_items:
         cur.execute(
-            """INSERT OR REPLACE INTO order_items
-               (product, target_units, sets_per_layer, layer_mode, manual_layers)
-               VALUES (?, ?, ?, ?, ?)""",
+            """
+            INSERT OR REPLACE INTO order_items
+                (user_id, product, target_units, sets_per_layer, layer_mode, manual_layers)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
             (
-                o["product"], int(o.get("targetUnits", 60)), int(o.get("setsPerLayer", 3)),
-                o.get("layerMode", "auto"), int(o.get("manualLayers", 20)),
+                user_id,
+                o["product"],
+                int(o.get("targetUnits", 60)),
+                int(o.get("setsPerLayer", 3)),
+                o.get("layerMode", "auto"),
+                int(o.get("manualLayers", 20)),
             ),
         )
     conn.commit()

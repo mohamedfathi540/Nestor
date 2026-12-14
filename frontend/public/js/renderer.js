@@ -1,7 +1,7 @@
 import {
   state, saveState, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261214c';
+} from './state.js?v=20261214d';
 import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214c';
 
 let _onEditMaterial = null;

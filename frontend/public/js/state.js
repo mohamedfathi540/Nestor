@@ -1,3 +1,5 @@
+import { apiFetch, getUserStorageKey, isAuthenticated } from './auth.js?v=20261214a';
+
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
@@ -10,8 +12,8 @@ export const state = {
   patterns: [],
   orderItems: [],
   layoutMode: 'product',
-  activeProduct: 'HT204',
-  activeFabric: 'Heidi (هايدي)',
+  activeProduct: '',
+  activeFabric: '',
   rollWidthCm: 150,
   selvageCm: 2.0,
   spacingCm: 0.4,
@@ -32,47 +34,54 @@ export async function loadInitialData() {
       const info = await h.json();
       state.apiAvailable = true;
       state.aiEnabled = Boolean(info.aiEnabled);
-      const db = await fetch('/api/state').then(r => r.json());
-      state.materials = db.materials;
-      state.patterns = db.patterns;
-      state.orderItems = db.orderItems;
-      defaults.materials = structuredClone(db.materials);
-      defaults.patterns = structuredClone(db.patterns);
-      defaults.orderItems = structuredClone(db.orderItems);
+      if (!isAuthenticated()) {
+        return;
+      }
+      const resp = await apiFetch('/api/state');
+      if (!resp.ok) {
+        throw new Error('Failed to load user workspace');
+      }
+      const db = await resp.json();
+      state.materials = Array.isArray(db.materials) ? db.materials : [];
+      state.patterns = Array.isArray(db.patterns) ? db.patterns : [];
+      state.orderItems = Array.isArray(db.orderItems) ? db.orderItems : [];
+      state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
+      state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
+      defaults.materials = structuredClone(state.materials);
+      defaults.patterns = structuredClone(state.patterns);
+      defaults.orderItems = structuredClone(state.orderItems);
       return;
     }
-  } catch (_) {}
+  } catch (err) {
+    if (err?.status === 401) return;
+  }
 
-  // Offline / static fallback
-  const [mats, pats, orders] = await Promise.all([
-    fetch('data/materials.json').then(r => r.json()),
-    fetch('data/products.json').then(r => r.json()),
-    fetch('data/default-order.json').then(r => r.json())
-  ]);
-  defaults.materials = mats;
-  defaults.patterns = pats;
-  defaults.orderItems = orders;
-
+  // Offline / static fallback (only when backend is unreachable)
+  const storageKey = getUserStorageKey();
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-    if (saved && Array.isArray(saved.patterns) && saved.patterns.length > 0) {
-      state.materials = Array.isArray(saved.materials) && saved.materials.length > 0 ? saved.materials : structuredClone(mats);
+    const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    if (saved && Array.isArray(saved.patterns)) {
+      state.materials = Array.isArray(saved.materials) ? saved.materials : [];
       state.patterns = saved.patterns;
-      state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : structuredClone(orders);
+      state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : [];
+      state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
+      state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       return;
     }
   } catch (_) {}
 
-  state.materials = structuredClone(mats);
-  state.patterns = structuredClone(pats);
-  state.orderItems = structuredClone(orders);
+  state.materials = [];
+  state.patterns = [];
+  state.orderItems = [];
+  state.activeProduct = '';
+  state.activeFabric = '';
 }
 
 export function saveState() {
   const payload = { materials: state.materials, patterns: state.patterns, orderItems: state.orderItems };
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (_) {}
-  if (state.apiAvailable) {
-    fetch('/api/state', {
+  try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
+  if (state.apiAvailable && isAuthenticated()) {
+    apiFetch('/api/state', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

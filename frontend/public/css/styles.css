@@ -157,6 +157,11 @@ html.dark .text-emerald-600 {
   color: #34d399 !important;
 }
 
+html.dark .text-emerald-800,
+html.dark .text-emerald-900 {
+  color: #6ee7b7 !important;
+}
+
 html.dark .bg-indigo-50,
 html.dark .bg-indigo-50\/40,
 html.dark .bg-indigo-50\/70 {
@@ -171,7 +176,8 @@ html.dark .text-indigo-950 {
   color: #c7d2fe !important;
 }
 
-html.dark .bg-rose-50 {
+html.dark .bg-rose-50,
+html.dark .bg-rose-50\/70 {
   background-color: rgba(244, 63, 94, 0.16) !important;
   border-color: rgba(251, 113, 133, 0.35) !important;
 }
@@ -179,6 +185,11 @@ html.dark .bg-rose-50 {
 html.dark .text-rose-700,
 html.dark .text-rose-600 {
   color: #fb7185 !important;
+}
+
+html.dark .text-rose-800,
+html.dark .text-rose-900 {
+  color: #fda4af !important;
 }
 
 html.dark .bg-amber-50 {

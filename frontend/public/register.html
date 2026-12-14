@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Account — Nestor</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('nestor_theme');
+        if (saved === 'dark' || (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css?v=20261214e">
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
+  <main class="w-full max-w-sm space-y-6">
+    <!-- Header -->
+    <div class="text-center space-y-2">
+      <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center mx-auto shadow-md">
+        <i data-lucide="user-plus" class="w-6 h-6"></i>
+      </div>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900">Create account</h1>
+      <p class="text-sm text-slate-500">Start your own private Nestor workspace</p>
+    </div>
+
+    <!-- Register Card -->
+    <form id="register-form" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
+      <div>
+        <label for="email" class="block text-xs font-medium text-slate-700 mb-1.5">Email address</label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          required
+          autocomplete="email"
+          placeholder="you@example.com"
+          class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+      </div>
+
+      <div>
+        <label for="password" class="block text-xs font-medium text-slate-700 mb-1.5">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          required
+          minlength="6"
+          autocomplete="new-password"
+          placeholder="At least 6 characters"
+          class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+      </div>
+
+      <div>
+        <label for="confirm-password" class="block text-xs font-medium text-slate-700 mb-1.5">Confirm password</label>
+        <input
+          id="confirm-password"
+          name="confirmPassword"
+          type="password"
+          required
+          minlength="6"
+          autocomplete="new-password"
+          placeholder="Repeat your password"
+          class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+      </div>
+
+      <!-- Error Alert -->
+      <div id="error-box" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-start gap-2">
+        <i data-lucide="alert-circle" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+        <span id="error-text"></span>
+      </div>
+
+      <button
+        type="submit"
+        id="btn-submit"
+        class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+      >
+        <span id="btn-submit-label">Create account</span>
+      </button>
+    </form>
+
+    <p class="text-center text-xs text-slate-500">
+      Already have an account?
+      <a href="/login.html" class="font-semibold text-blue-600 hover:text-blue-700">Sign in</a>
+    </p>
+  </main>
+
+  <script type="module">
+    import { isAuthenticated, registerUser } from '/js/auth.js?v=20261214a';
+
+    if (isAuthenticated()) {
+      window.location.replace('/');
+    }
+
+    const form = document.getElementById('register-form');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const confirmInput = document.getElementById('confirm-password');
+    const submitBtn = document.getElementById('btn-submit');
+    const submitLabel = document.getElementById('btn-submit-label');
+    const errorBox = document.getElementById('error-box');
+    const errorText = document.getElementById('error-text');
+
+    function showError(msg) {
+      errorText.textContent = msg;
+      errorBox.classList.remove('hidden');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorBox.classList.add('hidden');
+
+      const email = emailInput.value.trim();
+      const password = passwordInput.value;
+      const confirmPassword = confirmInput.value;
+
+      if (password.length < 6) {
+        return showError('Password must be at least 6 characters long.');
+      }
+      if (password !== confirmPassword) {
+        return showError('Passwords do not match.');
+      }
+
+      submitBtn.disabled = true;
+      submitLabel.textContent = 'Creating account…';
+      try {
+        await registerUser({ email, password });
+        window.location.replace('/login.html?registered=1');
+      } catch (err) {
+        showError(err?.message || 'Registration failed');
+      } finally {
+        submitBtn.disabled = false;
+        submitLabel.textContent = 'Create account';
+      }
+    });
+
+    window.lucide?.createIcons();
+  </script>
+</body>
+</html>
