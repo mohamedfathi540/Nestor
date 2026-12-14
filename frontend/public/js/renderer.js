@@ -1,8 +1,8 @@
 import {
   state, saveState, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261214b';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214b';
+} from './state.js?v=20261214c';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214c';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -374,7 +374,7 @@ export function runAndRenderNesting(quality = 'standard') {
     state.spacingCm,
     state.truePoly,
     state.allow180Global,
-    { quality, allow90Global: state.allow90Global }
+    { quality, allow90Global: state.allow90Global, groupByProduct: state.groupByProduct }
   );
   const badge = state.truePoly
     ? (quality === 'deep' ? 'True Polygon · AccuNest LNS' : 'True Polygon · LNS Bitset')

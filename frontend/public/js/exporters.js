@@ -1,5 +1,5 @@
-import { state } from './state.js?v=20261214b';
-import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214b';
+import { state } from './state.js?v=20261214c';
+import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214c';
 
 export function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });

@@ -1,16 +1,16 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214b';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214b';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214b';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214b';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214c';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214c';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214c';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261214b';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214b';
-import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214b';
+} from './renderer.js?v=20261214c';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214c';
+import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
 let deleteMaterialConfirmPending = false;
@@ -378,6 +378,7 @@ function bindEvents() {
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
+  document.getElementById('chk-group-product')?.addEventListener('change', e => { state.groupByProduct = e.target.checked; runAndRenderNesting(); });
 
   document.getElementById('btn-stop-nest')?.addEventListener('click', () => {
     nestStopRequested = true;
@@ -411,6 +412,7 @@ function bindEvents() {
         state.allow180Global,
         {
           allow90Global: state.allow90Global,
+          groupByProduct: state.groupByProduct,
           customOrderings,
           lnsIterations,
           shouldStop: () => nestStopRequested,
@@ -631,7 +633,11 @@ function bindEvents() {
     let sim;
     try {
       state.orderItems = tempOrders;
-      sim = nestBatch(mode, groupKey, wCm, state.selvageCm, state.spacingCm, truePoly, allow180, { quality: 'fast' });
+      sim = nestBatch(mode, groupKey, wCm, state.selvageCm, state.spacingCm, truePoly, allow180, {
+        quality: 'fast',
+        allow90Global: state.allow90Global,
+        groupByProduct: state.groupByProduct
+      });
     } finally {
       state.orderItems = savedOrders;
     }
@@ -921,6 +927,7 @@ function bindEvents() {
           totalCostEgp: beforeSnap.baseline.costEgp,
           allow180Global: state.allow180Global,
           allow90Global: state.allow90Global,
+          groupByProduct: state.groupByProduct,
           parts: [...uniquePartsMap.values()],
           candidates
         })

@@ -277,6 +277,7 @@ function buildMatedOppositePairs(v0, v180, gridH) {
  */
 function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, options = {}) {
   const allow90Global = typeof options.allow90Global === 'boolean' ? options.allow90Global : Boolean(state.allow90Global);
+  const groupByProduct = typeof options.groupByProduct === 'boolean' ? options.groupByProduct : (state.groupByProduct !== false);
   const usableW = Math.max(10, rollWidthCm - 2 * selvageCm);
   const res = 2; // 0.5 cm grid precision
   const gridH = Math.floor(usableW * res);
@@ -432,6 +433,100 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   }
 
   const pairedItems = pairCache.size > 0 ? buildPairedItems() : null;
+  const distinctProducts = new Set(instances.map(it => it.pattern.product));
+  const useProductGrouping = Boolean(groupByProduct && distinctProducts.size > 1);
+
+  const productMetrics = new Map();
+  for (const inst of instances) {
+    const prod = inst.pattern.product;
+    if (!productMetrics.has(prod)) productMetrics.set(prod, { totalArea: 0, maxH: 0, maxW: 0, count: 0 });
+    const m = productMetrics.get(prod);
+    m.totalArea += inst.area;
+    if (inst.pattern.heightCm > m.maxH) m.maxH = inst.pattern.heightCm;
+    if (inst.pattern.widthCm > m.maxW) m.maxW = inst.pattern.widthCm;
+    m.count += 1;
+  }
+
+  function computeProductSpread(placements) {
+    if (!useProductGrouping || !placements || placements.length < 2) return 0;
+    const bounds = new Map();
+    for (let i = 0; i < placements.length; i++) {
+      const pl = placements[i];
+      const prod = pl.item.pattern.product;
+      const cx = pl.fx + pl.variant.pw * 0.5;
+      const cy = pl.fy + pl.variant.ph * 0.5;
+      let b = bounds.get(prod);
+      if (!b) {
+        b = { minX: cx, maxX: cx, minY: cy, maxY: cy };
+        bounds.set(prod, b);
+      } else {
+        if (cx < b.minX) b.minX = cx;
+        if (cx > b.maxX) b.maxX = cx;
+        if (cy < b.minY) b.minY = cy;
+        if (cy > b.maxY) b.maxY = cy;
+      }
+    }
+    let spread = 0;
+    for (const b of bounds.values()) {
+      spread += (b.maxX - b.minX) + 0.3 * (b.maxY - b.minY);
+    }
+    return spread;
+  }
+
+  function isBetterRun(cand, best) {
+    if (!cand || !Number.isFinite(cand.maxUsedX)) return false;
+    if (!best) return true;
+    if (!useProductGrouping) return cand.maxUsedX < best.maxUsedX;
+    // Prioritize shortest roll length, while strongly preferring tight same-product clusters within 1 cm (2 grid units)
+    if (cand.maxUsedX < best.maxUsedX - 2) return true;
+    if (cand.maxUsedX > best.maxUsedX + 2) return false;
+    const candScore = cand.maxUsedX + 0.035 * (cand.productSpread || 0);
+    const bestScore = best.maxUsedX + 0.035 * (best.productSpread || 0);
+    if (Math.abs(candScore - bestScore) > 0.01) return candScore < bestScore;
+    return cand.maxUsedX < best.maxUsedX;
+  }
+
+  function updateProdStats(prodStats, prod, fx, fy, v) {
+    const cx = fx + v.pw * 0.5;
+    const cy = fy + v.ph * 0.5;
+    const s = prodStats.get(prod);
+    if (!s) {
+      prodStats.set(prod, { sumX: cx, sumY: cy, count: 1, avgX: cx, avgY: cy, minX: fx, maxX: fx + v.pw });
+    } else {
+      s.sumX += cx;
+      s.sumY += cy;
+      s.count += 1;
+      s.avgX = s.sumX / s.count;
+      s.avgY = s.sumY / s.count;
+      if (fx < s.minX) s.minX = fx;
+      if (fx + v.pw > s.maxX) s.maxX = fx + v.pw;
+    }
+  }
+
+  function buildProductGroupedOrder(baseItems, sortFn, prodRankMode = 'areaDesc') {
+    const byProd = new Map();
+    for (const it of baseItems) {
+      const prod = it.pattern.product;
+      if (!byProd.has(prod)) byProd.set(prod, []);
+      byProd.get(prod).push(it);
+    }
+    const prods = [...byProd.keys()];
+    prods.sort((a, b) => {
+      const ma = productMetrics.get(a);
+      const mb = productMetrics.get(b);
+      if (prodRankMode === 'heightDesc') return mb.maxH - ma.maxH || mb.totalArea - ma.totalArea;
+      if (prodRankMode === 'areaAsc') return ma.totalArea - mb.totalArea;
+      if (prodRankMode === 'widthDesc') return mb.maxW - ma.maxW || mb.totalArea - ma.totalArea;
+      return mb.totalArea - ma.totalArea || mb.maxH - ma.maxH;
+    });
+    const out = [];
+    for (const prod of prods) {
+      const list = byProd.get(prod);
+      list.sort(sortFn);
+      for (const it of list) out.push(it);
+    }
+    return out;
+  }
 
   const totalWidthEst = instances.reduce(
     (s, it) => s + (allow90Global ? Math.max(it.pattern.widthCm, it.pattern.heightCm) : it.pattern.widthCm) + spacingCm,
@@ -478,10 +573,91 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     }
   };
 
-  function placeSingleItem(item, maxUsedX, yMode, bestKnownMaxX, xStep, yStep, idx) {
+  function placeSingleItem(item, maxUsedX, yMode, bestKnownMaxX, xStep, yStep, idx, prodStats = null) {
     const variants = item.variants;
     let bestSpot = null;
     const topDown = yMode === 'top' || (yMode === 'alt' && (idx & 1) === 1);
+    const prodAnchor = (useProductGrouping && prodStats) ? prodStats.get(item.pattern.product) : null;
+
+    const considerSpot = (fx, fy, v, maxGy, tiePref) => {
+      const rightX = fx + v.pw;
+      const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
+      if (prodAnchor) {
+        const cx = fx + v.pw * 0.5;
+        const cy = fy + v.ph * 0.5;
+        const dist = Math.abs(cx - prodAnchor.avgX) + 0.45 * Math.abs(cy - prodAnchor.avgY);
+        const score = newMaxX * 2.2 + rightX * 0.15 + dist * 0.42;
+        if (!bestSpot || score < bestSpot.score) {
+          bestSpot = { fx, fy, rightX, score, variant: v };
+        }
+        return;
+      }
+      const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
+      if (
+        !bestSpot ||
+        newMaxX < bestMaxX ||
+        (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
+        (newMaxX === bestMaxX && rightX === bestSpot.rightX && tiePref < bestSpot.tiePref)
+      ) {
+        bestSpot = { fx, fy, rightX, tiePref, variant: v };
+      }
+    };
+
+    const scanWindow = (v, startX, endX, maxGy) => {
+      if (yMode === 'bestY' || prodAnchor) {
+        let foundAtX = false;
+        for (let gx = startX; gx <= endX && !foundAtX; gx += xStep) {
+          if (!prodAnchor && bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+          for (let gy = 0; gy <= maxGy; gy += yStep) {
+            if (!collides(v, gx, gy)) {
+              let fx = gx;
+              const minSlideX = prodAnchor ? Math.max(0, startX) : 0;
+              while (fx > minSlideX && !collides(v, fx - 1, gy)) fx--;
+              let fy = gy;
+              if (!topDown) {
+                while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
+              } else {
+                while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
+              }
+              const edgeDist = Math.min(fy, maxGy - fy);
+              considerSpot(fx, fy, v, maxGy, edgeDist);
+              foundAtX = true;
+            }
+          }
+        }
+        return foundAtX;
+      }
+
+      for (let gx = startX; gx <= endX; gx += xStep) {
+        if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+        if (!topDown) {
+          for (let gy = 0; gy <= maxGy; gy += yStep) {
+            if (!collides(v, gx, gy)) {
+              let fx = gx;
+              let fy = gy;
+              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+              while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
+              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+              considerSpot(fx, fy, v, maxGy, fy);
+              return true;
+            }
+          }
+        } else {
+          for (let gy = maxGy; gy >= 0; gy -= yStep) {
+            if (!collides(v, gx, gy)) {
+              let fx = gx;
+              let fy = gy;
+              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+              while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
+              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+              considerSpot(fx, fy, v, maxGy, maxGy - fy);
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
 
     for (let vi = 0; vi < variants.length; vi++) {
       const v = variants[vi];
@@ -489,84 +665,16 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       const maxGy = gridH - v.ph;
       const limitX = Math.min(maxGridW - v.pw - 1, Math.min(maxUsedX + v.pw + 4, bestKnownMaxX + xStep));
 
-      if (yMode === 'bestY') {
-        let foundAtX = false;
-        for (let gx = 0; gx <= limitX && !foundAtX; gx += xStep) {
-          if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
-          for (let gy = 0; gy <= maxGy; gy += yStep) {
-            if (!collides(v, gx, gy)) {
-              let fx = gx;
-              while (fx > 0 && !collides(v, fx - 1, gy)) fx--;
-              let fyDown = gy;
-              while (fyDown > 0 && !collides(v, fx, fyDown - 1)) fyDown--;
-              const rightX = fx + v.pw;
-              const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
-              const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
-              const edgeDist = Math.min(fyDown, maxGy - fyDown);
-              if (
-                !bestSpot ||
-                newMaxX < bestMaxX ||
-                (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
-                (newMaxX === bestMaxX && rightX === bestSpot.rightX && edgeDist < bestSpot.edgeDist)
-              ) {
-                bestSpot = { fx, fy: fyDown, rightX, edgeDist, variant: v };
-              }
-              foundAtX = true;
-            }
-          }
+      if (prodAnchor) {
+        // First search in and immediately adjacent to this product's active X-zone (allowing 12 cm boundary interlock)
+        const localStart = Math.max(0, Math.floor(prodAnchor.minX - 24));
+        scanWindow(v, localStart, limitX, maxGy);
+        // Only check earlier columns if local placement would extend maxUsedX or failed to fit
+        if (localStart > 0 && (!bestSpot || bestSpot.rightX > maxUsedX)) {
+          scanWindow(v, 0, Math.min(localStart - 1, limitX), maxGy);
         }
       } else {
-        let found = false;
-        for (let gx = 0; gx <= limitX && !found; gx += xStep) {
-          if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
-          if (!topDown) {
-            for (let gy = 0; gy <= maxGy; gy += yStep) {
-              if (!collides(v, gx, gy)) {
-                let fx = gx;
-                let fy = gy;
-                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-                while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
-                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-                const rightX = fx + v.pw;
-                const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
-                const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
-                if (
-                  !bestSpot ||
-                  newMaxX < bestMaxX ||
-                  (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
-                  (newMaxX === bestMaxX && rightX === bestSpot.rightX && fy < bestSpot.fy)
-                ) {
-                  bestSpot = { fx, fy, rightX, variant: v };
-                }
-                found = true;
-                break;
-              }
-            }
-          } else {
-            for (let gy = maxGy; gy >= 0; gy -= yStep) {
-              if (!collides(v, gx, gy)) {
-                let fx = gx;
-                let fy = gy;
-                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-                while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
-                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-                const rightX = fx + v.pw;
-                const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
-                const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
-                if (
-                  !bestSpot ||
-                  newMaxX < bestMaxX ||
-                  (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
-                  (newMaxX === bestMaxX && rightX === bestSpot.rightX && fy > bestSpot.fy)
-                ) {
-                  bestSpot = { fx, fy, rightX, variant: v };
-                }
-                found = true;
-                break;
-              }
-            }
-          }
-        }
+        scanWindow(v, 0, limitX, maxGy);
       }
     }
     return bestSpot;
@@ -575,21 +683,23 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   function evaluateOrdering(ordered, yMode, xStep = 2, yStep = 2, bestKnownMaxX = Infinity) {
     grid.fill(0);
     const placements = [];
+    const prodStats = useProductGrouping ? new Map() : null;
     let maxUsedX = 0;
 
     for (let idx = 0; idx < ordered.length; idx++) {
       const item = ordered[idx];
-      const spot = placeSingleItem(item, maxUsedX, yMode, bestKnownMaxX, xStep, yStep, idx);
+      const spot = placeSingleItem(item, maxUsedX, yMode, bestKnownMaxX, xStep, yStep, idx, prodStats);
       if (spot) {
         stamp(spot.variant, spot.fx, spot.fy);
         if (spot.rightX > maxUsedX) maxUsedX = spot.rightX;
+        if (prodStats) updateProdStats(prodStats, item.pattern.product, spot.fx, spot.fy, spot.variant);
         placements.push({ item, fx: spot.fx, fy: spot.fy, rightX: spot.rightX, variant: spot.variant });
-        if (maxUsedX > bestKnownMaxX + 2) {
-          return { maxUsedX: Infinity, placements, ordered, yMode };
+        if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 4 : 2)) {
+          return { maxUsedX: Infinity, productSpread: Infinity, placements, ordered, yMode };
         }
       }
     }
-    return { maxUsedX, placements, ordered, yMode };
+    return { maxUsedX, productSpread: computeProductSpread(placements), placements, ordered, yMode };
   }
 
   /**
@@ -620,14 +730,32 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
     let maxUsedX = 0;
     const placements = [];
+    const prodStats = useProductGrouping ? new Map() : null;
     for (const pl of kept) {
       stamp(pl.variant, pl.fx, pl.fy);
       if (pl.rightX > maxUsedX) maxUsedX = pl.rightX;
+      if (prodStats) updateProdStats(prodStats, pl.item.pattern.product, pl.fx, pl.fy, pl.variant);
       placements.push(pl);
     }
 
     const modeRoll = rng();
-    if (modeRoll < 0.4) {
+    if (useProductGrouping && modeRoll < 0.78) {
+      // Keep ruined pieces grouped by product cluster so same-product parts stay close together
+      const prodOrderRank = new Map();
+      for (const it of ruined) {
+        const prod = it.pattern.product;
+        if (!prodOrderRank.has(prod)) {
+          const anchor = prodStats?.get(prod);
+          prodOrderRank.set(prod, anchor ? anchor.avgX : (100000 + rng() * 1000));
+        }
+      }
+      ruined.sort((a, b) => {
+        const pa = prodOrderRank.get(a.pattern.product);
+        const pb = prodOrderRank.get(b.pattern.product);
+        if (pa !== pb) return pa - pb;
+        return modeRoll < 0.4 ? (b.area - a.area) : (b.sortH - a.sortH);
+      });
+    } else if (modeRoll < 0.4) {
       ruined.reverse(); // Rightmost tail pieces first
     } else if (modeRoll < 0.65) {
       ruined.sort((a, b) => b.area - a.area);
@@ -639,15 +767,16 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     }
 
     for (let i = 0; i < ruined.length; i++) {
-      const spot = placeSingleItem(ruined[i], maxUsedX, yMode, bestKnownMaxX, 2, 2, i);
+      const spot = placeSingleItem(ruined[i], maxUsedX, yMode, bestKnownMaxX, 2, 2, i, prodStats);
       if (!spot) return null;
       stamp(spot.variant, spot.fx, spot.fy);
       if (spot.rightX > maxUsedX) maxUsedX = spot.rightX;
+      if (prodStats) updateProdStats(prodStats, ruined[i].pattern.product, spot.fx, spot.fy, spot.variant);
       placements.push({ item: ruined[i], fx: spot.fx, fy: spot.fy, rightX: spot.rightX, variant: spot.variant });
-      if (maxUsedX > bestKnownMaxX + 2) return null;
+      if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 4 : 2)) return null;
     }
 
-    return { maxUsedX, placements, ordered: placements.map(p => p.item), yMode };
+    return { maxUsedX, productSpread: computeProductSpread(placements), placements, ordered: placements.map(p => p.item), yMode };
   }
 
   function compactWinningRun(run) {
@@ -666,6 +795,18 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
         const pl = list[idx];
         unstamp(pl.variant, pl.fx, pl.fy);
 
+        // If product grouping is active, keep compaction near this product's existing X range
+        let minAllowedX = 0;
+        if (useProductGrouping) {
+          let pMinX = Infinity;
+          for (let j = 0; j < list.length; j++) {
+            if (j !== idx && list[j].item.pattern.product === pl.item.pattern.product) {
+              if (list[j].fx < pMinX) pMinX = list[j].fx;
+            }
+          }
+          if (Number.isFinite(pMinX)) minAllowedX = Math.max(0, Math.floor(pMinX - 24));
+        }
+
         let best = { fx: pl.fx, fy: pl.fy, rightX: pl.rightX, variant: pl.variant };
         const variants = pl.item.variants;
         for (let vi = 0; vi < variants.length; vi++) {
@@ -674,12 +815,12 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
           const maxGy = gridH - v.ph;
           const searchX = Math.min(maxGridW - v.pw - 1, best.rightX - v.pw);
           let found = false;
-          for (let gx = 0; gx <= searchX && !found; gx += 1) {
+          for (let gx = minAllowedX; gx <= searchX && !found; gx += 1) {
             for (let gy = 0; gy <= maxGy; gy += 1) {
               if (!collides(v, gx, gy)) {
                 let fx = gx;
                 let fy = gy;
-                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                while (fx > minAllowedX && !collides(v, fx - 1, fy)) fx--;
                 while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
                 const rightX = fx + v.pw;
                 if (rightX < best.rightX) {
@@ -702,7 +843,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
     let maxUsedX = 0;
     for (const pl of list) if (pl.rightX > maxUsedX) maxUsedX = pl.rightX;
-    return { ...run, maxUsedX, placements: list };
+    return { ...run, maxUsedX, productSpread: computeProductSpread(list), placements: list };
   }
 
   function finalizeResult(bestRun) {
@@ -760,6 +901,9 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   return {
     singleItems,
     pairedItems,
+    useProductGrouping,
+    isBetterRun,
+    buildProductGroupedOrder,
     evaluateOrdering,
     ruinAndRecreate,
     compactWinningRun,
@@ -797,8 +941,7 @@ export function nestBatch(
 
   let bestRun = null;
   const record = (cand, label) => {
-    if (!cand || !Number.isFinite(cand.maxUsedX)) return false;
-    if (!bestRun || cand.maxUsedX < bestRun.maxUsedX) {
+    if (ctx.isBetterRun(cand, bestRun)) {
       bestRun = { ...cand, strategyLabel: label };
       return true;
     }
@@ -808,19 +951,41 @@ export function nestBatch(
   const xStep = quality === 'fast' ? 4 : 2;
   const activeSorts = quality === 'fast' ? SORT_HEURISTICS.slice(0, 3) : SORT_HEURISTICS;
   const yModes = quality === 'fast' ? ['bottom', 'alt'] : ['bottom', 'top', 'alt'];
+  const prodRankModes = quality === 'fast' ? ['areaDesc'] : ['areaDesc', 'heightDesc', 'areaAsc'];
 
-  for (let si = 0; si < activeSorts.length; si++) {
-    const sf = activeSorts[si];
-    const ordSingle = [...ctx.singleItems].sort(sf.fn);
-    for (const ym of yModes) {
-      if (bestRun && nowMs() - startMs > budgetMs * 0.55) break;
-      record(ctx.evaluateOrdering(ordSingle, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `${sf.name}-${ym}`);
+  if (ctx.useProductGrouping) {
+    for (let pi = 0; pi < prodRankModes.length; pi++) {
+      const prm = prodRankModes[pi];
+      for (let si = 0; si < Math.min(activeSorts.length, 3); si++) {
+        const sf = activeSorts[si];
+        const ordSingle = ctx.buildProductGroupedOrder(ctx.singleItems, sf.fn, prm);
+        for (const ym of yModes) {
+          if (bestRun && nowMs() - startMs > budgetMs * 0.5) break;
+          record(ctx.evaluateOrdering(ordSingle, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `grouped-${prm}-${sf.name}-${ym}`);
+        }
+        if (ctx.pairedItems && si < 2) {
+          const ordPaired = ctx.buildProductGroupedOrder(ctx.pairedItems, sf.fn, prm);
+          for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'alt'])) {
+            if (bestRun && nowMs() - startMs > budgetMs * 0.6) break;
+            record(ctx.evaluateOrdering(ordPaired, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `grouped-paired-${prm}-${sf.name}-${ym}`);
+          }
+        }
+      }
     }
-    if (ctx.pairedItems && si < 3) {
-      const ordPaired = [...ctx.pairedItems].sort(sf.fn);
-      for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'top', 'alt'])) {
-        if (bestRun && nowMs() - startMs > budgetMs * 0.65) break;
-        record(ctx.evaluateOrdering(ordPaired, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `paired-${sf.name}-${ym}`);
+  } else {
+    for (let si = 0; si < activeSorts.length; si++) {
+      const sf = activeSorts[si];
+      const ordSingle = [...ctx.singleItems].sort(sf.fn);
+      for (const ym of yModes) {
+        if (bestRun && nowMs() - startMs > budgetMs * 0.55) break;
+        record(ctx.evaluateOrdering(ordSingle, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `${sf.name}-${ym}`);
+      }
+      if (ctx.pairedItems && si < 3) {
+        const ordPaired = [...ctx.pairedItems].sort(sf.fn);
+        for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'top', 'alt'])) {
+          if (bestRun && nowMs() - startMs > budgetMs * 0.65) break;
+          record(ctx.evaluateOrdering(ordPaired, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `paired-${sf.name}-${ym}`);
+        }
       }
     }
   }
@@ -848,7 +1013,7 @@ export function nestBatch(
 
   if (quality !== 'fast' && bestRun) {
     const compacted = ctx.compactWinningRun(bestRun);
-    if (compacted.maxUsedX < bestRun.maxUsedX) {
+    if (ctx.isBetterRun(compacted, bestRun)) {
       bestRun = { ...compacted, strategyLabel: `${bestRun.strategyLabel}+compact` };
     }
   }
@@ -897,15 +1062,31 @@ export async function nestBatchAsync(
       }
     }
   }
-  for (const sf of SORT_HEURISTICS) {
-    const ordS = [...ctx.singleItems].sort(sf.fn);
-    for (const ym of ['bottom', 'top', 'alt', 'bestY']) {
-      tasks.push({ ord: ordS, ym, label: `${sf.name}-${ym}` });
+  if (ctx.useProductGrouping) {
+    for (const prm of ['areaDesc', 'heightDesc', 'areaAsc', 'widthDesc']) {
+      for (const sf of SORT_HEURISTICS.slice(0, 4)) {
+        const ordS = ctx.buildProductGroupedOrder(ctx.singleItems, sf.fn, prm);
+        for (const ym of ['bottom', 'top', 'alt']) {
+          tasks.push({ ord: ordS, ym, label: `grouped-${prm}-${sf.name}-${ym}` });
+        }
+        if (ctx.pairedItems) {
+          const ordP = ctx.buildProductGroupedOrder(ctx.pairedItems, sf.fn, prm);
+          tasks.push({ ord: ordP, ym: 'bottom', label: `grouped-paired-${prm}-${sf.name}-bottom` });
+          tasks.push({ ord: ordP, ym: 'alt', label: `grouped-paired-${prm}-${sf.name}-alt` });
+        }
+      }
     }
-    if (ctx.pairedItems) {
-      const ordP = [...ctx.pairedItems].sort(sf.fn);
-      for (const ym of ['bottom', 'top', 'alt']) {
-        tasks.push({ ord: ordP, ym, label: `paired-${sf.name}-${ym}` });
+  } else {
+    for (const sf of SORT_HEURISTICS) {
+      const ordS = [...ctx.singleItems].sort(sf.fn);
+      for (const ym of ['bottom', 'top', 'alt', 'bestY']) {
+        tasks.push({ ord: ordS, ym, label: `${sf.name}-${ym}` });
+      }
+      if (ctx.pairedItems) {
+        const ordP = [...ctx.pairedItems].sort(sf.fn);
+        for (const ym of ['bottom', 'top', 'alt']) {
+          tasks.push({ ord: ordP, ym, label: `paired-${sf.name}-${ym}` });
+        }
       }
     }
   }
@@ -927,7 +1108,7 @@ export async function nestBatchAsync(
     const t = tasks[i];
     const cand = ctx.evaluateOrdering(t.ord, t.ym, 2, 2, bestRun ? bestRun.maxUsedX : Infinity);
     let improved = false;
-    if (cand && Number.isFinite(cand.maxUsedX) && (!bestRun || cand.maxUsedX < bestRun.maxUsedX)) {
+    if (ctx.isBetterRun(cand, bestRun)) {
       bestRun = { ...cand, strategyLabel: t.label };
       improved = true;
     }
@@ -952,7 +1133,7 @@ export async function nestBatchAsync(
       let improved = false;
 
       if (cand && Number.isFinite(cand.maxUsedX)) {
-        if (cand.maxUsedX < bestRun.maxUsedX) {
+        if (ctx.isBetterRun(cand, bestRun)) {
           bestRun = { ...cand, strategyLabel: `lns-sa-${ym}` };
           cur = bestRun;
           improved = true;
@@ -973,7 +1154,7 @@ export async function nestBatchAsync(
   // Phase 3: Final 0.5 cm Fine Compaction ("Shake & Squeeze")
   if (bestRun) {
     const compacted = ctx.compactWinningRun(bestRun);
-    if (compacted.maxUsedX < bestRun.maxUsedX) {
+    if (ctx.isBetterRun(compacted, bestRun)) {
       bestRun = { ...compacted, strategyLabel: `${bestRun.strategyLabel}+compact` };
     }
   }

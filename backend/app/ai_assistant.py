@@ -91,6 +91,7 @@ def ai_advise_waste(nesting_summary: Dict[str, Any]) -> Dict[str, Any]:
 قواعد مهمة جداً:
 - اكتب كل الشرح والعناوين والنصائح بكلمات عربية واضحة وسهلة (بدون جمل إنجليزية نهائياً، مع إبقاء أكواد المنتجات مثل HT204 أو HT402 كما هي).
 - استخدم لغة غرفة القص اليومية البسيطة: عرض التوب (سم)، عدد الأطقم في الرقة، عدد الرقات، طول الفرش (متر)، نسبة الهالك، نسبة الاستفادة، ج.م.
+- حافظ دائماً في توصياتك على إبقاء القطع التابعة لنفس المنتج قريبة ومتجاورة مع بعضها قدر الإمكان على الفرش لتسهيل التجميع والتفريز في غرفة القص دون زيادة الهالك.
 
 أعد JSON صالح فقط بهذا الشكل الدقيق:
 {{
@@ -124,12 +125,13 @@ def ai_perfect_nest_strategy(payload: Dict[str, Any]) -> Dict[str, Any]:
 {json.dumps(payload, ensure_ascii=False)}
 
 مهمتك بدقة:
-1. افحص أشكال القطع (widthCm, heightCm, fillRatio) في قائمة "parts":
+1. افحص أشكال القطع (widthCm, heightCm, fillRatio, product) في قائمة "parts":
    - القطع ذات fillRatio أقل من 0.85 (قطع مقوسة أو مائلة أو شرائط جانبية غير متماثلة) تستفيد بشدة من التعشيق المتعاكس 0°/180° (pairOpposite).
-   - اقترح 2 إلى 3 ترتيبات ذكية لأولوية رص القطع في "customOrderings" (قوائم من معرّفات القطع id الموجودة فعلياً في parts) لتجربتها في محرك LNS-SA:
-     * ترتيب 1: يجمع القطع التي يكمّل مجموع عرضها/ارتفاعها عرض التوب الصافي (usableWidthCm) أولاً.
-     * ترتيب 2: يبدأ بالقطع الأطول أو المقوسة المتداخلة ثم يملأ الفراغات بالقطع الصغيرة.
-     * ترتيب 3: يعكس التجميع لفتح جيوب جديدة بين الألواح الكبيرة.
+   - **قاعدة أساسية (تجميع قطع نفس المنتج)**: عند وجود أكثر من منتج في الفرش، يجب الحفاظ على بقاء القطع التابعة لنفس المنتج (نفس حقل `product`) متجاورة وقريبة من بعضها قدر الإمكان في كل ترتيب مقترح داخل `customOrderings` (ضع جميع قطع المنتج الأول متتالية ثم جميع قطع المنتج الثاني متتالية وهكذا) حتى لا تتبعثر قطع المنتج الواحد على التوب ويسهل تفريزها وتجميعها بعد القص مع الحفاظ على أقل هالك ممكن.
+   - اقترح 2 إلى 3 ترتيبات ذكية لأولوية رص القطع في "customOrderings" (قوائم من معرّفات القطع id الموجودة فعلياً في parts) لتجربتها في محرك LNS-SA مع الالتزام بتجميع قطع كل منتج معاً:
+     * ترتيب 1: يرتّب المنتجات من الأكبر مساحة للأصغر، وداخل كل منتج يضع القطع التي يكمّل مجموع عرضها/ارتفاعها عرض التوب الصافي (usableWidthCm) أولاً.
+     * ترتيب 2: يبدأ بالمنتج ذي القطع الأطول، وداخل كل منتج يبدأ بالقطع الأطول أو المقوسة المتداخلة ثم يملأ الفراغات بالقطع الصغيرة لنفس المنتج.
+     * ترتيب 3: يغيّر ترتيب مجموعات المنتجات لفتح جيوب تعشيق أفضل عند الحدود المشتركة بين كل منتج والمنتج الذي يليه مع بقاء قطع كل منتج متجاورة.
 2. افحص قائمة "candidates" المحسوبة فعلياً، واختر أفضل تجربة عملية تحقق أقل هالك وأقل تكلفة في "chosenCandidateId" (أو null إذا كان الوضع الحالي مع تحسين محرك LNS-SA هو الأفضل).
 3. في "pairOppositeIds"، أدرج فقط معرّفات القطع المقوسة أو الشرائط الجانبية التي يفضّل تعشيقها متعاكسة 0°/180° (مع احترام القطيفة للقطع الرئيسية الكبيرة).
 4. اكتب كل الشرح والعنوان والنصائح بلغة عربية بسيطة وواضحة جداً للمشرف وعامل القص (بدون جمل إنجليزية).
@@ -137,7 +139,7 @@ def ai_perfect_nest_strategy(payload: Dict[str, Any]) -> Dict[str, Any]:
 أعد JSON صالح فقط بهذا الشكل:
 {{
   "headline": "جملة واحدة واضحة بالعربية تشرح خطة التعشيق الذكي والنتيجة المتوقعة",
-  "explanation": "فقرة قصيرة بالعربية تشرح كيف تم ضغط القطع وترتيبها لتقليل الهالك وتوفير القماش والمال",
+  "explanation": "فقرة قصيرة بالعربية تشرح كيف تم ضغط القطع وترتيبها مع إبقاء قطع كل منتج متجاورة لتقليل الهالك وتسهيل التجميع",
   "tips": [
     "نصيحة عملية 1 بالعربية",
     "نصيحة عملية 2 بالعربية",
@@ -157,20 +159,47 @@ def ai_perfect_nest_strategy(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Resilient local geometric fallback if Gemini API has a temporary 503 spike
         parts = payload.get("parts") or []
         cands = payload.get("candidates") or []
+        group_by_product = payload.get("groupByProduct", True)
         best_cand = cands[0] if cands else None
         concave_ids = [
             p["id"] for p in parts
             if p.get("id") and float(p.get("fillRatio", 1.0)) < 0.85
         ]
-        by_height = [p["id"] for p in sorted(parts, key=lambda x: -float(x.get("heightCm", 0))) if p.get("id")]
-        by_width = [p["id"] for p in sorted(parts, key=lambda x: -float(x.get("widthCm", 0))) if p.get("id")]
-        by_concave = [p["id"] for p in sorted(parts, key=lambda x: float(x.get("fillRatio", 1.0))) if p.get("id")]
+
+        def make_order(part_key_fn, prod_sort_fn=None):
+            if not group_by_product:
+                return [p["id"] for p in sorted(parts, key=part_key_fn) if p.get("id")]
+            by_prod: Dict[str, List[Dict[str, Any]]] = {}
+            for p in parts:
+                if not p.get("id"):
+                    continue
+                by_prod.setdefault(str(p.get("product", "")), []).append(p)
+            prod_keys = list(by_prod.keys())
+            if prod_sort_fn:
+                prod_keys.sort(key=lambda pr: prod_sort_fn(by_prod[pr]))
+            out: List[str] = []
+            for pr in prod_keys:
+                out.extend(p["id"] for p in sorted(by_prod[pr], key=part_key_fn))
+            return out
+
+        by_height = make_order(
+            lambda x: -float(x.get("heightCm", 0)),
+            lambda plist: -sum(float(x.get("widthCm", 0)) * float(x.get("heightCm", 0)) for x in plist),
+        )
+        by_width = make_order(
+            lambda x: -float(x.get("widthCm", 0)),
+            lambda plist: -max(float(x.get("heightCm", 0)) for x in plist),
+        )
+        by_concave = make_order(
+            lambda x: float(x.get("fillRatio", 1.0)),
+            lambda plist: sum(float(x.get("widthCm", 0)) * float(x.get("heightCm", 0)) for x in plist),
+        )
         return {
-            "headline": "تم تشغيل خطة التعشيق الفائق (AccuNest LNS) لتقليل الهالك لأدنى مستوى",
-            "explanation": "تم تفعيل محرك التعشيق المتقدم مع تعشيق القطع المقوسة متعاكسة (0°/180°) وتجربة 120 دورة ضغط وتبديل ذكي للوصول لأقصر طول فرش ممكن.",
+            "headline": "تم تشغيل خطة التعشيق الفائق (AccuNest LNS) مع تجميع قطع كل منتج متجاورة",
+            "explanation": "تم تفعيل محرك التعشيق المتقدم مع إبقاء القطع التابعة لنفس المنتج قريبة من بعضها لتسهيل التجميع بعد القص، وتفعيل التعشيق المتعاكس (0°/180°) للقطع المقوسة عبر 120 دورة ضغط ذكي.",
             "tips": [
+                "تجميع قطع كل منتج متجاورة على التوب يسهّل الفرز والتجميع في غرفة القص مع الحفاظ على التداخل عند الحدود المشتركة.",
                 "القطع المقوسة أو المائلة تحقق أكبر توفير عند تفعيل التعشيق المتعاكس 0°/180°.",
-                "تعديل عدد الأطقم في الرقة بحيث يتكامل مجموع عرض القطع مع عرض التوب يقلل الفاقد بشكل ملحوظ.",
                 "يمكنك مقارنة النتيجة قبل وبعد التعديل أو الضغط على تراجع في أي وقت."
             ],
             "chosenCandidateId": best_cand.get("id") if isinstance(best_cand, dict) else None,
