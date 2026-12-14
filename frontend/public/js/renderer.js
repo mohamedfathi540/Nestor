@@ -1,8 +1,8 @@
 import {
   state, saveState, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261213';
-import { nestBatch, transformPoly } from './nesting-engine.js?v=20261213';
+} from './state.js?v=20261214';
+import { nestBatch, transformPoly } from './nesting-engine.js?v=20261214';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -337,9 +337,18 @@ export function renderGroupPills() {
   optSel.replaceChildren(prodGroup, fabGroup);
 }
 
-export function runAndRenderNesting() {
+export function runAndRenderNesting(quality = 'standard') {
   const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
-  const res = nestBatch(state.layoutMode, groupKey, state.rollWidthCm, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
+  const res = nestBatch(
+    state.layoutMode,
+    groupKey,
+    state.rollWidthCm,
+    state.selvageCm,
+    state.spacingCm,
+    state.truePoly,
+    state.allow180Global,
+    { quality }
+  );
   state.lastResult = res;
 
   const markerMeters = res.markerLengthCm / 100;
@@ -357,10 +366,13 @@ export function runAndRenderNesting() {
   document.getElementById('kpi-pcs-sub').textContent = `${costPerUnit.toFixed(1)} EGP / unit · ${res.placed.length} pcs/lay`;
 
   document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
-  document.getElementById('marker-engine-badge').textContent = state.truePoly ? 'True Polygon Interlock' : 'Bounding-Box Mode';
+  document.getElementById('marker-engine-badge').textContent = state.truePoly
+    ? (quality === 'deep' ? 'True Polygon · Deep Optimal' : 'True Polygon · Multi-Pass')
+    : 'Bounding-Box Mode';
   document.getElementById('marker-layer-badge').textContent = `1-Layer Marker (${markerMeters.toFixed(2)} m) × ${res.layers} layers`;
 
   renderMarkerSVG(res);
+  return res;
 }
 
 function renderMarkerSVG(res) {
@@ -749,7 +761,7 @@ export function runRollWidthOptimizer(switchTab) {
   const costRate = mode === 'fabric' ? getMaterialObj(key).costPerMeter : state.costPerMeter;
 
   const results = widths.map(w => {
-    const r = nestBatch(mode, key, w, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
+    const r = nestBatch(mode, key, w, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global, { quality: 'fast' });
     const totalM = r.totalRollLengthCm / 100;
     return { width: w, totalM, layers: r.layers, util: r.utilization, waste: r.waste, cost: totalM * costRate, placed: r.placed.length };
   });

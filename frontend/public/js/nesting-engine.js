@@ -1,4 +1,4 @@
-import { state, getOrderItem, calcItemLayers } from './state.js?v=20261213';
+import { state, getOrderItem, calcItemLayers } from './state.js?v=20261214';
 
 export function polygonAreaNorm(poly) {
   let a = 0;
@@ -63,6 +63,61 @@ function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
   return { pw, ph, spans };
 }
 
+/**
+ * Compile horizontal spans into 32 pre-shifted Uint32 bitset masks (bit offsets 0..31).
+ * Each collision test compares 32 horizontal pixels per single bitwise AND.
+ */
+function compileBitMask(v) {
+  const pw = v.pw;
+  const ph = v.ph;
+  const shifts = new Array(32);
+
+  for (let s = 0; s < 32; s++) {
+    const wordsPerRow = Math.ceil((pw + s) / 32);
+    const words = new Uint32Array(ph * wordsPerRow);
+    for (let i = 0; i < v.spans.length; i++) {
+      const [y, x0, x1] = v.spans[i];
+      const base = y * wordsPerRow;
+      const sx0 = x0 + s;
+      const sx1 = x1 + s;
+      const w0 = sx0 >>> 5;
+      const w1 = sx1 >>> 5;
+      if (w0 === w1) {
+        const len = sx1 - sx0 + 1;
+        const bits = (len === 32 ? 0xffffffff : ((1 << len) - 1)) << (sx0 & 31);
+        words[base + w0] |= (bits >>> 0);
+      } else {
+        words[base + w0] |= (0xffffffff << (sx0 & 31)) >>> 0;
+        for (let w = w0 + 1; w < w1; w++) words[base + w] = 0xffffffff;
+        const rem = (sx1 & 31) + 1;
+        words[base + w1] |= (rem === 32 ? 0xffffffff : ((1 << rem) - 1)) >>> 0;
+      }
+    }
+
+    const dyArr = [];
+    const wArr = [];
+    const mArr = [];
+    for (let y = 0; y < ph; y++) {
+      const base = y * wordsPerRow;
+      for (let w = 0; w < wordsPerRow; w++) {
+        const val = words[base + w];
+        if (val !== 0) {
+          dyArr.push(y);
+          wArr.push(w);
+          mArr.push(val);
+        }
+      }
+    }
+    shifts[s] = {
+      count: dyArr.length,
+      dy: new Int32Array(dyArr),
+      wOff: new Int32Array(wArr),
+      bits: new Uint32Array(mArr)
+    };
+  }
+  return { ...v, shifts };
+}
+
 function spansToGrid(v) {
   const g = new Uint8Array(v.pw * v.ph);
   for (let s = 0; s < v.spans.length; s++) {
@@ -89,8 +144,7 @@ function pairCollides(g0, pw, ph, spans180, dx, dy) {
 }
 
 /**
- * Find the tightest non-overlapping mated opposite pair (0° + 180°) for a pattern.
- * Searches both tightest-area overall and tightest-compact vertical/horizontal nesting.
+ * Precompute the tightest mated opposite pairs (0° + 180°) for interlocking parts.
  */
 function buildMatedOppositePairs(v0, v180, gridH) {
   const pw = v0.pw;
@@ -186,7 +240,7 @@ function buildMatedOppositePairs(v0, v180, gridH) {
       if (inRun) spans.push([y, runStart, cand.uw - 1]);
     }
 
-    return {
+    return compileBitMask({
       isPair: true,
       pw: cand.uw,
       ph: cand.uh,
@@ -196,7 +250,7 @@ function buildMatedOppositePairs(v0, v180, gridH) {
         { ox: ox0, oy: oy0, angle: 0 },
         { ox: ox1, oy: oy1, angle: 180 }
       ]
-    };
+    });
   };
 
   const results = [];
@@ -209,7 +263,21 @@ function buildMatedOppositePairs(v0, v180, gridH) {
   return results;
 }
 
-export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global) {
+/**
+ * High-performance 32-bit Bitset 2D Irregular Polygon Nesting Engine
+ * Supports quality: 'fast' (optimizer/AI sim), 'standard' (interactive live), 'deep' (Run Optimal Nesting)
+ */
+export function nestBatch(
+  mode,
+  groupKey,
+  rollWidthCm,
+  selvageCm,
+  spacingCm,
+  truePoly,
+  allow180Global,
+  options = {}
+) {
+  const quality = options.quality || 'standard';
   const usableW = Math.max(10, rollWidthCm - 2 * selvageCm);
   const res = 2; // 0.5 cm grid precision
   const gridH = Math.floor(usableW * res);
@@ -267,24 +335,24 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
       mode, groupKey, label, rollWidthCm, usableW, selvageCm,
       placed: [], markerLengthCm: 0, totalRollLengthCm: 0,
       layers: 0, setsSummary, unitsCut: 0, trueAreaCm2: 0, utilization: 0, waste: 0,
-      unfitCount: matchingPatterns.filter(p => p.heightCm > usableW).length
+      unfitCount: matchingPatterns.filter(p => p.heightCm > usableW).length,
+      strategyUsed: 'none'
     };
   }
 
   const maskCache = new Map();
   const pairCache = new Map();
   for (const p of matchingPatterns) {
-    // Allow per-part opposite pairing override (pairOpposite) even when global Velvet lock is active
     const canFlip180 = Boolean(p.pairOpposite || (allow180Global && p.allow180));
     const angles = canFlip180 ? [0, 180] : [0];
-    const variants = angles.map(ang => ({
+    const rawVariants = angles.map(ang => ({
       angle: ang,
       ...buildMaskSpans(p.poly, p.widthCm, p.heightCm, ang, spacingCm, res, truePoly)
     }));
-    maskCache.set(p.id, variants);
+    maskCache.set(p.id, rawVariants.map(compileBitMask));
 
-    if (truePoly && canFlip180 && variants.length === 2) {
-      const pairs = buildMatedOppositePairs(variants[0], variants[1], gridH)
+    if (truePoly && canFlip180 && rawVariants.length === 2) {
+      const pairs = buildMatedOppositePairs(rawVariants[0], rawVariants[1], gridH)
         .filter(pv => p.pairOpposite || pv.ratio < 0.94);
       if (pairs.length > 0) {
         pairCache.set(p.id, pairs);
@@ -292,7 +360,6 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
     }
   }
 
-  // Build paired instance list (groups pairs of opposite-interlocking parts into mated 0°+180° twin blocks)
   function buildPairedItems() {
     const byId = new Map();
     for (const inst of instances) {
@@ -312,7 +379,8 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
             singleArea: list[i].area,
             variants: pairs,
             sortH: pairs[0].ph / res,
-            sortW: pairs[0].pw / res
+            sortW: pairs[0].pw / res,
+            bboxArea: (pairs[0].pw * pairs[0].ph) / (res * res)
           });
           i += 2;
         }
@@ -323,7 +391,8 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
             area: list[i].area,
             variants: maskCache.get(pid),
             sortH: list[i].pattern.heightCm,
-            sortW: list[i].pattern.widthCm
+            sortW: list[i].pattern.widthCm,
+            bboxArea: list[i].pattern.widthCm * list[i].pattern.heightCm
           });
         }
       } else {
@@ -334,7 +403,8 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
             area: inst.area,
             variants: maskCache.get(pid),
             sortH: inst.pattern.heightCm,
-            sortW: inst.pattern.widthCm
+            sortW: inst.pattern.widthCm,
+            bboxArea: inst.pattern.widthCm * inst.pattern.heightCm
           });
         }
       }
@@ -348,126 +418,380 @@ export function nestBatch(mode, groupKey, rollWidthCm, selvageCm, spacingCm, tru
     area: inst.area,
     variants: maskCache.get(inst.pattern.id),
     sortH: inst.pattern.heightCm,
-    sortW: inst.pattern.widthCm
+    sortW: inst.pattern.widthCm,
+    bboxArea: inst.pattern.widthCm * inst.pattern.heightCm
   }));
 
   const pairedItems = pairCache.size > 0 ? buildPairedItems() : null;
 
-  const runs = [
-    { items: singleItems, sortFn: (a, b) => b.sortH - a.sortH || b.area - a.area },
-    { items: singleItems, sortFn: (a, b) => b.area - a.area },
-    { items: singleItems, sortFn: (a, b) => b.sortW - a.sortW || b.sortH - a.sortH }
-  ];
-  if (pairedItems) {
-    runs.push(
-      { items: pairedItems, sortFn: (a, b) => b.sortH - a.sortH || b.area - a.area },
-      { items: pairedItems, sortFn: (a, b) => b.area - a.area },
-      { items: pairedItems, sortFn: (a, b) => b.sortW - a.sortW || b.sortH - a.sortH }
-    );
-  }
-
-  let bestRun = null;
   const totalWidthEst = instances.reduce((s, it) => s + it.pattern.widthCm + spacingCm, 0);
   const maxGridW = Math.max(400, Math.ceil(totalWidthEst * res) + 240);
+  const gridWordsPerRow = Math.ceil(maxGridW / 32) + 2;
+  const grid = new Uint32Array(gridH * gridWordsPerRow);
 
-  for (const run of runs) {
-    const ordered = [...run.items].sort(run.sortFn);
-    const grid = new Uint8Array(maxGridW * gridH);
-    const placed = [];
+  const collides = (bm, gx, gy) => {
+    const sh = bm.shifts[gx & 31];
+    const baseW = gx >>> 5;
+    const cnt = sh.count;
+    const dy = sh.dy;
+    const wOff = sh.wOff;
+    const bits = sh.bits;
+    for (let i = 0; i < cnt; i++) {
+      if ((grid[(gy + dy[i]) * gridWordsPerRow + baseW + wOff[i]] & bits[i]) !== 0) return true;
+    }
+    return false;
+  };
+
+  const stamp = (bm, gx, gy) => {
+    const sh = bm.shifts[gx & 31];
+    const baseW = gx >>> 5;
+    const cnt = sh.count;
+    const dy = sh.dy;
+    const wOff = sh.wOff;
+    const bits = sh.bits;
+    for (let i = 0; i < cnt; i++) {
+      grid[(gy + dy[i]) * gridWordsPerRow + baseW + wOff[i]] |= bits[i];
+    }
+  };
+
+  const unstamp = (bm, gx, gy) => {
+    const sh = bm.shifts[gx & 31];
+    const baseW = gx >>> 5;
+    const cnt = sh.count;
+    const dy = sh.dy;
+    const wOff = sh.wOff;
+    const bits = sh.bits;
+    for (let i = 0; i < cnt; i++) {
+      grid[(gy + dy[i]) * gridWordsPerRow + baseW + wOff[i]] &= (~bits[i]) >>> 0;
+    }
+  };
+
+  function evaluateOrdering(ordered, yMode, xStep = 2, yStep = 2, bestKnownMaxX = Infinity) {
+    grid.fill(0);
+    const placements = [];
     let maxUsedX = 0;
 
-    const collides = (spans, gx, gy) => {
-      for (let s = 0; s < spans.length; s++) {
-        const [dy, x0, x1] = spans[s];
-        const rowBase = (gy + dy) * maxGridW + gx;
-        for (let x = x0; x <= x1; x++) if (grid[rowBase + x]) return true;
-      }
-      return false;
-    };
-
-    const stamp = (spans, gx, gy) => {
-      for (let s = 0; s < spans.length; s++) {
-        const [dy, x0, x1] = spans[s];
-        const rowBase = (gy + dy) * maxGridW + gx;
-        for (let x = x0; x <= x1; x++) grid[rowBase + x] = 1;
-      }
-    };
-
-    for (const item of ordered) {
+    for (let idx = 0; idx < ordered.length; idx++) {
+      const item = ordered[idx];
       const variants = item.variants;
       let bestSpot = null;
-      for (const v of variants) {
+      const topDown = yMode === 'top' || (yMode === 'alt' && (idx & 1) === 1);
+
+      for (let vi = 0; vi < variants.length; vi++) {
+        const v = variants[vi];
         if (v.ph > gridH) continue;
-        const searchLimitX = Math.min(maxGridW - v.pw - 1, maxUsedX + v.pw + 4);
-        let found = false;
-        for (let gx = 0; gx <= searchLimitX && !found; gx += 2) {
-          // Allow checking equal X column so 180° opposite variant can tuck tighter vertically!
-          if (bestSpot && gx + v.pw > bestSpot.rightX + 2) break;
-          for (let gy = 0; gy <= gridH - v.ph; gy += 2) {
-            if (!collides(v.spans, gx, gy)) {
-              let fx = gx, fy = gy;
-              while (fx > 0 && !collides(v.spans, fx - 1, fy)) fx--;
-              while (fy > 0 && !collides(v.spans, fx, fy - 1)) fy--;
-              const rightX = fx + v.pw;
-              const newMaxX = Math.max(maxUsedX, rightX);
-              const bestMaxX = bestSpot ? Math.max(maxUsedX, bestSpot.rightX) : Infinity;
-              if (
-                !bestSpot ||
-                newMaxX < bestMaxX ||
-                (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
-                (newMaxX === bestMaxX && rightX === bestSpot.rightX && fy < bestSpot.fy)
-              ) {
-                bestSpot = { fx, fy, rightX, variant: v };
+        const maxGy = gridH - v.ph;
+        const limitX = Math.min(maxGridW - v.pw - 1, Math.min(maxUsedX + v.pw + 4, bestKnownMaxX + xStep));
+
+        if (yMode === 'bestY') {
+          let foundAtX = false;
+          for (let gx = 0; gx <= limitX && !foundAtX; gx += xStep) {
+            if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+            for (let gy = 0; gy <= maxGy; gy += yStep) {
+              if (!collides(v, gx, gy)) {
+                let fx = gx;
+                while (fx > 0 && !collides(v, fx - 1, gy)) fx--;
+                let fyDown = gy;
+                while (fyDown > 0 && !collides(v, fx, fyDown - 1)) fyDown--;
+                const rightX = fx + v.pw;
+                const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
+                const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
+                const edgeDist = Math.min(fyDown, maxGy - fyDown);
+                if (
+                  !bestSpot ||
+                  newMaxX < bestMaxX ||
+                  (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
+                  (newMaxX === bestMaxX && rightX === bestSpot.rightX && edgeDist < bestSpot.edgeDist)
+                ) {
+                  bestSpot = { fx, fy: fyDown, rightX, edgeDist, variant: v };
+                }
+                foundAtX = true;
               }
-              found = true;
-              break;
+            }
+          }
+        } else {
+          let found = false;
+          for (let gx = 0; gx <= limitX && !found; gx += xStep) {
+            if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+            if (!topDown) {
+              for (let gy = 0; gy <= maxGy; gy += yStep) {
+                if (!collides(v, gx, gy)) {
+                  let fx = gx;
+                  let fy = gy;
+                  while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                  while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
+                  while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                  const rightX = fx + v.pw;
+                  const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
+                  const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
+                  if (
+                    !bestSpot ||
+                    newMaxX < bestMaxX ||
+                    (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
+                    (newMaxX === bestMaxX && rightX === bestSpot.rightX && fy < bestSpot.fy)
+                  ) {
+                    bestSpot = { fx, fy, rightX, variant: v };
+                  }
+                  found = true;
+                  break;
+                }
+              }
+            } else {
+              for (let gy = maxGy; gy >= 0; gy -= yStep) {
+                if (!collides(v, gx, gy)) {
+                  let fx = gx;
+                  let fy = gy;
+                  while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                  while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
+                  while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                  const rightX = fx + v.pw;
+                  const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
+                  const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
+                  if (
+                    !bestSpot ||
+                    newMaxX < bestMaxX ||
+                    (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
+                    (newMaxX === bestMaxX && rightX === bestSpot.rightX && fy > bestSpot.fy)
+                  ) {
+                    bestSpot = { fx, fy, rightX, variant: v };
+                  }
+                  found = true;
+                  break;
+                }
+              }
             }
           }
         }
       }
+
       if (bestSpot) {
-        stamp(bestSpot.variant.spans, bestSpot.fx, bestSpot.fy);
-        maxUsedX = Math.max(maxUsedX, bestSpot.rightX);
-        if (item.isPair && bestSpot.variant.isPair) {
-          for (const ch of bestSpot.variant.children) {
-            placed.push({
-              pattern: item.pattern,
-              xCm: (bestSpot.fx + ch.ox) / res,
-              yCm: (bestSpot.fy + ch.oy) / res,
-              angle: ch.angle,
-              areaCm2: item.singleArea
-            });
-          }
-        } else {
-          placed.push({
-            pattern: item.pattern,
-            xCm: bestSpot.fx / res,
-            yCm: bestSpot.fy / res,
-            angle: bestSpot.variant.angle,
-            areaCm2: item.area
-          });
+        stamp(bestSpot.variant, bestSpot.fx, bestSpot.fy);
+        if (bestSpot.rightX > maxUsedX) maxUsedX = bestSpot.rightX;
+        placements.push({
+          item,
+          fx: bestSpot.fx,
+          fy: bestSpot.fy,
+          rightX: bestSpot.rightX,
+          variant: bestSpot.variant
+        });
+        // Early prune if already worse than best known solution
+        if (maxUsedX > bestKnownMaxX + 2) {
+          return { maxUsedX: Infinity, placements, ordered, yMode };
         }
       }
     }
 
-    const markerLengthCm = Math.max(0, (maxUsedX / res) - spacingCm / 2);
-    if (!bestRun || markerLengthCm < bestRun.markerLengthCm) {
-      bestRun = { placed, markerLengthCm };
+    return { maxUsedX, placements, ordered, yMode };
+  }
+
+  /**
+   * Post-placement "Shake & Squeeze" Compaction:
+   * Un-stamps rightmost tail pieces and re-inserts them at exact 1-pixel (0.5cm) precision
+   * checking both 0° and 180° to squeeze out any residual right-edge overhang.
+   */
+  function compactWinningRun(run) {
+    if (!run || !run.placements || run.placements.length < 2) return run;
+    grid.fill(0);
+    const list = run.placements.map(pl => ({ ...pl }));
+    for (const pl of list) stamp(pl.variant, pl.fx, pl.fy);
+
+    // Re-try relocating the rightmost pieces up to 2 passes
+    for (let pass = 0; pass < 2; pass++) {
+      let improved = false;
+      const indices = list.map((_, i) => i).sort((a, b) => list[b].rightX - list[a].rightX);
+      const checkCount = Math.min(indices.length, 10);
+
+      for (let k = 0; k < checkCount; k++) {
+        const idx = indices[k];
+        const pl = list[idx];
+        unstamp(pl.variant, pl.fx, pl.fy);
+
+        let best = { fx: pl.fx, fy: pl.fy, rightX: pl.rightX, variant: pl.variant };
+        const variants = pl.item.variants;
+        for (let vi = 0; vi < variants.length; vi++) {
+          const v = variants[vi];
+          if (v.ph > gridH) continue;
+          const maxGy = gridH - v.ph;
+          const searchX = Math.min(maxGridW - v.pw - 1, best.rightX - v.pw);
+          let found = false;
+          for (let gx = 0; gx <= searchX && !found; gx += 1) {
+            for (let gy = 0; gy <= maxGy; gy += 1) {
+              if (!collides(v, gx, gy)) {
+                let fx = gx;
+                let fy = gy;
+                while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
+                while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
+                const rightX = fx + v.pw;
+                if (rightX < best.rightX) {
+                  best = { fx, fy, rightX, variant: v };
+                  improved = true;
+                }
+                found = true;
+                break;
+              }
+            }
+          }
+        }
+
+        list[idx] = { ...pl, fx: best.fx, fy: best.fy, rightX: best.rightX, variant: best.variant };
+        stamp(best.variant, best.fx, best.fy);
+      }
+
+      if (!improved) break;
+    }
+
+    let maxUsedX = 0;
+    for (const pl of list) if (pl.rightX > maxUsedX) maxUsedX = pl.rightX;
+    return { ...run, maxUsedX, placements: list };
+  }
+
+  // Diverse deterministic ordering heuristics
+  const sortFns = [
+    { name: 'height', fn: (a, b) => b.sortH - a.sortH || b.area - a.area },
+    { name: 'area', fn: (a, b) => b.area - a.area || b.sortH - a.sortH },
+    { name: 'width', fn: (a, b) => b.sortW - a.sortW || b.sortH - a.sortH },
+    { name: 'bbox', fn: (a, b) => b.bboxArea - a.bboxArea || b.sortH - a.sortH },
+    { name: 'perim', fn: (a, b) => (b.sortW + b.sortH) - (a.sortW + a.sortH) || b.area - a.area },
+    { name: 'maxdim', fn: (a, b) => Math.max(b.sortW, b.sortH) - Math.max(a.sortW, a.sortH) || b.area - a.area }
+  ];
+
+  const startMs = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const budgetMs = quality === 'deep' ? 750 : (quality === 'fast' ? 60 : 220);
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  let bestRun = null;
+  const recordIfBetter = (cand, strategyLabel) => {
+    if (!cand || !Number.isFinite(cand.maxUsedX)) return;
+    if (!bestRun || cand.maxUsedX < bestRun.maxUsedX) {
+      bestRun = { ...cand, strategyLabel };
+    }
+  };
+
+  const xStep = quality === 'fast' ? 4 : 2;
+  const yStep = 2;
+
+  // Phase 1: Deterministic multi-heuristic & wall-hugging sweep
+  const activeSorts = quality === 'fast' ? sortFns.slice(0, 3) : sortFns;
+  const yModes = quality === 'fast'
+    ? ['bottom', 'alt']
+    : (quality === 'deep' ? ['bottom', 'top', 'alt', 'bestY'] : ['bottom', 'top', 'alt']);
+
+  for (let si = 0; si < activeSorts.length; si++) {
+    const sf = activeSorts[si];
+    const ordSingle = [...singleItems].sort(sf.fn);
+    for (let mi = 0; mi < yModes.length; mi++) {
+      if (bestRun && nowMs() - startMs > budgetMs * 0.65) break;
+      const ym = yModes[mi];
+      recordIfBetter(
+        evaluateOrdering(ordSingle, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity),
+        `${sf.name}-${ym}`
+      );
+    }
+    if (pairedItems && si < 4) {
+      const ordPaired = [...pairedItems].sort(sf.fn);
+      for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'top', 'alt'])) {
+        if (bestRun && nowMs() - startMs > budgetMs * 0.72) break;
+        recordIfBetter(
+          evaluateOrdering(ordPaired, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity),
+          `paired-${sf.name}-${ym}`
+        );
+      }
     }
   }
 
-  const trueAreaCm2 = bestRun.placed.reduce((s, p) => s + p.areaCm2, 0);
-  const totalRollAreaCm2 = Math.max(1, bestRun.markerLengthCm * rollWidthCm);
+  // Phase 2: Tail-Piece Promotion + Seeded Local Swap Metaheuristic
+  if (quality !== 'fast' && bestRun && bestRun.ordered.length > 2) {
+    const maxIters = quality === 'deep' ? 32 : 10;
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const searchModes = ['bottom', 'top', 'alt'];
+
+    for (let it = 0; it < maxIters; it++) {
+      if (nowMs() - startMs > budgetMs) break;
+      const candOrd = [...bestRun.ordered];
+
+      if (it < 8 && bestRun.placements.length > 2) {
+        // Promote rightmost (tail) piece earlier in the queue so it claims space before pockets close
+        let tailIdx = 0;
+        for (let i = 1; i < bestRun.placements.length; i++) {
+          if (bestRun.placements[i].rightX > bestRun.placements[tailIdx].rightX) tailIdx = i;
+        }
+        const tailItem = bestRun.placements[tailIdx].item;
+        const curPos = candOrd.indexOf(tailItem);
+        if (curPos > 0) {
+          candOrd.splice(curPos, 1);
+          const targetPos = Math.min(candOrd.length, Math.floor((it / 8) * Math.min(candOrd.length, 6)));
+          candOrd.splice(targetPos, 0, tailItem);
+        }
+      } else {
+        // Perturb with 1 or 2 deterministic swaps
+        const swaps = (it % 3 === 0) ? 2 : 1;
+        for (let s = 0; s < swaps; s++) {
+          const i = Math.floor(rand() * candOrd.length);
+          const j = Math.floor(rand() * candOrd.length);
+          const tmp = candOrd[i];
+          candOrd[i] = candOrd[j];
+          candOrd[j] = tmp;
+        }
+      }
+
+      const ym = searchModes[it % searchModes.length];
+      recordIfBetter(
+        evaluateOrdering(candOrd, ym, 2, 2, bestRun.maxUsedX),
+        `search-${ym}`
+      );
+    }
+  }
+
+  // Phase 3: Post-Placement Fine 1-Pixel (0.5cm) Compaction ("Shake & Squeeze")
+  if (quality !== 'fast' && bestRun) {
+    const compacted = compactWinningRun(bestRun);
+    if (compacted.maxUsedX < bestRun.maxUsedX) {
+      bestRun = { ...compacted, strategyLabel: `${bestRun.strategyLabel}+compact` };
+    }
+  }
+
+  // Unpack final placements into individual real pattern pieces
+  const placed = [];
+  for (const pl of (bestRun ? bestRun.placements : [])) {
+    if (pl.item.isPair && pl.variant.isPair) {
+      for (const ch of pl.variant.children) {
+        placed.push({
+          pattern: pl.item.pattern,
+          xCm: (pl.fx + ch.ox) / res,
+          yCm: (pl.fy + ch.oy) / res,
+          angle: ch.angle,
+          areaCm2: pl.item.singleArea
+        });
+      }
+    } else {
+      placed.push({
+        pattern: pl.item.pattern,
+        xCm: pl.fx / res,
+        yCm: pl.fy / res,
+        angle: pl.variant.angle,
+        areaCm2: pl.item.area
+      });
+    }
+  }
+
+  const markerLengthCm = Math.max(0, ((bestRun ? bestRun.maxUsedX : 0) / res) - spacingCm / 2);
+  const trueAreaCm2 = placed.reduce((s, p) => s + p.areaCm2, 0);
+  const totalRollAreaCm2 = Math.max(1, markerLengthCm * rollWidthCm);
   const utilization = Math.min(99, (trueAreaCm2 / totalRollAreaCm2) * 100);
   const waste = Math.max(0, 100 - utilization);
 
   return {
     mode, groupKey, label, rollWidthCm, usableW, selvageCm,
-    placed: bestRun.placed,
-    markerLengthCm: bestRun.markerLengthCm,
-    totalRollLengthCm: bestRun.markerLengthCm * layers,
+    placed,
+    markerLengthCm,
+    totalRollLengthCm: markerLengthCm * layers,
     layers, setsSummary, unitsCut: totalUnitsCut,
     trueAreaCm2, utilization, waste,
-    unfitCount: matchingPatterns.filter(p => p.heightCm > usableW).length
+    unfitCount: matchingPatterns.filter(p => p.heightCm > usableW).length,
+    strategyUsed: bestRun ? bestRun.strategyLabel : 'standard'
   };
 }

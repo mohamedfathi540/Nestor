@@ -1,16 +1,16 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261213';
-import { nestBatch } from './nesting-engine.js?v=20261213';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261213';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261213';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, getOrderItem, getMaterialObj } from './state.js?v=20261214';
+import { nestBatch } from './nesting-engine.js?v=20261214';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261213';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261213';
-import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261213';
+} from './renderer.js?v=20261214';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214';
+import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214';
 
 let editingMaterialName = null;
 let deleteMaterialConfirmPending = false;
@@ -375,7 +375,17 @@ function bindEvents() {
   document.getElementById('in-cost-meter').addEventListener('change', e => { state.costPerMeter = Math.max(0, parseFloat(e.target.value) || 0); runAndRenderNesting(); });
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
-  document.getElementById('btn-run-nest').addEventListener('click', () => { renderGroupPills(); runAndRenderNesting(); showToast('Marker optimized'); });
+  document.getElementById('btn-run-nest').addEventListener('click', () => {
+    const prevLen = state.lastResult?.markerLengthCm || 0;
+    renderGroupPills();
+    const res = runAndRenderNesting('deep');
+    const savedCm = prevLen > 0 ? prevLen - res.markerLengthCm : 0;
+    if (savedCm >= 0.4) {
+      showToast(`Deep Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util (saved ${savedCm.toFixed(1)} cm/layer!)`);
+    } else {
+      showToast(`Deep Optimal Nesting: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util`);
+    }
+  });
 
   document.getElementById('btn-export-svg').addEventListener('click', () => exportSVG(showToast));
   document.getElementById('btn-export-dxf').addEventListener('click', () => exportDXF(showToast));
@@ -552,7 +562,7 @@ function bindEvents() {
     let sim;
     try {
       state.orderItems = tempOrders;
-      sim = nestBatch(mode, groupKey, wCm, state.selvageCm, state.spacingCm, truePoly, allow180);
+      sim = nestBatch(mode, groupKey, wCm, state.selvageCm, state.spacingCm, truePoly, allow180, { quality: 'fast' });
     } finally {
       state.orderItems = savedOrders;
     }

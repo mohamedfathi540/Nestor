@@ -114,54 +114,68 @@ def nest_batch_python(
 
     mask_cache = {}
     for p in matching:
-        angles = [0, 180] if (allow_180_global and p.get("allow180", True)) else [0]
+        can_flip = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
+        angles = [0, 180] if can_flip else [0]
         mask_cache[p["id"]] = [(ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, true_poly)) for ang in angles]
 
-    # Run 3 deterministic heuristics + 3 randomized swap permutations for tighter server packing
+    # Run diverse deterministic heuristics + randomized swap permutations with wall-hugging
     orderings = [
-        sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"])),
-        sorted(instances, key=lambda it: -it["area"]),
-        sorted(instances, key=lambda it: (-it["pattern"]["widthCm"], -it["pattern"]["heightCm"])),
+        ("bottom", sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"]))),
+        ("top", sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"]))),
+        ("alt", sorted(instances, key=lambda it: -it["area"])),
+        ("bottom", sorted(instances, key=lambda it: (-it["pattern"]["widthCm"], -it["pattern"]["heightCm"]))),
+        ("alt", sorted(instances, key=lambda it: -(it["pattern"]["widthCm"] * it["pattern"]["heightCm"]))),
     ]
     rng = random.Random(42)
-    base_ord = list(orderings[1])
-    for _ in range(3):
+    base_ord = list(orderings[2][1])
+    for idx_r in range(3):
         cand = list(base_ord)
         if len(cand) > 2:
             for _ in range(min(4, len(cand) // 2)):
                 i, j = rng.sample(range(len(cand)), 2)
                 cand[i], cand[j] = cand[j], cand[i]
-        orderings.append(cand)
+        orderings.append((("bottom", "top", "alt")[idx_r], cand))
 
     max_grid_w = max(400, int(math.ceil(sum(it["pattern"]["widthCm"] + spacing_cm for it in instances) * res)) + 160)
     best_placed = []
     best_len_cm = float("inf")
 
-    for ordered in orderings:
+    for y_mode, ordered in orderings:
         grid = np.zeros((grid_h, max_grid_w), dtype=np.uint8)
         placed = []
         max_used_x = 0
 
-        for item in ordered:
+        for idx_i, item in enumerate(ordered):
             variants = mask_cache[item["pattern"]["id"]]
+            top_down = (y_mode == "top") or (y_mode == "alt" and (idx_i % 2 == 1))
             best_spot = None
             for ang, pw, ph, mask in variants:
                 if ph > grid_h:
                     continue
                 limit_x = min(max_grid_w - pw - 1, max_used_x + pw + 4)
                 found = False
+                y_range = range(grid_h - ph, -1, -2) if top_down else range(0, grid_h - ph + 1, 2)
                 for gx in range(0, limit_x + 1, 2):
-                    if best_spot and gx + pw >= best_spot[2]:
+                    if best_spot and gx + pw > best_spot[2] + 2:
                         break
-                    for gy in range(0, grid_h - ph + 1, 2):
+                    for gy in y_range:
                         if not np.any(grid[gy:gy + ph, gx:gx + pw] & mask):
                             fx, fy = gx, gy
                             while fx > 0 and not np.any(grid[fy:fy + ph, fx - 1:fx - 1 + pw] & mask):
                                 fx -= 1
-                            while fy > 0 and not np.any(grid[fy - 1:fy - 1 + ph, fx:fx + pw] & mask):
-                                fy -= 1
+                            if not top_down:
+                                while fy > 0 and not np.any(grid[fy - 1:fy - 1 + ph, fx:fx + pw] & mask):
+                                    fy -= 1
+                            else:
+                                while fy < grid_h - ph and not np.any(grid[fy + 1:fy + 1 + ph, fx:fx + pw] & mask):
+                                    fy += 1
+                            while fx > 0 and not np.any(grid[fy:fy + ph, fx - 1:fx - 1 + pw] & mask):
+                                fx -= 1
                             right_x = fx + pw
-                            if best_spot is None or right_x < best_spot[2] or (right_x == best_spot[2] and fy < best_spot[1]):
+                            new_max = max(max_used_x, right_x)
+                            best_max = max(max_used_x, best_spot[2]) if best_spot else 10**9
+                            better_y = (fy > best_spot[1]) if top_down else (fy < best_spot[1])
+                            if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and better_y):
                                 best_spot = (fx, fy, right_x, ang, pw, ph, mask)
                             found = True
                             break
