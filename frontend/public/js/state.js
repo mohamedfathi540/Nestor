@@ -26,6 +26,7 @@ export const state = {
   allow180Global: true,
   allow90Global: false,
   groupByProduct: true,
+  largePartsAtEdges: false,
   aiControlMode: 'controlled',
   lastResult: null,
   optChart: null,
@@ -102,6 +103,7 @@ export function saveUiSession() {
     allow180Global: Boolean(state.allow180Global),
     allow90Global: Boolean(state.allow90Global),
     groupByProduct: Boolean(state.groupByProduct),
+    largePartsAtEdges: Boolean(state.largePartsAtEdges),
     aiControlMode: state.aiControlMode === 'full' ? 'full' : 'controlled',
   };
   try {
@@ -165,6 +167,7 @@ export function loadUiSession() {
     if (typeof saved.allow180Global === 'boolean') state.allow180Global = saved.allow180Global;
     if (typeof saved.allow90Global === 'boolean') state.allow90Global = saved.allow90Global;
     if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
+    if (typeof saved.largePartsAtEdges === 'boolean') state.largePartsAtEdges = saved.largePartsAtEdges;
     if (saved.aiControlMode === 'full' || saved.aiControlMode === 'controlled') {
       state.aiControlMode = saved.aiControlMode;
     }

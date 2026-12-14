@@ -1,6 +1,6 @@
 import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214b';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214c';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214k';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
 import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214c';
 import {
@@ -385,6 +385,7 @@ function bindEvents() {
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-group-product')?.addEventListener('change', e => { state.groupByProduct = e.target.checked; runAndRenderNesting(); });
+  document.getElementById('chk-large-edges')?.addEventListener('change', e => { state.largePartsAtEdges = e.target.checked; runAndRenderNesting(); });
 
   document.getElementById('btn-stop-nest')?.addEventListener('click', () => {
     nestStopRequested = true;
@@ -703,7 +704,8 @@ function bindEvents() {
       sim = nestBatch(mode, groupKey, wCm, selvCm, gapCm, truePoly, allow180, {
         quality: 'fast',
         allow90Global: state.allow90Global,
-        groupByProduct: state.groupByProduct
+        groupByProduct: state.groupByProduct,
+        largePartsAtEdges: state.largePartsAtEdges
       });
     } finally {
       state.orderItems = savedOrders;
@@ -1375,6 +1377,7 @@ async function init() {
     const allow180El = document.getElementById('chk-allow-180');
     const allow90El = document.getElementById('chk-allow-90');
     const groupEl = document.getElementById('chk-group-product');
+    const largeEdgesEl = document.getElementById('chk-large-edges');
     if (widthEl) widthEl.value = String(state.rollWidthCm);
     if (selvEl) selvEl.value = String(state.selvageCm);
     if (gapEl) gapEl.value = String(state.spacingCm);
@@ -1383,6 +1386,7 @@ async function init() {
     if (allow180El) allow180El.checked = Boolean(state.allow180Global);
     if (allow90El) allow90El.checked = Boolean(state.allow90Global);
     if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
+    if (largeEdgesEl) largeEdgesEl.checked = Boolean(state.largePartsAtEdges);
   }
   syncRollLabels();
   renderOrderInputs();

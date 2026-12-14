@@ -278,6 +278,7 @@ function buildMatedOppositePairs(v0, v180, gridH) {
 function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, options = {}) {
   const allow90Global = typeof options.allow90Global === 'boolean' ? options.allow90Global : Boolean(state.allow90Global);
   const groupByProduct = typeof options.groupByProduct === 'boolean' ? options.groupByProduct : (state.groupByProduct !== false);
+  const largePartsAtEdges = typeof options.largePartsAtEdges === 'boolean' ? options.largePartsAtEdges : Boolean(state.largePartsAtEdges);
   const usableW = Math.max(10, rollWidthCm - 2 * selvageCm);
   const res = 2; // 0.5 cm grid precision
   const gridH = Math.floor(usableW * res);
@@ -436,6 +437,12 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   const distinctProducts = new Set(instances.map(it => it.pattern.product));
   const useProductGrouping = Boolean(groupByProduct && distinctProducts.size > 1);
 
+  // Compute area threshold separating large main panels (placed along top/bottom roll edges) from smaller interior parts
+  const sortedAreas = instances.map(it => it.area).sort((a, b) => a - b);
+  const largeAreaThreshold = sortedAreas.length > 1
+    ? sortedAreas[Math.floor(sortedAreas.length * 0.55)]
+    : 0;
+
   const productMetrics = new Map();
   for (const inst of instances) {
     const prod = inst.pattern.product;
@@ -578,15 +585,25 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     let bestSpot = null;
     const topDown = yMode === 'top' || (yMode === 'alt' && (idx & 1) === 1);
     const prodAnchor = (useProductGrouping && prodStats) ? prodStats.get(item.pattern.product) : null;
+    const isLargeEdgePart = Boolean(largePartsAtEdges && largeAreaThreshold > 0 && item.area >= largeAreaThreshold);
 
     const considerSpot = (fx, fy, v, maxGy, tiePref) => {
       const rightX = fx + v.pw;
       const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
-      if (prodAnchor) {
-        const cx = fx + v.pw * 0.5;
-        const cy = fy + v.ph * 0.5;
-        const dist = Math.abs(cx - prodAnchor.avgX) + 0.45 * Math.abs(cy - prodAnchor.avgY);
-        const score = newMaxX * 2.2 + rightX * 0.15 + dist * 0.42;
+      const edgeDist = Math.min(fy, maxGy - fy);
+      const centerDist = Math.abs(fy - maxGy * 0.5);
+      if (prodAnchor || largePartsAtEdges) {
+        let score = newMaxX * 2.2 + rightX * 0.15;
+        if (prodAnchor) {
+          const cx = fx + v.pw * 0.5;
+          const cy = fy + v.ph * 0.5;
+          const dist = Math.abs(cx - prodAnchor.avgX) + 0.45 * Math.abs(cy - prodAnchor.avgY);
+          score += dist * 0.42;
+        }
+        if (largePartsAtEdges) {
+          // Large parts strongly hug top/bottom roll edges; smaller parts gently prefer the center channel
+          score += isLargeEdgePart ? (edgeDist * 1.9) : (centerDist * 0.18);
+        }
         if (!bestSpot || score < bestSpot.score) {
           bestSpot = { fx, fy, rightX, score, variant: v };
         }
@@ -604,17 +621,24 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     };
 
     const scanWindow = (v, startX, endX, maxGy) => {
-      if (yMode === 'bestY' || prodAnchor) {
+      if (yMode === 'bestY' || prodAnchor || isLargeEdgePart) {
         let foundAtX = false;
         for (let gx = startX; gx <= endX && !foundAtX; gx += xStep) {
-          if (!prodAnchor && bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+          if (!prodAnchor && !isLargeEdgePart && bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
           for (let gy = 0; gy <= maxGy; gy += yStep) {
             if (!collides(v, gx, gy)) {
               let fx = gx;
               const minSlideX = prodAnchor ? Math.max(0, startX) : 0;
               while (fx > minSlideX && !collides(v, fx - 1, gy)) fx--;
               let fy = gy;
-              if (!topDown) {
+              if (isLargeEdgePart) {
+                // Slide large parts flush against whichever roll edge (top or bottom) is closer
+                if (fy <= maxGy - fy) {
+                  while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
+                } else {
+                  while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
+                }
+              } else if (!topDown) {
                 while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
               } else {
                 while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
