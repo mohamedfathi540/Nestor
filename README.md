@@ -5,12 +5,12 @@ Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitizati
 ## Features
 
 ### Core
-- **2D Irregular Polygon Nesting** — Packs true-shape pattern polygons with bitmask-accelerated collision checks, 0°/90°/180° rotation rules, opposite-pair interlocking, and same-product grouping.
+- **2D Irregular Polygon Nesting** — Packs true-shape pattern polygons with bitmask-accelerated collision checks, 0°/90°/180° rotation rules, opposite-pair interlocking, same-product grouping, and an optional **Place Large Parts at Roll Edges** mode.
 - **Products Grid & Parts Detail View** — Organizes pattern parts under parent product cards with custom compressed cover photos and a dedicated per-product parts editor page.
-- **Photo Digitizer & PatternCut Studio** — Extracts clean vector polygons from pattern photos using server-side OpenCV contour detection plus an interactive multi-part cutter, background cleaner, and ruler calibrator.
+- **Universal Photo Digitizer & PatternCut Studio** — Automatically detects pattern pieces from any image type (digital/colored-background sewing sheets, black-on-white CAD/PDF line art, transparent PNGs, and camera photos) using border-seeded flood-fill, OpenCV contours, and an interactive ruler calibrator.
 - **Roll Width Optimizer & Order Report** — Benchmarks roll widths (130–200 cm) with Chart.js cost/waste comparisons and exports production markers as SVG, DXF, and CSV.
-- **Gemini AI Assistants** — Provides AI Vision pattern label reading, waste-reduction strategy recommendations (`Perfect Nest`), and Arabic/English natural-language order parsing.
-- **Multi-User Workspace Isolation** — Stores materials, patterns, orders, and product cover images scoped strictly by `user_id` in SQLite with cascading account deletion.
+- **Gemini AI Assistants (Controlled & Full Control)** — Provides AI Vision pattern label reading, Arabic/English order parsing, and **AI Perfect Nest** in two modes: **Controlled** (stacking/interlocking only with Roll Width, Sets/Lay, Layers, Selvage, Blade Gap, and 90° Rotation strictly locked) or **Full Control** (also optimizes Roll Width, Sets/Lay, Selvage, and Blade Gap while keeping 90° Rotation locked).
+- **Multi-User Workspace Isolation & Session Buffer** — Stores materials, patterns, orders, and product cover images scoped strictly by `user_id` in SQLite, and preserves your active tab, selected product/material, roll settings, and PatternCut Studio photo across browser refreshes.
 
 ### Security
 - **JWT Bearer Authentication** — Issues HS256-signed access tokens with explicit UTC expiration (`JWT_EXPIRE_MINUTES`) and server-side user verification on every protected request.
@@ -158,8 +158,8 @@ python3 -m http.server 5185 --bind 127.0.0.1
 ### Frontend (Recommended)
 1. **Register & Verify** — Create an account at `/register`, verify your email via `/verify-email?token=...`, and sign in at `/login`.
 2. **Products & Digitizer** — Browse your products in the visual card grid, upload a cover photo for each product, click any product card to open its dedicated parts page, or extract new parts from photos.
-3. **PatternCut Studio** — Open `/pattern-cutter.html` to extract multiple parts from a single photo, clean artifacts, calibrate real-world dimensions with a ruler, and push parts directly into Nestor.
-4. **Marker Nesting** — Configure roll width, selvage, spacing, and rotation rules, run live nesting (or AI Perfect Nest), inspect piece coordinates, and export markers to SVG, DXF, or CSV.
+3. **PatternCut Studio** — Open `/pattern-cutter.html` and drop any pattern photo, digital sewing sheet, or line drawing directly onto the upload screen; Auto mode extracts all parts cleanly, lets you calibrate dimensions with a ruler, preserves your loaded session across refreshes, and pushes parts directly into Nestor.
+4. **Marker Nesting** — Configure roll width, selvage, spacing, rotation rules, **Keep Same-Product Parts Together**, and **Place Large Parts at Roll Edges**; choose **Controlled** or **Full Control** mode for AI Perfect Nest, inspect piece coordinates, and export markers to SVG, DXF, or CSV.
 5. **Roll Width Optimizer & Order Report** — Compare utilization and fabric cost across roll widths and export complete order consumption reports.
 6. **Account & Security** — Click your email in the top bar to review your session, sign out, or permanently delete your account and all associated workspace data.
 
@@ -214,6 +214,8 @@ Nestor/
 │   │   ├── login.html              # Sign-in page with unverified-email resend UX
 │   │   ├── register.html           # Registration page with client-side password validation
 │   │   ├── verify-email.html       # Email verification token landing page
+│   │   ├── logo.png                # Custom full-bleed Nestor brand logo (256x256)
+│   │   ├── favicon.png             # Custom Nestor browser tab favicon (64x64)
 │   │   ├── css/
 │   │   │   └── styles.css          # Custom styles & dark-mode theme overrides
 │   │   └── js/
@@ -364,6 +366,11 @@ node --check frontend/public/js/auth.js \
 
 | Date | Change | Details |
 | --- | --- | --- |
+| 2026-12-14 | **Place Large Parts at Roll Edges** | Added a nesting option (`#chk-large-edges`) that slides large main panels flush against the top and bottom selvage edges while nesting smaller parts in the center channel. |
+| 2026-12-14 | **Persistent UI Session Buffer** | Added user-scoped session persistence across refreshes for active tab, product detail view, selected product/material, roll controls, and PatternCut Studio's uploaded photo (IndexedDB). |
+| 2026-12-14 | **AI Controlled vs. Full Control Modes** | Added a **Controlled / Full Control** mode toggle next to AI Perfect Nest so users can lock Roll Width, Sets/Lay, Layers, Selvage, and Blade Gap or allow AI to optimize them (with 90° Rotation always locked). |
+| 2026-12-14 | **Universal Pattern Detection & Upload-First Studio** | Upgraded PatternCut Studio and the OpenCV digitizer with Auto multi-mode detection (digital/colored backgrounds, black-on-white CAD line art, transparent PNGs, and camera photos) and removed the demo preload in favor of a direct upload screen. |
+| 2026-12-14 | **Custom Branding & UI Polish** | Installed full-bleed custom `logo.png` and `favicon.png` across all pages, fixed dark-mode alert contrast, widened the navbar to eliminate scrolling/truncation, and cleaned up generic placeholders. |
 | 2026-12-14 | **Products Grid & Cover Photos** | Converted the Products & Parts tab into a visual card grid with compressed cover photo uploads, per-user SQLite persistence (`product_covers`), and a dedicated product parts detail page. |
 | 2026-12-14 | **Full-Stack Auth & Data Isolation** | Added JWT authentication, bcrypt hashing, Brevo email verification, SlowAPI rate limiting, `/login` / `/register` / `/verify-email` pages, account deletion, and strict `user_id` database scoping. |
 | 2026-12-14 | **Project Rebrand to Nestor** | Renamed the application, containers, and UI branding to Nestor. |
