@@ -1,16 +1,17 @@
 # Nestor
 
-Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitization platform built with FastAPI, OpenCV, Shapely, SQLite, and modular ES-Module JavaScript. It enables garment and upholstery workshops to digitize cardboard pattern photos, organize products with cover images, optimize cutting layouts across roll widths, and isolate every user's workspace behind JWT authentication and email verification.
+Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitization platform built with FastAPI, Rust-powered Sparrow (`jagua-rs`), OpenCV, Shapely, SQLite, and modular ES-Module JavaScript. It enables garment and upholstery workshops to digitize pattern photos, manage fabric material profiles with yield-based weight costing, optimize cutting layouts across roll widths, export 1:1 solo or merged cutting files, and isolate every user's workspace behind JWT authentication and email verification.
 
 ## Features
 
 ### Core
-- **2D Irregular Polygon Nesting** — Packs true-shape pattern polygons with bitmask-accelerated collision checks, 0°/90°/180° rotation rules, opposite-pair interlocking, same-product grouping, and an optional **Place Large Parts at Roll Edges** mode.
-- **Products Grid & Parts Detail View** — Organizes pattern parts under parent product cards with custom compressed cover photos and a dedicated per-product parts editor page.
+- **Dual-Engine 2D Irregular Polygon Nesting** — Runs server-side **Sparrow (`jagua-rs`)** continuous-geometry async nesting jobs alongside an instant browser bitmask LNS engine, supporting 0°/90°/180°/arbitrary rotation rules, opposite-pair interlocking, same-product grouping, and **Place Large Parts at Roll Edges**.
+- **Dedicated Materials Catalog & Linked GSM ⇄ m/kg Costing** — Gives every fabric its own profile with photo, specifications (composition, GSM, stretch, supplier, notes), color swatches, a live **Quick Layer Weight & Cost Estimator**, and bidirectional **GSM (`g/m²`) ⇄ Meters/kg (`m/kg`)** yield-based weight costing (`1-Layer Weight = Marker Length ÷ m/kg`).
+- **Products Grid, Parts Detail & 1:1 Solo Export** — Organizes pattern parts under parent product cards with compressed cover photos, a dedicated parts editor page, and **1:1 Solo Part** exports (exact cm SVG with a 5 cm calibration bar, AutoCAD R12 mm DXF, direct 1:1 Print/PDF, batch solo SVGs, and PNG sheets).
 - **Universal Photo Digitizer & PatternCut Studio** — Automatically detects pattern pieces from any image type (digital/colored-background sewing sheets, black-on-white CAD/PDF line art, transparent PNGs, and camera photos) using border-seeded flood-fill, OpenCV contours, and an interactive ruler calibrator.
-- **Roll Width Optimizer & Order Report** — Benchmarks roll widths (130–200 cm) with Chart.js cost/waste comparisons and exports production markers as SVG, DXF, and CSV.
+- **Roll Width Optimizer, Labeled Markers & Order Report** — Benchmarks roll widths (130–200 cm) with weight-scaled Chart.js cost/waste comparisons, renders product number + part name labels in both preview and 1:1 SVG exports, and exports CSV consumption reports.
 - **Gemini AI Assistants (Controlled & Full Control)** — Provides AI Vision pattern label reading, Arabic/English order parsing, and **AI Perfect Nest** in two modes: **Controlled** (stacking/interlocking only with Roll Width, Sets/Lay, Layers, Selvage, Blade Gap, and 90° Rotation strictly locked) or **Full Control** (also optimizes Roll Width, Sets/Lay, Selvage, and Blade Gap while keeping 90° Rotation locked).
-- **Multi-User Workspace Isolation & Session Buffer** — Stores materials, patterns, orders, and product cover images scoped strictly by `user_id` in SQLite, and preserves your active tab, selected product/material, roll settings, and PatternCut Studio photo across browser refreshes.
+- **Multi-User Isolation & Full Session Persistence** — Scopes all materials, patterns, orders, and covers by `user_id` in SQLite, preserves your active tab, product/material selection, roll controls, **final nesting result**, and PatternCut Studio photo across refreshes, and keeps your active nest intact when toggling Dark/Light mode.
 
 ### Security
 - **JWT Bearer Authentication** — Issues HS256-signed access tokens with explicit UTC expiration (`JWT_EXPIRE_MINUTES`) and server-side user verification on every protected request.
@@ -30,20 +31,20 @@ Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitizati
 flowchart TB
     subgraph Frontend["Frontend Layer (Nginx, Vanilla ES Modules, Tailwind)"]
         AuthPages["Auth Pages (/login, /register, /verify-email)"]
-        AppUI["Nestor Workspace (index.html, app.js, renderer.js)"]
+        AppUI["Nestor Workspace (index.html, app.js, renderer.js, materials-view.js)"]
         CutterUI["PatternCut Studio (pattern-cutter.html)"]
-        AuthClient["Auth Store and API Client (auth.js, state.js)"]
+        AuthClient["Auth, State and Costing (auth.js, state.js, cost-calculator.js)"]
     end
 
     subgraph Proxy["Reverse Proxy (Nginx 1.27 Alpine)"]
         Nginx["Nginx Gateway (:8085)"]
     end
 
-    subgraph Backend["Backend Services (FastAPI, Python 3.11)"]
+    subgraph Backend["Backend Services (FastAPI, Python 3.11, Rust Sparrow)"]
         AuthRoutes["Auth Routes (/api/v1/auth, SlowAPI)"]
-        ProtectedRoutes["Protected API Routes (/api/state, /nest, /digitize, /ai)"]
+        ProtectedRoutes["Protected API Routes (/api/state, /nest, /nest/jobs, /digitize, /ai)"]
         AuthCtrl["AuthController (JWT HS256, bcrypt, Brevo)"]
-        Engines["Nesting and CV Engines (nester.py, digitizer.py)"]
+        Engines["Nesting and CV Engines (sparrow_engine.py, nest_jobs.py, nester.py, digitizer.py)"]
         AIMod["AI Assistant (ai_assistant.py)"]
         UserRepo["UserModel Repository (user_model.py)"]
     end
@@ -157,11 +158,12 @@ python3 -m http.server 5185 --bind 127.0.0.1
 
 ### Frontend (Recommended)
 1. **Register & Verify** — Create an account at `/register`, verify your email via `/verify-email?token=...`, and sign in at `/login`.
-2. **Products & Digitizer** — Browse your products in the visual card grid, upload a cover photo for each product, click any product card to open its dedicated parts page, or extract new parts from photos.
-3. **PatternCut Studio** — Open `/pattern-cutter.html` and drop any pattern photo, digital sewing sheet, or line drawing directly onto the upload screen; Auto mode extracts all parts cleanly, lets you calibrate dimensions with a ruler, preserves your loaded session across refreshes, and pushes parts directly into Nestor.
-4. **Marker Nesting** — Configure roll width, selvage, spacing, rotation rules, **Keep Same-Product Parts Together**, and **Place Large Parts at Roll Edges**; choose **Controlled** or **Full Control** mode for AI Perfect Nest, inspect piece coordinates, and export markers to SVG, DXF, or CSV.
-5. **Roll Width Optimizer & Order Report** — Compare utilization and fabric cost across roll widths and export complete order consumption reports.
-6. **Account & Security** — Click your email in the top bar to review your session, sign out, or permanently delete your account and all associated workspace data.
+2. **Materials Catalog** — Open the **Materials** tab to manage each fabric's photo, specifications (composition, GSM, stretch, supplier, notes), color swatches, **Meters/kg ⇄ GSM** yield, and cost per kg, or preview weights with the **Quick Layer Weight Estimator**.
+3. **Products & Digitizer** — Browse products in the card grid, upload cover photos, click any product to open its dedicated parts page, edit shapes, or extract any part individually at **1:1 scale** (`1:1 SVG`, `1:1 DXF`, `1:1 Print`, `1:1 Solo SVGs`, or PNG).
+4. **PatternCut Studio** — Open `/pattern-cutter.html` and drop any pattern photo, digital sewing sheet, or line drawing directly onto the upload screen; Auto mode extracts all parts cleanly, lets you calibrate dimensions with a ruler, preserves your session across refreshes, and pushes parts directly into Nestor.
+5. **Marker Nesting** — Choose **Sparrow** (Fast/Max) or **Browser** nesting, configure roll width, linked **m/kg ⇄ GSM**, cost/kg, selvage, spacing, **Keep Same-Product Parts Together**, and **Place Large Parts at Roll Edges**; run **AI Perfect Nest** in **Controlled** or **Full Control** mode, and export labeled 1:1 SVG, DXF, or CSV markers (final nest results persist across refreshes).
+6. **Roll Width Optimizer & Order Report** — Compare utilization, total roll meters, total weight (kg), and weight-based cost across roll widths and export full order consumption reports.
+7. **Account & Security** — Click your email in the top bar to review your session, sign out, or permanently delete your account and all associated workspace data.
 
 ### API Endpoints
 
@@ -179,9 +181,10 @@ python3 -m http.server 5185 --bind 127.0.0.1
 4. **Save User Workspace** via `PUT /api/state`
 5. **Clear User Workspace** via `POST /api/reset`
 6. **Digitize Pattern Photo (OpenCV)** via `POST /api/digitize`
-7. **Run Server-Side Nesting (Shapely)** via `POST /api/nest`
-8. **AI Pattern Vision Reader** via `POST /api/ai/read-pattern`
-9. **AI Waste Advisor / Perfect Nest / Order Parser** via `POST /api/ai/advise-waste`, `POST /api/ai/perfect-nest`, and `POST /api/ai/parse-order`
+7. **Run Server-Side Nesting (Shapely / Sparrow)** via `POST /api/nest`
+8. **Async Sparrow Nesting Jobs** via `POST /api/nest/jobs`, `GET /api/nest/jobs/{job_id}`, and `DELETE /api/nest/jobs/{job_id}`
+9. **AI Pattern Vision Reader** via `POST /api/ai/read-pattern`
+10. **AI Waste Advisor / Perfect Nest / Order Parser** via `POST /api/ai/advise-waste`, `POST /api/ai/perfect-nest`, and `POST /api/ai/parse-order`
 
 ## Project Structure
 
@@ -190,10 +193,12 @@ Nestor/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                 # FastAPI app, CORS, security headers, public & protected routers
-│   │   ├── config.py               # Pydantic BaseSettings (.env loader & JWT secret guard)
-│   │   ├── database.py             # SQLite schema, user-scoped state CRUD, one-time migration
-│   │   ├── nester.py               # Shapely + NumPy 2D polygon nesting engine
-│   │   ├── digitizer.py            # OpenCV contour & polygon extraction from photos
+│   │   ├── config.py               # Pydantic BaseSettings (.env loader, JWT guard & Sparrow config)
+│   │   ├── database.py             # SQLite schema, user-scoped state CRUD & idempotent migrations
+│   │   ├── sparrow_engine.py       # Rust Sparrow (jagua-rs) continuous-geometry nesting adapter
+│   │   ├── nest_jobs.py            # Async background nesting job manager & status polling
+│   │   ├── nester.py               # Shapely + NumPy 2D polygon nesting engine & Sparrow fallback
+│   │   ├── digitizer.py            # OpenCV universal contour & polygon extractor from photos/diagrams
 │   │   ├── ai_assistant.py         # Gemini AI Vision, Waste Advisor, Perfect Nest & Order Parser
 │   │   ├── controllers/
 │   │   │   └── auth_controller.py  # JWT, bcrypt, Brevo email sender, get_current_user dependency
@@ -202,14 +207,17 @@ Nestor/
 │   │   ├── routes/
 │   │   │   └── auth.py             # Rate-limited /api/v1/auth/* endpoints
 │   │   └── schemas/
-│   │       └── auth_schemas.py     # Pydantic request/response models for auth
+│   │       ├── auth_schemas.py     # Pydantic request/response models for auth
+│   │       └── nest_schemas.py     # Pydantic schemas for Sparrow async nesting jobs
+│   ├── tests/
+│   │   └── test_sparrow_engine.py  # Unit tests for Sparrow engine geometry & job integration
 │   ├── seed/                       # Initial seed JSON templates (materials, products, orders)
 │   ├── data/                       # Local SQLite database directory (gitignored)
 │   ├── requirements.txt            # Python backend dependencies
-│   └── Dockerfile                  # Python 3.11-slim backend container image
+│   └── Dockerfile                  # Multi-stage Rust Sparrow + Python 3.11-slim backend image
 ├── frontend/
 │   ├── public/
-│   │   ├── index.html              # Main Nestor workspace shell & modals
+│   │   ├── index.html              # Main Nestor workspace shell (Nesting, Products, Materials, Optimizer, Report)
 │   │   ├── pattern-cutter.html     # PatternCut Studio multi-part extractor & calibrator
 │   │   ├── login.html              # Sign-in page with unverified-email resend UX
 │   │   ├── register.html           # Registration page with client-side password validation
@@ -220,20 +228,22 @@ Nestor/
 │   │   │   └── styles.css          # Custom styles & dark-mode theme overrides
 │   │   └── js/
 │   │       ├── auth.js             # Auth store (nestor-auth), Bearer apiFetch & 401 guard
-│   │       ├── state.js            # User-scoped workspace state & backend sync
-│   │       ├── app.js              # Main UI event bindings, AI workflows & account controls
-│   │       ├── renderer.js         # Products grid, parts detail view, SVG marker & charts
-│   │       ├── nesting-engine.js   # Client-side bitmask 2D nesting engine
+│   │       ├── state.js            # User-scoped state, UI session buffer & last-nest persistence
+│   │       ├── cost-calculator.js  # Yield-based weight/cost & bidirectional GSM <-> m/kg math
+│   │       ├── materials-view.js   # Materials catalog grid, profile editor, colors, specs & estimator
+│   │       ├── app.js              # Main UI event bindings, Sparrow polling, AI workflows & account controls
+│   │       ├── renderer.js         # Products grid, parts detail, labeled SVG marker & charts
+│   │       ├── nesting-engine.js   # Client-side bitmask 2D nesting engine & arbitrary-angle transforms
 │   │       ├── digitizer.js        # Client-side photo threshold & polygon preview
 │   │       ├── part-editor.js      # Interactive polygon cleanup & brush editor
 │   │       ├── part-sources.js     # IndexedDB source photo cache
-│   │       └── exporters.js        # SVG, DXF, and CSV export generators
-│   ├── nginx.conf                  # Production Nginx config (static files + /api proxy)
+│   │       └── exporters.js        # 1:1 solo & merged SVG/DXF/Print, PNG sheets & CSV exporters
+│   ├── nginx.conf                  # Production Nginx config (static files, 180s /api proxy & auth routes)
 │   └── Dockerfile                  # Nginx 1.27-alpine frontend container image
 ├── Docker/
 │   ├── docker-compose.dev.yml      # Hybrid dev Nginx reverse proxy container
 │   └── Nginx/
-│       └── Default.dev.conf        # Dev Nginx routing to host backend/frontend ports
+│       └── Default.dev.conf        # Dev Nginx routing (180s timeout) to host backend/frontend ports
 ├── docker-compose.yml              # Production multi-container stack (+ optional cloudflared)
 ├── dev.sh                          # One-command hybrid dev startup script
 ├── dev-stop.sh                     # Clean teardown script for hybrid dev services
@@ -255,6 +265,8 @@ See [`.env.example`](.env.example) for the complete list of supported variables.
 | `BREVO_API_KEY` | Optional Brevo API key for sending verification emails (skipped gracefully in dev if unset). |
 | `SENDER_EMAIL` / `SENDER_NAME` | Sender identity displayed on verification emails. |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Optional Google Gemini API key and model name (default: `gemini-2.5-flash`) for AI features. |
+| `SPARROW_BIN` | Path to the compiled Rust Sparrow (`jagua-rs`) binary (default: `/usr/local/bin/sparrow`). |
+| `SPARROW_DEFAULT_TIME_SEC` / `SPARROW_MAX_TIME_SEC` | Default (`15`s) and maximum (`120`s) runtime limits for Sparrow continuous-geometry nesting jobs. |
 | `APP_PORT` / `PORT_NGINX` | External HTTP port exposed by Nginx (default: `8085`). |
 | `PORT_BACKEND` / `PORT_FRONTEND` | Host ports used by `./dev.sh` (defaults: `8005` and `5185`). |
 | `CLOUDFLARE_TUNNEL_TOKEN` | Optional Cloudflare Zero Trust Tunnel token for HTTPS public exposure. |
@@ -294,6 +306,7 @@ When `BREVO_API_KEY` is omitted in `development` mode, Nestor skips external ema
 ### Backend
 - **Python 3.11** - Core backend runtime
 - **FastAPI 0.115** - REST API framework and OpenAPI schema generation
+- **Sparrow (`jagua-rs` / Rust)** - High-density continuous-geometry 2D nesting engine
 - **SQLite3** - Embedded relational database with foreign-key cascading and per-user tables
 - **OpenCV & NumPy** - Server-side pattern photo thresholding and contour extraction
 - **Shapely** - True-polygon 2D collision detection and nesting geometry
@@ -316,9 +329,11 @@ When `BREVO_API_KEY` is omitted in `development` mode, Nestor skips external ema
 ## Testing
 
 ### Backend Verification
-Run an end-to-end verification of authentication, email verification, and per-user data isolation using FastAPI's `TestClient`:
+Run Sparrow unit tests and verify authentication/state protection:
 
 ```bash
+PYTHONPATH=./backend ./backend/.venv/bin/python -m unittest discover -s backend/tests
+
 DB_PATH=./backend/data/nestor.db PYTHONPATH=./backend ./backend/.venv/bin/python -c '
 from fastapi.testclient import TestClient
 from app.main import app
@@ -334,10 +349,9 @@ with TestClient(app) as client:
 Validate all frontend ES modules with Node.js (if installed):
 
 ```bash
-node --check frontend/public/js/auth.js \
-  && node --check frontend/public/js/state.js \
-  && node --check frontend/public/js/renderer.js \
-  && node --check frontend/public/js/app.js
+for f in auth state cost-calculator materials-view renderer app nesting-engine exporters part-editor digitizer; do
+  node --check "frontend/public/js/${f}.js"
+done
 ```
 
 ### Debugging the Auth & State Flow
@@ -366,6 +380,10 @@ node --check frontend/public/js/auth.js \
 
 | Date | Change | Details |
 | --- | --- | --- |
+| 2026-12-15 | **Materials Catalog & Linked GSM ⇄ m/kg Yield Costing** | Added a dedicated **Materials** tab and profile view (`materials-view.js`) with photos, specs, color swatches, Quick Layer Weight Estimator, bidirectional **GSM ⇄ Meters/kg** conversion (`cost-calculator.js`), and automatic weight-based costing across Nesting, Optimizer, Order Report, AI Advisor, and CSV exports. |
+| 2026-12-15 | **Final Nest Persistence & Theme Preservation** | Persisted the final placed nesting result (Sparrow, AccuNest LNS, or AI) per user across page refreshes and fixed Dark/Light theme switching so it re-renders the current nest without resetting it. |
+| 2026-12-15 | **1:1 Solo Part Exports & Marker Part Labels** | Added `1:1 SVG` (with 5 cm ruler check), `1:1 DXF` (mm), `1:1 Print`, batch solo SVGs, and PNG part sheet exports, plus centered `Product #N` + `Part Name` labels inside both the live preview and 1:1 marker SVG. |
+| 2026-12-15 | **Sparrow (`jagua-rs`) Continuous Nesting Engine** | Integrated the Rust Sparrow nesting binary via multi-stage Docker build, async `/api/nest/jobs` endpoints, 180s Nginx proxy timeouts, arbitrary-angle polygon transforms, and unit tests (`test_sparrow_engine.py`). |
 | 2026-12-14 | **Place Large Parts at Roll Edges** | Added a nesting option (`#chk-large-edges`) that slides large main panels flush against the top and bottom selvage edges while nesting smaller parts in the center channel. |
 | 2026-12-14 | **Persistent UI Session Buffer** | Added user-scoped session persistence across refreshes for active tab, product detail view, selected product/material, roll controls, and PatternCut Studio's uploaded photo (IndexedDB). |
 | 2026-12-14 | **AI Controlled vs. Full Control Modes** | Added a **Controlled / Full Control** mode toggle next to AI Perfect Nest so users can lock Roll Width, Sets/Lay, Layers, Selvage, and Blade Gap or allow AI to optimize them (with 90° Rotation always locked). |
