@@ -86,3 +86,400 @@ export function exportFullSummaryCSV(rows, showToast) {
   downloadBlob(csv, 'full_order_fabric_consumption.csv', 'text/csv;charset=utf-8');
   showToast('Exported Full Order CSV');
 }
+
+function sanitizeFilename(name, fallback = 'pattern') {
+  const cleaned = String(name || '').trim().replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+function isSafeImageDataUrl(url) {
+  return typeof url === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
+function getSafeColor(color) {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{3,6}$/.test(color.trim()) ? color.trim() : '#2563eb';
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = getSafeColor(hex).slice(1);
+  const full = clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function fitText(ctx, text, maxWidth) {
+  const str = String(text ?? '');
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  let lo = 0;
+  let hi = str.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (ctx.measureText(str.slice(0, mid) + '…').width <= maxWidth) lo = mid;
+    else hi = mid - 1;
+  }
+  return str.slice(0, Math.max(1, lo)) + '…';
+}
+
+function loadImageSafe(dataUrl) {
+  return new Promise((resolve) => {
+    if (!isSafeImageDataUrl(dataUrl)) return resolve(null);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function downloadCanvasPng(canvas, filename) {
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (!blob) return reject(new Error('Failed to generate PNG image'));
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        resolve();
+      }, 'image/png');
+    } else {
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      resolve();
+    }
+  });
+}
+
+function drawPatternShapeInBox(ctx, pattern, boxX, boxY, boxW, boxH, strokeWidth = 2.4) {
+  const wCm = Math.max(0.5, Number(pattern.widthCm) || 1);
+  const hCm = Math.max(0.5, Number(pattern.heightCm) || 1);
+  const poly = Array.isArray(pattern.poly) && pattern.poly.length >= 3
+    ? pattern.poly
+    : [[0, 0], [1, 0], [1, 1], [0, 1]];
+
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const pt of poly) {
+    const nx = Number(pt?.[0]);
+    const ny = Number(pt?.[1]);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) continue;
+    if (nx < minX) minX = nx;
+    if (nx > maxX) maxX = nx;
+    if (ny < minY) minY = ny;
+    if (ny > maxY) maxY = ny;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    minX = 0; maxX = 1; minY = 0; maxY = 1;
+  }
+  const spanX = Math.max(0.001, maxX - minX);
+  const spanY = Math.max(0.001, maxY - minY);
+
+  // Reserve small space for dimension callouts
+  const dimMarginBottom = 20;
+  const dimMarginRight = 46;
+  const availW = Math.max(20, boxW - dimMarginRight);
+  const availH = Math.max(20, boxH - dimMarginBottom);
+
+  const scale = Math.min(availW / wCm, availH / hCm);
+  const drawW = Math.max(14, wCm * scale);
+  const drawH = Math.max(14, hCm * scale);
+  const ox = boxX + (availW - drawW) / 2;
+  const oy = boxY + (availH - drawH) / 2;
+
+  // Subtle dashed bounding box
+  ctx.save();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.strokeRect(ox, oy, drawW, drawH);
+  ctx.restore();
+
+  // Pattern polygon
+  const color = getSafeColor(pattern.color);
+  ctx.save();
+  ctx.beginPath();
+  poly.forEach((pt, idx) => {
+    const nx = Number(pt?.[0]) || 0;
+    const ny = Number(pt?.[1]) || 0;
+    const px = ox + ((nx - minX) / spanX) * drawW;
+    const py = oy + ((ny - minY) / spanY) * drawH;
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fillStyle = hexToRgba(color, 0.2);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeWidth;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // Dimension labels (Width along bottom, Height along right)
+  ctx.save();
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 12px Inter, system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(`${wCm} cm`, ox + drawW / 2, oy + drawH + 5);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${hCm} cm`, ox + drawW + 6, oy + drawH / 2);
+  ctx.restore();
+}
+
+export async function exportProductPartsPNG(productName, showToast) {
+  const parts = state.patterns.filter(p => p.product === productName);
+  if (parts.length === 0) {
+    if (showToast) showToast('No pattern parts to export');
+    return;
+  }
+
+  const dpr = 2;
+  const cols = parts.length === 1 ? 1 : (parts.length === 2 || parts.length === 4 ? 2 : 3);
+  const rows = Math.ceil(parts.length / cols);
+
+  const outerPad = 32;
+  const headerH = 88;
+  const gap = 24;
+  const cardW = cols === 1 ? 580 : 420;
+  const cardH = 380;
+
+  const totalW = outerPad * 2 + cols * cardW + (cols - 1) * gap;
+  const totalH = outerPad * 2 + headerH + 20 + rows * cardH + (rows - 1) * gap;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  // Page background
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  // Header card
+  drawRoundedRect(ctx, outerPad, outerPad, totalW - outerPad * 2, headerH, 16);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
+
+  const coverUrl = state.productCovers?.[productName];
+  const coverImg = await loadImageSafe(coverUrl);
+  let titleX = outerPad + 24;
+
+  if (coverImg) {
+    const thumbW = 84;
+    const thumbH = 60;
+    const tx = outerPad + 16;
+    const ty = outerPad + (headerH - thumbH) / 2;
+    ctx.save();
+    drawRoundedRect(ctx, tx, ty, thumbW, thumbH, 10);
+    ctx.clip();
+    const imgScale = Math.max(thumbW / coverImg.width, thumbH / coverImg.height);
+    const sw = coverImg.width * imgScale;
+    const sh = coverImg.height * imgScale;
+    ctx.drawImage(coverImg, tx + (thumbW - sw) / 2, ty + (thumbH - sh) / 2, sw, sh);
+    ctx.restore();
+    titleX = tx + thumbW + 18;
+  }
+
+  const totalCuts = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
+  const uniqueFabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
+  const maxHeaderTextW = totalW - outerPad - titleX - 24;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 24px Inter, system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(fitText(ctx, `${productName} — Pattern Parts`, maxHeaderTextW), titleX, outerPad + 18);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 13px Inter, system-ui, -apple-system, sans-serif';
+  const subtitle = `${parts.length} ${parts.length === 1 ? 'part' : 'parts'} · ${totalCuts} cuts / unit` +
+    (uniqueFabrics.length ? ` · ${uniqueFabrics.join(', ')}` : '');
+  ctx.fillText(fitText(ctx, subtitle, maxHeaderTextW), titleX, outerPad + 52);
+
+  // Draw each part card
+  parts.forEach((part, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cx = outerPad + col * (cardW + gap);
+    const cy = outerPad + headerH + 20 + row * (cardH + gap);
+
+    // Card background & border
+    drawRoundedRect(ctx, cx, cy, cardW, cardH, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Card header bar
+    const color = getSafeColor(part.color);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(cx + 22, cy + 26, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '700 15px Inter, system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fitText(ctx, part.name || part.id || `Part ${idx + 1}`, cardW - 115), cx + 34, cy + 26);
+
+    // Qty badge
+    const qtyLabel = `×${Number(part.qtyPerUnit) || 1} / unit`;
+    ctx.font = '600 11px Inter, system-ui, -apple-system, sans-serif';
+    const badgeW = ctx.measureText(qtyLabel).width + 16;
+    drawRoundedRect(ctx, cx + cardW - badgeW - 14, cy + 15, badgeW, 22, 11);
+    ctx.fillStyle = '#eff6ff';
+    ctx.fill();
+    ctx.fillStyle = '#1d4ed8';
+    ctx.textAlign = 'center';
+    ctx.fillText(qtyLabel, cx + cardW - badgeW / 2 - 14, cy + 26);
+
+    // Shape canvas area
+    const shapeBoxX = cx + 16;
+    const shapeBoxY = cy + 48;
+    const shapeBoxW = cardW - 32;
+    const shapeBoxH = cardH - 122;
+
+    drawRoundedRect(ctx, shapeBoxX, shapeBoxY, shapeBoxW, shapeBoxH, 10);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    drawPatternShapeInBox(ctx, part, shapeBoxX + 14, shapeBoxY + 12, shapeBoxW - 28, shapeBoxH - 20, 2.4);
+
+    // Footer metadata
+    const footY = cy + cardH - 60;
+    ctx.strokeStyle = '#f1f5f9';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx + 14, footY);
+    ctx.lineTo(cx + cardW - 14, footY);
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#334155';
+    ctx.font = '600 12px Inter, system-ui, -apple-system, sans-serif';
+    ctx.fillText(fitText(ctx, part.fabric || 'No fabric', cardW - 28), cx + 16, footY + 11);
+
+    const orientLabel = part.orientation === 'vertical' ? '↕ Vertical' : '↔ Horizontal';
+    const flipLabel = part.allow180 ? '0°/180°' : '0° Lock';
+    const metaText = `${part.widthCm} × ${part.heightCm} cm · ${orientLabel} · ${flipLabel}`;
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 11.5px Inter, system-ui, -apple-system, sans-serif';
+    ctx.fillText(fitText(ctx, metaText, cardW - 28), cx + 16, footY + 32);
+  });
+
+  const filename = `${sanitizeFilename(productName, 'product')}_pattern_parts.png`;
+  try {
+    await downloadCanvasPng(canvas, filename);
+    if (showToast) showToast(`Exported PNG photo for ${productName} (${parts.length} parts)`);
+  } catch (_) {
+    if (showToast) showToast('Failed to export PNG photo');
+  }
+}
+
+export async function exportSinglePartPNG(partId, showToast) {
+  const part = state.patterns.find(p => p.id === partId);
+  if (!part) {
+    if (showToast) showToast('Pattern part not found');
+    return;
+  }
+
+  const dpr = 2;
+  const totalW = 760;
+  const totalH = 600;
+  const pad = 28;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = totalW * dpr;
+  canvas.height = totalH * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  // Subtle outer frame
+  drawRoundedRect(ctx, 12, 12, totalW - 24, totalH - 24, 16);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Header
+  const color = getSafeColor(part.color);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(pad + 8, pad + 18, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 20px Inter, system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const title = `${part.product || 'Product'} — ${part.name || part.id}`;
+  ctx.fillText(fitText(ctx, title, totalW - pad * 2 - 24), pad + 22, pad + 18);
+
+  const orientLabel = part.orientation === 'vertical' ? '↕ Vertical' : '↔ Horizontal';
+  const flipLabel = part.allow180 ? '0°/180°' : '0° Lock';
+  const sub = `${part.widthCm} × ${part.heightCm} cm · Qty ×${Number(part.qtyPerUnit) || 1}/unit · ${part.fabric || ''} · ${orientLabel} · ${flipLabel}`;
+  ctx.fillStyle = '#64748b';
+  ctx.font = '500 13px Inter, system-ui, -apple-system, sans-serif';
+  ctx.fillText(fitText(ctx, sub, totalW - pad * 2 - 24), pad + 22, pad + 44);
+
+  // Shape area
+  const boxX = pad;
+  const boxY = pad + 68;
+  const boxW = totalW - pad * 2;
+  const boxH = totalH - boxY - pad;
+
+  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 12);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  drawPatternShapeInBox(ctx, part, boxX + 24, boxY + 20, boxW - 48, boxH - 32, 3);
+
+  const safeProd = sanitizeFilename(part.product, 'product');
+  const safePart = sanitizeFilename(part.name || part.id, 'part');
+  const filename = `${safeProd}_${safePart}_${part.widthCm}x${part.heightCm}cm.png`;
+  try {
+    await downloadCanvasPng(canvas, filename);
+    if (showToast) showToast(`Exported PNG for ${part.name || part.id}`);
+  } catch (_) {
+    if (showToast) showToast('Failed to export part PNG');
+  }
+}

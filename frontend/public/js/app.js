@@ -2,14 +2,14 @@ import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, save
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214b';
 import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214k';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261214c';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261215a';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261214f';
+} from './renderer.js?v=20261215a';
 import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214c';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 

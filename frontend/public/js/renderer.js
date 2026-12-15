@@ -3,6 +3,7 @@ import {
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
 } from './state.js?v=20261214d';
 import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214k';
+import { exportProductPartsPNG, exportSinglePartPNG } from './exporters.js?v=20261215a';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -755,9 +756,14 @@ export function renderPatternLibrary() {
                 <span>View Pattern Parts</span>
                 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
               </span>
-              <button type="button" data-del-prod="${safeProd}" title="Delete product" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              </button>
+              <div class="flex items-center gap-1">
+                <button type="button" data-export-prod-png="${safeProd}" title="Extract pattern parts as PNG photo" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition">
+                  <i data-lucide="image-down" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-del-prod="${safeProd}" title="Delete product" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
             </div>
           </div>
         </article>
@@ -773,6 +779,13 @@ export function renderPatternLibrary() {
         saveUiSession();
         renderPatternLibrary();
         document.getElementById('view-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    grid.querySelectorAll('[data-export-prod-png]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportProductPartsPNG(btn.dataset.exportProdPng, showToast);
       });
     });
 
@@ -806,9 +819,10 @@ export function renderPatternLibrary() {
     const safeName = escapeHtml(p.name);
     return `
       <div class="bg-slate-50/80 rounded-xl border border-slate-200 p-3 flex flex-col gap-2.5">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-1.5">
           <input type="text" value="${safeName}" data-edit-name="${safeId}" class="flex-1 min-w-0 bg-white rounded-lg border border-slate-200 px-2 py-1 text-xs font-bold text-slate-900">
-          <button type="button" data-del-pat="${safeId}" title="Delete part" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+          <button type="button" data-export-part-png="${safeId}" title="Extract part as PNG photo" class="text-slate-400 hover:text-emerald-600 p-1 rounded-lg shrink-0 transition"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
+          <button type="button" data-del-pat="${safeId}" title="Delete part" class="text-slate-400 hover:text-rose-600 p-1 rounded-lg shrink-0 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
         </div>
         <div class="part-preview-box bg-white rounded-lg border border-slate-100 flex items-center justify-center py-2 px-2">
           ${buildPartSvg(p, 164, 116, 12)}
@@ -905,6 +919,7 @@ export function renderPatternLibrary() {
               </select>
               <button type="button" data-bulk-fab-btn="${safeProd}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
             </div>
+            <button type="button" data-export-prod-png="${safeProd}" title="Extract all pattern parts of this product as a PNG photo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="image-down" class="w-3.5 h-3.5"></i> Export PNG</button>
             <button type="button" data-add-part-to="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
             <button type="button" data-del-prod="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
           </div>
@@ -946,6 +961,12 @@ export function renderPatternLibrary() {
     state.patterns.forEach(p => { if (p.product === prodKey) { p.fabric = fab; if (mat.allow180 === false) p.allow180 = false; } });
     saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast(`Applied ${fab} to all parts of ${prodKey}`);
+  }));
+  grid.querySelectorAll('[data-export-prod-png]').forEach(btn => btn.addEventListener('click', () => {
+    exportProductPartsPNG(btn.dataset.exportProdPng, showToast);
+  }));
+  grid.querySelectorAll('[data-export-part-png]').forEach(btn => btn.addEventListener('click', () => {
+    exportSinglePartPNG(btn.dataset.exportPartPng, showToast);
   }));
   grid.querySelectorAll('[data-add-part-to]').forEach(btn => btn.addEventListener('click', () => {
     renderMaterialsBar();
