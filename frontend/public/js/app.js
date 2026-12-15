@@ -1,16 +1,18 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
-import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214b';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261215b';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261215a';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj } from './state.js?v=20261215l';
+import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261215i';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261215l';
+import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261215l';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261215l';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261215a';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261214c';
+} from './renderer.js?v=20261215l';
+import { renderMaterialsView } from './materials-view.js?v=20261215l';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261215l';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
@@ -19,6 +21,24 @@ let lastDigitizerDataUrl = null;
 let aiUndoSnapshot = null;
 let nestRunning = false;
 let nestStopRequested = false;
+let activeServerNestJobId = null;
+
+function syncNestEngineUI() {
+  const sel = document.getElementById('sel-nest-engine');
+  if (!sel) return;
+  const sparrowOpts = [...sel.options].filter(o => o.value === 'sparrow-fast' || o.value === 'sparrow-max');
+  if (!state.sparrowEnabled) {
+    sparrowOpts.forEach(o => { o.disabled = true; });
+    sel.title = 'Sparrow server engine is unavailable — using Browser JS preview';
+    if (state.nestEngineMode !== 'browser') {
+      state.nestEngineMode = 'browser';
+    }
+  } else {
+    sparrowOpts.forEach(o => { o.disabled = false; });
+    sel.title = 'Choose server-side Sparrow continuous nesting or instant browser preview';
+  }
+  sel.value = state.nestEngineMode || (state.sparrowEnabled ? 'sparrow-fast' : 'browser');
+}
 
 function syncThemeToggleUI() {
   const isDark = document.documentElement.classList.contains('dark');
@@ -37,13 +57,31 @@ function syncThemeToggleUI() {
 function setTheme(theme) {
   const isDark = theme === 'dark';
   document.documentElement.classList.toggle('dark', isDark);
-  try { localStorage.setItem('nestor_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+  try { localStorage.setItem('nestor_theme', isDark ? 'dark' : 'light'); } catch (_) { }
   syncThemeToggleUI();
-  runAndRenderNesting();
+  if (state.lastResult) {
+    const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+    renderNestingResult(state.lastResult, currentBadge);
+  } else {
+    runAndRenderNesting();
+  }
   const optView = document.getElementById('view-optimizer');
   if (optView && !optView.classList.contains('hidden')) {
     runRollWidthOptimizer(switchTab);
   }
+}
+
+function getMaterialsViewCallbacks() {
+  return {
+    onUseInNesting: (matName) => {
+      state.layoutMode = 'fabric';
+      state.activeFabric = matName;
+      renderGroupPills();
+      switchTab('nesting');
+      runAndRenderNesting();
+      showToast(`Using "${matName}" in Marker Nesting`);
+    },
+  };
 }
 
 function switchTab(tabName, { preserveLibraryProduct = false } = {}) {
@@ -53,14 +91,18 @@ function switchTab(tabName, { preserveLibraryProduct = false } = {}) {
     b.classList.toggle('active', active);
     b.classList.toggle('text-slate-600', !active);
   });
-  ['nesting', 'library', 'optimizer', 'summary'].forEach(t => {
-    document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tabName);
+  ['nesting', 'library', 'materials', 'optimizer', 'summary'].forEach(t => {
+    document.getElementById(`view-${t}`)?.classList.toggle('hidden', t !== tabName);
   });
   if (tabName === 'optimizer') runRollWidthOptimizer(switchTab);
   if (tabName === 'summary') renderFullSummary();
   if (tabName === 'library') {
     if (!preserveLibraryProduct) state.selectedLibraryProduct = null;
     renderPatternLibrary();
+  }
+  if (tabName === 'materials') {
+    if (!preserveLibraryProduct) state.selectedMaterialName = null;
+    renderMaterialsView(getMaterialsViewCallbacks());
   }
   saveUiSession();
 }
@@ -81,9 +123,17 @@ function openMaterialModal(materialName = null) {
     if (titleEl) titleEl.textContent = 'Edit Fabric Material';
     if (saveBtn) saveBtn.textContent = 'Update Material';
     if (delBtn) delBtn.classList.toggle('hidden', state.materials.length <= 1);
+    const wVal = mat.defaultWidthCm ?? state.rollWidthCm;
+    const mpkVal = mat.metersPerKg ?? state.metersPerKg;
+    const gsmVal = mat.specs?.gsm && Number(mat.specs.gsm) > 0
+      ? Math.round(Number(mat.specs.gsm))
+      : Math.round(metersPerKgToGsm(mpkVal, wVal));
     nameInput.value = mat.name;
-    document.getElementById('mat-width').value = mat.defaultWidthCm ?? state.rollWidthCm;
-    document.getElementById('mat-cost').value = mat.costPerMeter ?? state.costPerMeter;
+    document.getElementById('mat-width').value = wVal;
+    document.getElementById('mat-meters-per-kg').value = mpkVal;
+    const matGsmEl = document.getElementById('mat-gsm');
+    if (matGsmEl) matGsmEl.value = gsmVal > 0 ? String(gsmVal) : '';
+    document.getElementById('mat-cost-kg').value = mat.costPerKg ?? state.costPerKg;
     document.getElementById('mat-allow180').checked = mat.allow180 !== false;
   } else {
     editingMaterialName = null;
@@ -92,7 +142,10 @@ function openMaterialModal(materialName = null) {
     if (delBtn) delBtn.classList.add('hidden');
     nameInput.value = '';
     document.getElementById('mat-width').value = state.rollWidthCm;
-    document.getElementById('mat-cost').value = state.costPerMeter;
+    document.getElementById('mat-meters-per-kg').value = state.metersPerKg;
+    const matGsmEl = document.getElementById('mat-gsm');
+    if (matGsmEl) matGsmEl.value = String(Math.round(metersPerKgToGsm(state.metersPerKg, state.rollWidthCm)));
+    document.getElementById('mat-cost-kg').value = state.costPerKg;
     document.getElementById('mat-allow180').checked = true;
   }
   document.getElementById('material-modal').classList.remove('hidden');
@@ -137,8 +190,12 @@ function resolveOrCreateMaterial(rawFabric, allow180Hint = true) {
   state.materials.push({
     name: cleaned,
     defaultWidthCm: state.rollWidthCm || 150,
-    costPerMeter: state.costPerMeter || 120,
-    allow180
+    metersPerKg: Number.isFinite(Number(state.metersPerKg)) && Number(state.metersPerKg) > 0 ? Number(state.metersPerKg) : 3.0,
+    costPerKg: Number.isFinite(Number(state.costPerKg)) ? state.costPerKg : 180,
+    allow180,
+    specs: { composition: '', gsm: '', stretch: '', supplier: '', notes: '' },
+    colors: [],
+    photoDataUrl: ''
   });
   return cleaned;
 }
@@ -256,6 +313,7 @@ function bindEvents() {
 
   document.getElementById('btn-open-material-modal').addEventListener('click', () => openMaterialModal());
   document.getElementById('btn-lib-add-material').addEventListener('click', () => openMaterialModal());
+  document.getElementById('btn-materials-add')?.addEventListener('click', () => openMaterialModal());
   document.getElementById('btn-edit-roll-material').addEventListener('click', () => {
     const selected = document.getElementById('in-roll-material').value || state.activeFabric;
     if (!selected) return showToast('No fabric material selected');
@@ -322,7 +380,12 @@ function bindEvents() {
     if (name.length > 100) return showToast('Material name must be 100 characters or fewer');
 
     const defaultWidthCm = Math.max(80, Math.min(260, parseInt(document.getElementById('mat-width').value || '150', 10)));
-    const costPerMeter = Math.max(0, Math.min(5000, parseFloat(document.getElementById('mat-cost').value || '120')));
+    const metersPerKg = Math.max(0.05, Math.min(100, parseFloat(document.getElementById('mat-meters-per-kg').value || '3') || 3));
+    const gsmInputVal = parseFloat(document.getElementById('mat-gsm')?.value || '0');
+    const gsmStr = Number.isFinite(gsmInputVal) && gsmInputVal > 0
+      ? String(Math.round(gsmInputVal))
+      : String(Math.round(metersPerKgToGsm(metersPerKg, defaultWidthCm)));
+    const costPerKg = Math.max(0, Math.min(50000, parseFloat(document.getElementById('mat-cost-kg').value || '180') || 0));
     const allow180 = document.getElementById('mat-allow180').checked;
 
     if (editingMaterialName !== null) {
@@ -338,10 +401,20 @@ function bindEvents() {
       if (existing) {
         existing.name = name;
         existing.defaultWidthCm = defaultWidthCm;
-        existing.costPerMeter = costPerMeter;
+        existing.metersPerKg = metersPerKg;
+        existing.costPerKg = costPerKg;
         existing.allow180 = allow180;
+        existing.specs = {
+          composition: '', gsm: '', stretch: '', supplier: '', notes: '',
+          ...(existing.specs && typeof existing.specs === 'object' ? existing.specs : {}),
+          gsm: gsmStr
+        };
       } else {
-        state.materials.push({ name, defaultWidthCm, costPerMeter, allow180 });
+        state.materials.push({
+          name, defaultWidthCm, metersPerKg, costPerKg, allow180,
+          specs: { composition: '', gsm: gsmStr, stretch: '', supplier: '', notes: '' },
+          colors: [], photoDataUrl: ''
+        });
       }
 
       state.patterns.forEach(p => {
@@ -353,6 +426,9 @@ function bindEvents() {
         }
       });
 
+      if (state.selectedMaterialName === originalName) {
+        state.selectedMaterialName = name;
+      }
       if (state.activeFabric === originalName || state.activeFabric === name) {
         applyMaterialToRollControls(name);
       }
@@ -362,34 +438,220 @@ function bindEvents() {
       renderMaterialsBar();
       renderGroupPills();
       renderPatternLibrary();
+      if (state.activeTab === 'materials') renderMaterialsView(getMaterialsViewCallbacks());
       runAndRenderNesting();
       showToast(`Updated fabric material: ${name}`);
       return;
     }
 
     if (state.materials.some(m => m.name.toLowerCase() === name.toLowerCase())) return showToast('Material already exists');
-    state.materials.push({ name, defaultWidthCm, costPerMeter, allow180 });
+    state.materials.push({
+      name, defaultWidthCm, metersPerKg, costPerKg, allow180,
+      specs: { composition: '', gsm: gsmStr, stretch: '', supplier: '', notes: '' },
+      colors: [], photoDataUrl: ''
+    });
     saveState();
     closeMaterialModal();
     renderMaterialsBar();
     renderGroupPills();
     renderPatternLibrary();
+    if (state.activeTab === 'materials') renderMaterialsView(getMaterialsViewCallbacks());
     showToast(`Added fabric material: ${name}`);
   });
 
-  document.getElementById('in-roll-width').addEventListener('input', e => { state.rollWidthCm = parseInt(e.target.value, 10); syncRollLabels(); runAndRenderNesting(); });
+  // Bidirectional GSM <-> Meters/kg sync inside Material Modal
+  document.getElementById('mat-meters-per-kg')?.addEventListener('input', e => {
+    const mpk = parseFloat(e.target.value);
+    const w = parseFloat(document.getElementById('mat-width')?.value || '150') || 150;
+    const gsmEl = document.getElementById('mat-gsm');
+    if (Number.isFinite(mpk) && mpk > 0 && gsmEl) {
+      gsmEl.value = String(Math.round(metersPerKgToGsm(mpk, w)));
+    }
+  });
+  document.getElementById('mat-gsm')?.addEventListener('input', e => {
+    const g = parseFloat(e.target.value);
+    const w = parseFloat(document.getElementById('mat-width')?.value || '150') || 150;
+    const mpkEl = document.getElementById('mat-meters-per-kg');
+    if (Number.isFinite(g) && g > 0 && mpkEl) {
+      mpkEl.value = Number(gsmToMetersPerKg(g, w).toFixed(2));
+    }
+  });
+  document.getElementById('mat-width')?.addEventListener('input', e => {
+    const w = parseFloat(e.target.value);
+    const g = parseFloat(document.getElementById('mat-gsm')?.value || '0');
+    const mpkEl = document.getElementById('mat-meters-per-kg');
+    if (Number.isFinite(w) && w > 0 && Number.isFinite(g) && g > 0 && mpkEl) {
+      mpkEl.value = Number(gsmToMetersPerKg(g, w).toFixed(2));
+    }
+  });
+
+  document.getElementById('in-roll-width').addEventListener('input', e => {
+    state.rollWidthCm = parseInt(e.target.value, 10);
+    if (Number.isFinite(state.gsm) && state.gsm > 0) {
+      const nextMpk = Number(gsmToMetersPerKg(state.gsm, state.rollWidthCm).toFixed(2));
+      if (nextMpk > 0) {
+        state.metersPerKg = nextMpk;
+        const mpkEl = document.getElementById('in-meters-per-kg');
+        if (mpkEl) mpkEl.value = String(nextMpk);
+      }
+    }
+    syncRollLabels();
+    runAndRenderNesting();
+  });
   document.getElementById('in-selvage').addEventListener('change', e => { state.selvageCm = Math.max(0, parseFloat(e.target.value) || 0); syncRollLabels(); runAndRenderNesting(); });
   document.getElementById('in-spacing').addEventListener('change', e => { state.spacingCm = Math.max(0, parseFloat(e.target.value) || 0); runAndRenderNesting(); });
-  document.getElementById('in-cost-meter').addEventListener('change', e => { state.costPerMeter = Math.max(0, parseFloat(e.target.value) || 0); runAndRenderNesting(); });
+  document.getElementById('in-meters-per-kg')?.addEventListener('input', e => {
+    const mpk = parseFloat(e.target.value);
+    if (!Number.isFinite(mpk) || mpk <= 0) return;
+    state.metersPerKg = Math.max(0.05, mpk);
+    state.gsm = Math.round(metersPerKgToGsm(state.metersPerKg, state.rollWidthCm));
+    const gsmEl = document.getElementById('in-gsm');
+    if (gsmEl) gsmEl.value = String(state.gsm);
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge);
+    } else {
+      runAndRenderNesting();
+    }
+    saveUiSession();
+  });
+  document.getElementById('in-gsm')?.addEventListener('input', e => {
+    const g = parseFloat(e.target.value);
+    if (!Number.isFinite(g) || g <= 0) return;
+    state.gsm = Math.round(g);
+    const derivedMpk = Number(gsmToMetersPerKg(state.gsm, state.rollWidthCm).toFixed(2));
+    if (derivedMpk > 0) {
+      state.metersPerKg = derivedMpk;
+      const mpkEl = document.getElementById('in-meters-per-kg');
+      if (mpkEl) mpkEl.value = String(derivedMpk);
+    }
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge);
+    } else {
+      runAndRenderNesting();
+    }
+    saveUiSession();
+  });
+  document.getElementById('in-cost-kg')?.addEventListener('input', e => {
+    state.costPerKg = Math.max(0, parseFloat(e.target.value) || 0);
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge);
+    } else {
+      runAndRenderNesting();
+    }
+    saveUiSession();
+  });
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-group-product')?.addEventListener('change', e => { state.groupByProduct = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-large-edges')?.addEventListener('change', e => { state.largePartsAtEdges = e.target.checked; runAndRenderNesting(); });
 
+  document.getElementById('sel-nest-engine')?.addEventListener('change', e => {
+    const val = e.target.value;
+    if (['sparrow-fast', 'sparrow-max', 'browser'].includes(val)) {
+      state.nestEngineMode = val;
+      saveUiSession();
+    }
+  });
+
   document.getElementById('btn-stop-nest')?.addEventListener('click', () => {
     nestStopRequested = true;
+    if (activeServerNestJobId) {
+      const jid = activeServerNestJobId;
+      apiFetch(`/api/nest/jobs/${encodeURIComponent(jid)}`, { method: 'DELETE' }).catch(() => {});
+    }
   });
+
+  async function runServerSparrowNest(timeLimitSec, badgeLabel) {
+    if (nestRunning) return state.lastResult;
+    nestRunning = true;
+    nestStopRequested = false;
+    activeServerNestJobId = null;
+
+    const bar = document.getElementById('nest-progress-bar');
+    const txt = document.getElementById('nest-progress-text');
+    const fill = document.getElementById('nest-progress-fill');
+    const runBtn = document.getElementById('btn-run-nest');
+    const aiBtn = document.getElementById('btn-ai-advise');
+
+    if (runBtn) runBtn.disabled = true;
+    if (aiBtn) aiBtn.disabled = true;
+    bar?.classList.remove('hidden');
+    if (fill) fill.style.width = '5%';
+    if (txt) txt.textContent = `Sparrow continuous nesting… 0s / ${timeLimitSec}s`;
+
+    const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+    try {
+      const createResp = await apiFetch('/api/nest/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: state.layoutMode,
+          groupKey,
+          rollWidthCm: state.rollWidthCm,
+          selvageCm: state.selvageCm,
+          spacingCm: state.spacingCm,
+          truePoly: Boolean(state.truePoly),
+          allow180Global: Boolean(state.allow180Global),
+          allow90Global: Boolean(state.allow90Global),
+          engine: 'sparrow',
+          timeLimitSec,
+          patterns: state.patterns,
+          orderItems: state.orderItems,
+        }),
+      });
+      if (!createResp.ok) {
+        const errData = await createResp.json().catch(() => ({}));
+        throw new Error(errData.detail || `Server nesting failed (${createResp.status})`);
+      }
+      const created = await createResp.json();
+      activeServerNestJobId = created.jobId;
+
+      if (nestStopRequested && activeServerNestJobId) {
+        await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`, { method: 'DELETE' }).catch(() => {});
+      }
+
+      while (true) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const pollResp = await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`);
+        if (!pollResp.ok) {
+          throw new Error(`Failed to poll nesting job (${pollResp.status})`);
+        }
+        const job = await pollResp.json();
+        const elapsed = Math.max(0, Math.round(Number(job.elapsedSec || 0)));
+        const pct = Math.max(5, Math.min(100, Number(job.progressPct || 5)));
+        if (fill) fill.style.width = `${pct}%`;
+        if (txt) txt.textContent = `Sparrow continuous nesting… ${elapsed}s / ${timeLimitSec}s`;
+
+        if (job.status === 'completed' && job.result) {
+          const finalBadge = job.result.engine || badgeLabel || 'Sparrow (jagua-rs Continuous)';
+          renderNestingResult(job.result, finalBadge);
+          return job.result;
+        }
+        if (job.status === 'cancelled') {
+          if (job.result && Array.isArray(job.result.placed) && job.result.placed.length > 0) {
+            renderNestingResult(job.result, `${badgeLabel || 'Sparrow'} · Stopped`);
+            return job.result;
+          }
+          showToast('Server nesting cancelled');
+          return state.lastResult;
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || 'Server nesting job failed');
+        }
+      }
+    } finally {
+      nestRunning = false;
+      nestStopRequested = false;
+      activeServerNestJobId = null;
+      bar?.classList.add('hidden');
+      if (runBtn) runBtn.disabled = false;
+      if (aiBtn) aiBtn.disabled = false;
+    }
+  }
 
   async function runLiveOptimalNest({ customOrderings = [], lnsIterations = 110, badgeLabel = 'AccuNest LNS · Optimal' } = {}) {
     if (nestRunning) return state.lastResult;
@@ -450,6 +712,31 @@ function bindEvents() {
   document.getElementById('btn-run-nest').addEventListener('click', async () => {
     const prevLen = state.lastResult?.markerLengthCm || 0;
     renderGroupPills();
+    const useSparrow =
+      state.sparrowEnabled &&
+      (state.nestEngineMode === 'sparrow-fast' || state.nestEngineMode === 'sparrow-max');
+
+    if (useSparrow) {
+      const timeLimitSec = state.nestEngineMode === 'sparrow-max' ? 45 : 12;
+      const badgeLabel = state.nestEngineMode === 'sparrow-max'
+        ? 'Sparrow Max-Density (45s)'
+        : 'Sparrow High-Density (12s)';
+      try {
+        const res = await runServerSparrowNest(timeLimitSec, badgeLabel);
+        if (!res) return;
+        const engName = res.engine || 'Sparrow (jagua-rs Continuous)';
+        const savedCm = prevLen > 0 ? prevLen - res.markerLengthCm : 0;
+        if (savedCm >= 0.4) {
+          showToast(`${engName}: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util (saved ${savedCm.toFixed(1)} cm/layer!)`);
+        } else {
+          showToast(`${engName}: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util`);
+        }
+      } catch (err) {
+        showToast(err?.message || 'Server nesting failed');
+      }
+      return;
+    }
+
     const res = await runLiveOptimalNest({ lnsIterations: 110, badgeLabel: 'AccuNest LNS · Optimal' });
     const savedCm = prevLen > 0 ? prevLen - res.markerLengthCm : 0;
     if (savedCm >= 0.4) {
@@ -610,6 +897,13 @@ function bindEvents() {
     state.patterns.forEach(p => {
       pairFlags[p.id] = { allow180: Boolean(p.allow180), pairOpposite: Boolean(p.pairOpposite) };
     });
+    const baseWc = calculateWeightCost({
+      markerLengthCm: res.markerLengthCm,
+      layers: res.layers,
+      metersPerKg: state.metersPerKg,
+      costPerKg: state.costPerKg,
+      unitsCut: res.unitsCut
+    });
     return {
       rollWidthCm: state.rollWidthCm,
       selvageCm: state.selvageCm,
@@ -628,7 +922,9 @@ function bindEvents() {
         totalMeters,
         markerMeters: res.markerLengthCm / 100,
         layers: res.layers,
-        costEgp: Math.round(totalMeters * state.costPerMeter)
+        layerWeightKg: Number(baseWc.layerWeightKg.toFixed(2)),
+        totalWeightKg: Number(baseWc.totalWeightKg.toFixed(2)),
+        costEgp: Math.round(baseWc.totalCostEgp)
       }
     };
   }
@@ -656,14 +952,14 @@ function bindEvents() {
     if (savedAiMode === 'full' || savedAiMode === 'controlled') {
       state.aiControlMode = savedAiMode;
     }
-  } catch (_) {}
+  } catch (_) { }
   syncAiControlModeUI();
 
   document.querySelectorAll('[data-ai-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
       const nextMode = btn.dataset.aiMode === 'full' ? 'full' : 'controlled';
       state.aiControlMode = nextMode;
-      try { localStorage.setItem('nestor_ai_control_mode', nextMode); } catch (_) {}
+      try { localStorage.setItem('nestor_ai_control_mode', nextMode); } catch (_) { }
       saveUiSession();
       syncAiControlModeUI();
       showToast(
@@ -717,6 +1013,13 @@ function bindEvents() {
     }
 
     const totalMeters = sim.totalRollLengthCm / 100;
+    const simWc = calculateWeightCost({
+      markerLengthCm: sim.markerLengthCm,
+      layers: sim.layers,
+      metersPerKg: state.metersPerKg,
+      costPerKg: state.costPerKg,
+      unitsCut: sim.unitsCut
+    });
     return {
       placedCount: sim.placed.length,
       unfitCount: sim.unfitCount,
@@ -725,24 +1028,26 @@ function bindEvents() {
       totalMeters: Number(totalMeters.toFixed(2)),
       markerMeters: Number((sim.markerLengthCm / 100).toFixed(2)),
       layers: sim.layers,
-      costEgp: Math.round(totalMeters * state.costPerMeter),
+      layerWeightKg: Number(simWc.layerWeightKg.toFixed(2)),
+      totalWeightKg: Number(simWc.totalWeightKg.toFixed(2)),
+      costEgp: Math.round(simWc.totalCostEgp),
       edits: isFull
         ? {
-            rollWidthCm: wCm,
-            selvageCm: selvCm,
-            spacingCm: gapCm,
-            truePoly,
-            allow180Global: allow180,
-            groupByProduct,
-            largePartsAtEdges,
-            orderUpdates: edits.orderUpdates || []
-          }
+          rollWidthCm: wCm,
+          selvageCm: selvCm,
+          spacingCm: gapCm,
+          truePoly,
+          allow180Global: allow180,
+          groupByProduct,
+          largePartsAtEdges,
+          orderUpdates: edits.orderUpdates || []
+        }
         : {
-            truePoly,
-            allow180Global: allow180,
-            groupByProduct,
-            largePartsAtEdges
-          }
+          truePoly,
+          allow180Global: allow180,
+          groupByProduct,
+          largePartsAtEdges
+        }
     };
   }
 
@@ -751,7 +1056,14 @@ function bindEvents() {
     const mode = res.mode;
     const groupKey = res.groupKey;
     const baseWaste = res.waste;
-    const baseCost = Math.round((res.totalRollLengthCm / 100) * state.costPerMeter);
+    const baseWc = calculateWeightCost({
+      markerLengthCm: res.markerLengthCm,
+      layers: res.layers,
+      metersPerKg: state.metersPerKg,
+      costPerKg: state.costPerKg,
+      unitsCut: res.unitsCut
+    });
+    const baseCost = Math.round(baseWc.totalCostEgp);
 
     const involvedProds = [...new Set(res.placed.map(it => it.pattern.product))];
     const hasDirectionalNap = res.placed.some(it => {
@@ -1126,7 +1438,10 @@ function bindEvents() {
           setsSummary: r.setsSummary,
           utilizationPct: Number(r.utilization.toFixed(2)),
           wastePct: Number(r.waste.toFixed(2)),
-          costPerMeterEgp: state.costPerMeter,
+          metersPerKg: state.metersPerKg,
+          layerWeightKg: beforeSnap.baseline.layerWeightKg,
+          totalWeightKg: beforeSnap.baseline.totalWeightKg,
+          costPerKgEgp: state.costPerKg,
           totalCostEgp: beforeSnap.baseline.costEgp,
           allow180Global: state.allow180Global,
           allow90Global: state.allow90Global,
@@ -1199,15 +1514,22 @@ function bindEvents() {
       });
 
       const afterMeters = after.totalRollLengthCm / 100;
-      const afterCost = Math.round(afterMeters * state.costPerMeter);
+      const afterWc = calculateWeightCost({
+        markerLengthCm: after.markerLengthCm,
+        layers: after.layers,
+        metersPerKg: state.metersPerKg,
+        costPerKg: state.costPerKg,
+        unitsCut: after.unitsCut
+      });
+      const afterCost = Math.round(afterWc.totalCostEgp);
       const wasteDiff = beforeSnap.baseline.waste - after.waste;
       const costDiff = beforeSnap.baseline.costEgp - afterCost;
 
       aiUndoSnapshot = beforeSnap;
       document.getElementById('ai-before-stats').textContent =
-        `الهالك ${beforeSnap.baseline.waste.toFixed(1)}% · الاستفادة ${beforeSnap.baseline.utilization.toFixed(1)}% · ${beforeSnap.baseline.totalMeters.toFixed(2)} م · ${beforeSnap.baseline.costEgp.toLocaleString()} ج.م`;
+        `الهالك ${beforeSnap.baseline.waste.toFixed(1)}% · الاستفادة ${beforeSnap.baseline.utilization.toFixed(1)}% · ${beforeSnap.baseline.totalMeters.toFixed(2)} م · ${beforeSnap.baseline.totalWeightKg.toFixed(2)} كجم · ${beforeSnap.baseline.costEgp.toLocaleString()} ج.م`;
       document.getElementById('ai-after-stats').textContent =
-        `الهالك ${after.waste.toFixed(1)}% · الاستفادة ${after.utilization.toFixed(1)}% · ${afterMeters.toFixed(2)} م · ${afterCost.toLocaleString()} ج.م`;
+        `الهالك ${after.waste.toFixed(1)}% · الاستفادة ${after.utilization.toFixed(1)}% · ${afterMeters.toFixed(2)} م · ${afterWc.totalWeightKg.toFixed(2)} كجم · ${afterCost.toLocaleString()} ج.م`;
 
       const badgeParts = [];
       if (wasteDiff > 0.05) badgeParts.push(`تقليل الهالك ${wasteDiff.toFixed(1)}%`);
@@ -1300,7 +1622,7 @@ async function handleExternalSync(msg) {
     try {
       const resp = await apiFetch('/api/state');
       if (resp.ok) nextDb = await resp.json();
-    } catch (_) {}
+    } catch (_) { }
   }
   if (!nextDb && msg.state && Array.isArray(msg.state.patterns)) {
     nextDb = msg.state;
@@ -1309,7 +1631,7 @@ async function handleExternalSync(msg) {
     try {
       const saved = JSON.parse(localStorage.getItem(getUserStorageKey()) || 'null');
       if (saved && Array.isArray(saved.patterns)) nextDb = saved;
-    } catch (_) {}
+    } catch (_) { }
   }
   if (!nextDb) return;
 
@@ -1345,20 +1667,25 @@ function setupPatternCutSyncListener() {
     try {
       const ch = new BroadcastChannel('nestor_sync_channel');
       ch.onmessage = ev => { handleExternalSync(ev.data); };
-    } catch (_) {}
+    } catch (_) { }
   }
 
   window.addEventListener('storage', ev => {
     if (ev.key === 'nestor_theme' && ev.newValue) {
       document.documentElement.classList.toggle('dark', ev.newValue === 'dark');
       syncThemeToggleUI();
-      runAndRenderNesting();
+      if (state.lastResult) {
+        const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+        renderNestingResult(state.lastResult, currentBadge);
+      } else {
+        runAndRenderNesting();
+      }
       return;
     }
     if (ev.key !== 'nestor_sync_event' || !ev.newValue) return;
     try {
       handleExternalSync(JSON.parse(ev.newValue));
-    } catch (_) {}
+    } catch (_) { }
   });
 }
 
@@ -1432,6 +1759,7 @@ async function init() {
   await loadInitialData();
   const hadSession = loadUiSession();
   bindEvents();
+  syncNestEngineUI();
   initAccountUI();
   setupPatternCutSyncListener();
   syncThemeToggleUI();
@@ -1442,7 +1770,9 @@ async function init() {
     const widthEl = document.getElementById('in-roll-width');
     const selvEl = document.getElementById('in-selvage');
     const gapEl = document.getElementById('in-spacing');
-    const costEl = document.getElementById('in-cost-meter');
+    const mpkEl = document.getElementById('in-meters-per-kg');
+    const gsmEl = document.getElementById('in-gsm');
+    const costKgEl = document.getElementById('in-cost-kg');
     const polyEl = document.getElementById('chk-true-poly');
     const allow180El = document.getElementById('chk-allow-180');
     const allow90El = document.getElementById('chk-allow-90');
@@ -1451,7 +1781,15 @@ async function init() {
     if (widthEl) widthEl.value = String(state.rollWidthCm);
     if (selvEl) selvEl.value = String(state.selvageCm);
     if (gapEl) gapEl.value = String(state.spacingCm);
-    if (costEl) costEl.value = String(state.costPerMeter);
+    if (mpkEl) mpkEl.value = String(state.metersPerKg);
+    if (gsmEl) {
+      const syncedGsm = Number.isFinite(state.gsm) && state.gsm > 0
+        ? Math.round(state.gsm)
+        : Math.round(metersPerKgToGsm(state.metersPerKg, state.rollWidthCm));
+      state.gsm = syncedGsm;
+      gsmEl.value = String(syncedGsm);
+    }
+    if (costKgEl) costKgEl.value = String(state.costPerKg);
     if (polyEl) polyEl.checked = Boolean(state.truePoly);
     if (allow180El) allow180El.checked = Boolean(state.allow180Global);
     if (allow90El) allow90El.checked = Boolean(state.allow90Global);
@@ -1465,7 +1803,12 @@ async function init() {
   if (optSel && state.optFabricSelect && [...optSel.options].some(o => o.value === state.optFabricSelect)) {
     optSel.value = state.optFabricSelect;
   }
-  runAndRenderNesting();
+  const savedNest = hadSession ? loadLastNestResult() : null;
+  if (savedNest) {
+    renderNestingResult(savedNest.result, savedNest.badgeText);
+  } else {
+    runAndRenderNesting();
+  }
   if (state.activeTab && state.activeTab !== 'nesting') {
     switchTab(state.activeTab, { preserveLibraryProduct: true });
   }

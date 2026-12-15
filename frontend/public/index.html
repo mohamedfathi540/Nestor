@@ -49,6 +49,10 @@
           <i data-lucide="shapes" class="w-3.5 h-3.5"></i>
           <span>Products &amp; Digitizer</span>
         </button>
+        <button type="button" data-tab="materials" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+          <span>Materials</span>
+        </button>
         <button type="button" data-tab="optimizer" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
           <span>Roll Width Optimizer</span>
@@ -169,8 +173,16 @@
             <input id="mat-width" type="number" min="80" max="260" step="5" value="150" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
           </div>
           <div>
-            <label for="mat-cost" class="block text-xs font-medium text-slate-700 mb-1">Cost (EGP / meter)</label>
-            <input id="mat-cost" type="number" min="0" max="5000" step="5" value="120" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <label for="mat-cost-kg" class="block text-xs font-medium text-slate-700 mb-1">Cost (EGP / kg)</label>
+            <input id="mat-cost-kg" type="number" min="0" max="50000" step="5" value="180" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+          <div>
+            <label for="mat-meters-per-kg" class="block text-xs font-medium text-slate-700 mb-1">Meters / kg <span class="text-[10px] text-blue-600 font-semibold">⇄ GSM</span></label>
+            <input id="mat-meters-per-kg" type="number" min="0.05" max="100" step="0.05" value="3" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+          <div>
+            <label for="mat-gsm" class="block text-xs font-medium text-slate-700 mb-1">GSM (g/m²) <span class="text-[10px] text-blue-600 font-semibold">⇄ m/kg</span></label>
+            <input id="mat-gsm" type="number" min="10" max="2000" step="1" value="222" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
           </div>
         </div>
         <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer pt-1">
@@ -470,9 +482,24 @@
               </div>
             </div>
 
-            <div>
-              <label for="in-cost-meter" class="block text-xs font-medium text-slate-700 mb-1">Fabric Cost (EGP / meter)</label>
-              <input id="in-cost-meter" type="number" min="0" max="5000" step="5" value="120" class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <div class="space-y-1.5">
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label for="in-meters-per-kg" class="block text-[11px] font-medium text-slate-700 mb-1">m / kg <span class="text-blue-600">⇄</span></label>
+                  <input id="in-meters-per-kg" type="number" min="0.05" max="100" step="0.05" value="3" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                  <label for="in-gsm" class="block text-[11px] font-medium text-slate-700 mb-1">GSM <span class="text-slate-400">(g/m²)</span></label>
+                  <input id="in-gsm" type="number" min="10" max="2000" step="1" value="222" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div>
+                  <label for="in-cost-kg" class="block text-[11px] font-medium text-slate-700 mb-1">EGP / kg</label>
+                  <input id="in-cost-kg" type="number" min="0" max="50000" step="5" value="180" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+              </div>
+              <div id="lbl-calc-layer-weight" class="text-[11px] font-medium text-slate-500 tabular-nums px-1">
+                Layer: 0.00 kg · Total: 0.00 kg
+              </div>
             </div>
 
             <div class="pt-1 space-y-2 border-t border-slate-100">
@@ -496,6 +523,15 @@
                 <input id="chk-large-edges" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                 <span>Place Large Parts at Roll Edges</span>
               </label>
+            </div>
+
+            <div class="pt-1 border-t border-slate-100 space-y-1">
+              <label for="sel-nest-engine" class="block text-xs font-medium text-slate-700">Nesting Engine Mode</label>
+              <select id="sel-nest-engine" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="sparrow-fast">Server High-Density (Sparrow · 12s)</option>
+                <option value="sparrow-max">Server Max-Density (Sparrow · 45s)</option>
+                <option value="browser">Instant Preview (Browser JS)</option>
+              </select>
             </div>
 
             <button type="button" id="btn-run-nest" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2">
@@ -813,12 +849,27 @@
       <div id="pattern-grid" class="space-y-5"></div>
     </section>
 
+    <!-- ==================== TAB 2.5: FABRIC MATERIALS CATALOG & PROFILES ==================== -->
+    <section id="view-materials" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Fabric Materials</h2>
+          <p class="text-xs sm:text-sm text-slate-500">Manage fabric photos, specifications, color swatches, yield (meters per kg), and cost per kg for automatic weight-based costing.</p>
+        </div>
+        <button type="button" id="btn-materials-add" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i> Add Fabric Material
+        </button>
+      </div>
+
+      <div id="materials-catalog-container" class="space-y-5"></div>
+    </section>
+
     <!-- ==================== TAB 3: ROLL WIDTH OPTIMIZER ==================== -->
     <section id="view-optimizer" class="hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-slate-900">Supplier Roll Width Optimizer</h2>
-          <p class="text-xs sm:text-sm text-slate-500">Compare fabric waste, total roll meters (across each product's own layers), and cost across standard supplier roll widths.</p>
+          <p class="text-xs sm:text-sm text-slate-500">Compare fabric waste, total roll meters (for spreading), total weight (kg), and weight-based cost across standard supplier roll widths.</p>
         </div>
         <div class="flex items-center gap-2">
           <select id="opt-fabric-select" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700"></select>
@@ -842,8 +893,9 @@
               <tr class="border-b border-slate-200 text-slate-500">
                 <th class="py-2 pr-2 font-medium">Width</th>
                 <th class="py-2 px-2 font-medium">Total Roll</th>
+                <th class="py-2 px-2 font-medium">Total Weight (kg)</th>
                 <th class="py-2 px-2 font-medium">Waste</th>
-                <th class="py-2 px-2 font-medium">Cost</th>
+                <th class="py-2 px-2 font-medium">Est. Cost (EGP)</th>
                 <th class="py-2 pl-2 font-medium text-right">Action</th>
               </tr>
             </thead>
@@ -858,7 +910,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-slate-900">Full Production Order Consumption Report</h2>
-          <p class="text-xs sm:text-sm text-slate-500">Per-product sets/lay, layers to cut, single-marker length, and total fabric roll meters needed.</p>
+          <p class="text-xs sm:text-sm text-slate-500">Per-product sets/lay, layers to cut, single-marker length, total fabric roll meters, total weight (kg), and weight-based cost.</p>
         </div>
         <button type="button" id="btn-export-full-csv" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-1.5 shadow-sm">
           <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Download Full Order CSV
@@ -874,6 +926,7 @@
               <th class="py-3 px-4 font-semibold">Layers (Plies)</th>
               <th class="py-3 px-4 font-semibold">1-Layer Marker</th>
               <th class="py-3 px-4 font-semibold">Total Roll Needed</th>
+              <th class="py-3 px-4 font-semibold">Total Weight (kg)</th>
               <th class="py-3 px-4 font-semibold">Utilization</th>
               <th class="py-3 px-4 font-semibold">Waste</th>
               <th class="py-3 px-4 font-semibold text-right">Est. Cost (EGP)</th>
@@ -886,6 +939,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261215c"></script>
+  <script type="module" src="js/app.js?v=20261215l"></script>
 </body>
 </html>

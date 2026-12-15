@@ -1,4 +1,4 @@
-import { state, getOrderItem, calcItemLayers } from './state.js?v=20261214d';
+import { state, getOrderItem, calcItemLayers } from './state.js?v=20261215l';
 
 export function polygonAreaNorm(poly) {
   let a = 0;
@@ -11,22 +11,50 @@ export function polygonAreaNorm(poly) {
 }
 
 export function getRotatedDims(w, h, angleDeg) {
-  const swap = angleDeg === 90 || angleDeg === 270;
-  return { w: swap ? h : w, h: swap ? w : h };
+  const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
+  if (Math.abs(norm) < 1e-6 || Math.abs(norm - 180) < 1e-6 || Math.abs(norm - 360) < 1e-6) {
+    return { w, h };
+  }
+  if (Math.abs(norm - 90) < 1e-6 || Math.abs(norm - 270) < 1e-6) {
+    return { w: h, h: w };
+  }
+  const rad = (norm * Math.PI) / 180;
+  const c = Math.abs(Math.cos(rad));
+  const s = Math.abs(Math.sin(rad));
+  return { w: w * c + h * s, h: w * s + h * c };
 }
 
 export function transformPoly(poly, w, h, angleDeg) {
-  const { w: effW, h: effH } = getRotatedDims(w, h, angleDeg);
-  if (angleDeg === 90) {
-    return poly.map(([nx, ny]) => [(1 - ny) * effW, nx * effH]);
+  const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
+  if (Math.abs(norm) < 1e-6 || Math.abs(norm - 360) < 1e-6) {
+    return poly.map(([nx, ny]) => [nx * w, ny * h]);
   }
-  if (angleDeg === 180) {
-    return poly.map(([nx, ny]) => [(1 - nx) * effW, (1 - ny) * effH]);
+  if (Math.abs(norm - 90) < 1e-6) {
+    return poly.map(([nx, ny]) => [(1 - ny) * h, nx * w]);
   }
-  if (angleDeg === 270) {
-    return poly.map(([nx, ny]) => [ny * effW, (1 - nx) * effH]);
+  if (Math.abs(norm - 180) < 1e-6) {
+    return poly.map(([nx, ny]) => [(1 - nx) * w, (1 - ny) * h]);
   }
-  return poly.map(([nx, ny]) => [nx * effW, ny * effH]);
+  if (Math.abs(norm - 270) < 1e-6) {
+    return poly.map(([nx, ny]) => [ny * h, (1 - nx) * w]);
+  }
+  const rad = (norm * Math.PI) / 180;
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  const rotated = poly.map(([nx, ny]) => {
+    const x = nx * w;
+    const y = ny * h;
+    return [x * c - y * s, x * s + y * c];
+  });
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const [rx, ry] of rotated) {
+    if (rx < minX) minX = rx;
+    if (ry < minY) minY = ry;
+  }
+  if (!Number.isFinite(minX)) minX = 0;
+  if (!Number.isFinite(minY)) minY = 0;
+  return rotated.map(([rx, ry]) => [rx - minX, ry - minY]);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { apiFetch, getUserStorageKey, getUiSessionKey, isAuthenticated } from './auth.js?v=20261214b';
+import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthenticated } from './auth.js?v=20261215i';
 
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
@@ -8,12 +8,15 @@ export const defaults = { materials: [], patterns: [], orderItems: [], productCo
 export const state = {
   apiAvailable: false,
   aiEnabled: false,
+  sparrowEnabled: false,
+  nestEngineMode: 'sparrow-fast',
   materials: [],
   patterns: [],
   orderItems: [],
   productCovers: {},
   activeTab: 'nesting',
   selectedLibraryProduct: null,
+  selectedMaterialName: null,
   optFabricSelect: '',
   layoutMode: 'product',
   activeProduct: '',
@@ -21,7 +24,9 @@ export const state = {
   rollWidthCm: 150,
   selvageCm: 2.0,
   spacingCm: 0.4,
-  costPerMeter: 120,
+  metersPerKg: 3.0,
+  gsm: 222,
+  costPerKg: 180,
   truePoly: true,
   allow180Global: true,
   allow90Global: false,
@@ -40,6 +45,7 @@ export async function loadInitialData() {
       const info = await h.json();
       state.apiAvailable = true;
       state.aiEnabled = Boolean(info.aiEnabled);
+      state.sparrowEnabled = Boolean(info.sparrowEnabled);
       if (!isAuthenticated()) {
         return;
       }
@@ -91,6 +97,7 @@ export function saveUiSession() {
   const snap = {
     activeTab: state.activeTab || 'nesting',
     selectedLibraryProduct: state.selectedLibraryProduct || null,
+    selectedMaterialName: state.selectedMaterialName || null,
     optFabricSelect: state.optFabricSelect || '',
     layoutMode: state.layoutMode === 'fabric' ? 'fabric' : 'product',
     activeProduct: state.activeProduct || '',
@@ -98,13 +105,18 @@ export function saveUiSession() {
     rollWidthCm: state.rollWidthCm,
     selvageCm: state.selvageCm,
     spacingCm: state.spacingCm,
-    costPerMeter: state.costPerMeter,
+    metersPerKg: state.metersPerKg,
+    gsm: state.gsm,
+    costPerKg: state.costPerKg,
     truePoly: Boolean(state.truePoly),
     allow180Global: Boolean(state.allow180Global),
     allow90Global: Boolean(state.allow90Global),
     groupByProduct: Boolean(state.groupByProduct),
     largePartsAtEdges: Boolean(state.largePartsAtEdges),
     aiControlMode: state.aiControlMode === 'full' ? 'full' : 'controlled',
+    nestEngineMode: ['sparrow-fast', 'sparrow-max', 'browser'].includes(state.nestEngineMode)
+      ? state.nestEngineMode
+      : 'sparrow-fast',
   };
   try {
     localStorage.setItem(getUiSessionKey(), JSON.stringify(snap));
@@ -118,7 +130,7 @@ export function loadUiSession() {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return false;
 
-    const validTabs = new Set(['nesting', 'library', 'optimizer', 'summary']);
+    const validTabs = new Set(['nesting', 'library', 'materials', 'optimizer', 'summary']);
     if (validTabs.has(saved.activeTab)) state.activeTab = saved.activeTab;
 
     const prods = getUniqueProducts();
@@ -129,6 +141,12 @@ export function loadUiSession() {
       state.selectedLibraryProduct = saved.selectedLibraryProduct;
     } else {
       state.selectedLibraryProduct = null;
+    }
+
+    if (saved.selectedMaterialName && state.materials.some(m => m.name === saved.selectedMaterialName)) {
+      state.selectedMaterialName = saved.selectedMaterialName;
+    } else {
+      state.selectedMaterialName = null;
     }
 
     if (saved.layoutMode === 'fabric' || saved.layoutMode === 'product') {
@@ -160,8 +178,14 @@ export function loadUiSession() {
     if (Number.isFinite(Number(saved.spacingCm))) {
       state.spacingCm = Math.max(0, Math.min(5, Number(saved.spacingCm)));
     }
-    if (Number.isFinite(Number(saved.costPerMeter))) {
-      state.costPerMeter = Math.max(0, Number(saved.costPerMeter));
+    if (Number.isFinite(Number(saved.metersPerKg)) && Number(saved.metersPerKg) > 0) {
+      state.metersPerKg = Number(saved.metersPerKg);
+    }
+    if (Number.isFinite(Number(saved.gsm)) && Number(saved.gsm) > 0) {
+      state.gsm = Number(saved.gsm);
+    }
+    if (Number.isFinite(Number(saved.costPerKg))) {
+      state.costPerKg = Math.max(0, Number(saved.costPerKg));
     }
     if (typeof saved.truePoly === 'boolean') state.truePoly = saved.truePoly;
     if (typeof saved.allow180Global === 'boolean') state.allow180Global = saved.allow180Global;
@@ -171,9 +195,89 @@ export function loadUiSession() {
     if (saved.aiControlMode === 'full' || saved.aiControlMode === 'controlled') {
       state.aiControlMode = saved.aiControlMode;
     }
+    if (['sparrow-fast', 'sparrow-max', 'browser'].includes(saved.nestEngineMode)) {
+      state.nestEngineMode = saved.nestEngineMode;
+    }
     return true;
   } catch (_) {
     return false;
+  }
+}
+
+export function saveLastNestResult(res, badgeText = null) {
+  if (!res || !Array.isArray(res.placed) || res.placed.length === 0) return;
+  try {
+    const compact = {
+      mode: res.mode,
+      groupKey: res.groupKey,
+      label: res.label,
+      rollWidthCm: res.rollWidthCm,
+      usableW: res.usableW,
+      selvageCm: res.selvageCm,
+      markerLengthCm: res.markerLengthCm,
+      totalRollLengthCm: res.totalRollLengthCm,
+      layers: res.layers,
+      unitsCut: res.unitsCut,
+      setsSummary: res.setsSummary,
+      utilization: res.utilization,
+      waste: res.waste,
+      unfitCount: res.unfitCount || 0,
+      badgeText: badgeText || null,
+      placed: res.placed.map(it => ({
+        patternId: it.pattern?.id,
+        xCm: it.xCm,
+        yCm: it.yCm,
+        angle: it.angle
+      }))
+    };
+    localStorage.setItem(getLastNestKey(), JSON.stringify(compact));
+  } catch (_) {}
+}
+
+export function loadLastNestResult() {
+  try {
+    const raw = localStorage.getItem(getLastNestKey());
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.placed) || saved.placed.length === 0) return null;
+
+    const currentGroupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+    if (saved.mode !== state.layoutMode || saved.groupKey !== currentGroupKey) return null;
+    if (Number(saved.rollWidthCm) !== Number(state.rollWidthCm)) return null;
+
+    const byId = new Map(state.patterns.map(p => [p.id, p]));
+    const placed = [];
+    for (const item of saved.placed) {
+      const pat = byId.get(item.patternId);
+      if (!pat) return null;
+      placed.push({
+        pattern: pat,
+        xCm: Number(item.xCm) || 0,
+        yCm: Number(item.yCm) || 0,
+        angle: Number(item.angle) || 0
+      });
+    }
+
+    const result = {
+      mode: saved.mode,
+      groupKey: saved.groupKey,
+      label: saved.label,
+      rollWidthCm: Number(saved.rollWidthCm),
+      usableW: Number(saved.usableW),
+      selvageCm: Number(saved.selvageCm),
+      markerLengthCm: Number(saved.markerLengthCm),
+      totalRollLengthCm: Number(saved.totalRollLengthCm),
+      layers: Number(saved.layers),
+      unitsCut: Number(saved.unitsCut),
+      setsSummary: saved.setsSummary || '',
+      utilization: Number(saved.utilization),
+      waste: Number(saved.waste),
+      unfitCount: Number(saved.unfitCount) || 0,
+      placed
+    };
+    return { result, badgeText: saved.badgeText || null };
+  } catch (_) {
+    return null;
   }
 }
 
@@ -215,6 +319,41 @@ export function getUniqueFabrics() {
   return [...new Set([...state.materials.map(m => m.name), ...state.patterns.map(p => p.fabric)])];
 }
 
+const DEFAULT_MATERIAL_SPECS = {
+  composition: '',
+  gsm: '',
+  stretch: '',
+  supplier: '',
+  notes: '',
+};
+
 export function getMaterialObj(name) {
-  return state.materials.find(m => m.name === name) || { name, defaultWidthCm: 150, costPerMeter: state.costPerMeter, allow180: true };
+  const found = state.materials.find(m => m.name === name);
+  if (found) {
+    return {
+      ...found,
+      metersPerKg: Number.isFinite(Number(found.metersPerKg)) && Number(found.metersPerKg) > 0
+        ? Number(found.metersPerKg)
+        : state.metersPerKg,
+      costPerKg: Number.isFinite(Number(found.costPerKg))
+        ? Math.max(0, Number(found.costPerKg))
+        : state.costPerKg,
+      specs: found.specs && typeof found.specs === 'object'
+        ? { ...DEFAULT_MATERIAL_SPECS, ...found.specs }
+        : { ...DEFAULT_MATERIAL_SPECS },
+      colors: Array.isArray(found.colors) ? found.colors : [],
+      photoDataUrl: typeof found.photoDataUrl === 'string' ? found.photoDataUrl : '',
+    };
+  }
+  return {
+    name,
+    defaultWidthCm: 150,
+    metersPerKg: state.metersPerKg,
+    gsm: state.gsm,
+    costPerKg: state.costPerKg,
+    allow180: true,
+    specs: { ...DEFAULT_MATERIAL_SPECS },
+    colors: [],
+    photoDataUrl: '',
+  };
 }

@@ -2188,9 +2188,9 @@
     return {
       db: {
         materials: [
-          { name: 'Heidi (هايدي)', defaultWidthCm: 150, costPerMeter: 120, allow180: true },
-          { name: 'Dotted Base (قماش محبب)', defaultWidthCm: 150, costPerMeter: 95, allow180: true },
-          { name: 'Velvet (قطيفة)', defaultWidthCm: 150, costPerMeter: 145, allow180: false }
+          { name: 'Heidi (هايدي)', defaultWidthCm: 150, metersPerKg: 3.2, costPerKg: 180, allow180: true },
+          { name: 'Dotted Base (قماش محبب)', defaultWidthCm: 150, metersPerKg: 3.5, costPerKg: 150, allow180: true },
+          { name: 'Velvet (قطيفة)', defaultWidthCm: 150, metersPerKg: 2.6, costPerKg: 220, allow180: false }
         ],
         patterns: [],
         orderItems: []
@@ -2232,7 +2232,8 @@
     materials.push({
       name: cleaned,
       defaultWidthCm: 150,
-      costPerMeter: 120,
+      metersPerKg: 3.0,
+      costPerKg: 180,
       allow180: typeof allow180Hint === 'boolean' ? (allow180Hint && !isDirectional) : !isDirectional
     });
     return cleaned;

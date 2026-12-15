@@ -1,9 +1,17 @@
 import {
-  state, saveState, saveUiSession, getUniqueProducts, getActiveOrderProducts,
+  state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261214d';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261215b';
-import { exportProductPartsPNG, exportSinglePartPNG } from './exporters.js?v=20261215a';
+} from './state.js?v=20261215l';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261215l';
+import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
+import {
+  exportProductPartsPNG,
+  exportSinglePartPNG,
+  exportSinglePartSVG1to1,
+  exportSinglePartDXF1to1,
+  printSinglePart1to1,
+  exportAllProductPartsSVG1to1
+} from './exporters.js?v=20261215l';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -106,16 +114,22 @@ export function applyMaterialToRollControls(materialName) {
   const mat = getMaterialObj(materialName);
   if (mat) {
     const width = Math.max(80, Math.min(260, Number(mat.defaultWidthCm) || 150));
-    const cost = Math.max(0, Number(mat.costPerMeter) || 0);
+    const { metersPerKg, gsm, costPerKg } = resolveMaterialCostConfig(mat, state);
     const allow180 = mat.allow180 !== false;
     state.rollWidthCm = width;
-    state.costPerMeter = cost;
+    state.metersPerKg = metersPerKg;
+    state.gsm = gsm;
+    state.costPerKg = costPerKg;
     state.allow180Global = allow180;
     const widthEl = document.getElementById('in-roll-width');
-    const costEl = document.getElementById('in-cost-meter');
+    const mpkEl = document.getElementById('in-meters-per-kg');
+    const gsmEl = document.getElementById('in-gsm');
+    const costKgEl = document.getElementById('in-cost-kg');
     const allowEl = document.getElementById('chk-allow-180');
     if (widthEl) widthEl.value = String(width);
-    if (costEl) costEl.value = String(cost);
+    if (mpkEl) mpkEl.value = String(metersPerKg);
+    if (gsmEl) gsmEl.value = String(Math.round(gsm));
+    if (costKgEl) costKgEl.value = String(costPerKg);
     if (allowEl) allowEl.checked = allow180;
     syncRollLabels();
   }
@@ -343,8 +357,18 @@ export function renderNestingResult(res, badgeOverride = null) {
 
   const markerMeters = res.markerLengthCm / 100;
   const totalMeters = res.totalRollLengthCm / 100;
-  const totalCost = totalMeters * state.costPerMeter;
-  const costPerUnit = res.unitsCut > 0 ? totalCost / res.unitsCut : 0;
+  const { layerWeightKg, totalWeightKg, totalCostEgp, costPerUnit } = calculateWeightCost({
+    markerLengthCm: res.markerLengthCm,
+    layers: res.layers,
+    metersPerKg: state.metersPerKg,
+    costPerKg: state.costPerKg,
+    unitsCut: res.unitsCut
+  });
+
+  const calcWeightEl = document.getElementById('lbl-calc-layer-weight');
+  if (calcWeightEl) {
+    calcWeightEl.textContent = `Layer: ${layerWeightKg.toFixed(2)} kg · Total: ${totalWeightKg.toFixed(2)} kg`;
+  }
 
   document.getElementById('kpi-layers').textContent = `${res.layers}`;
   document.getElementById('kpi-layers-sub').textContent = `${markerMeters.toFixed(2)} m / layer · ${res.setsSummary}`;
@@ -352,16 +376,18 @@ export function renderNestingResult(res, badgeOverride = null) {
   document.getElementById('kpi-length-sub').textContent = `Cuts ${res.unitsCut} units (${res.layers} × ${markerMeters.toFixed(2)} m)`;
   document.getElementById('kpi-util').textContent = `${res.utilization.toFixed(1)}%`;
   document.getElementById('kpi-waste').textContent = `${res.waste.toFixed(1)}%`;
-  document.getElementById('kpi-cost').textContent = `${Math.round(totalCost).toLocaleString()} EGP`;
-  document.getElementById('kpi-pcs-sub').textContent = `${costPerUnit.toFixed(1)} EGP / unit · ${res.placed.length} pcs/lay`;
+  document.getElementById('kpi-cost').textContent = `${Math.round(totalCostEgp).toLocaleString()} EGP`;
+  document.getElementById('kpi-pcs-sub').textContent = `${totalWeightKg.toFixed(2)} kg (${layerWeightKg.toFixed(2)} kg/lay) · ${costPerUnit.toFixed(1)} EGP/unit`;
 
-  document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
-  document.getElementById('marker-engine-badge').textContent = badgeOverride || (
+  const resolvedBadge = badgeOverride || (
     state.truePoly ? 'True Polygon · LNS Bitset' : 'Bounding-Box Mode'
   );
+  document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
+  document.getElementById('marker-engine-badge').textContent = resolvedBadge;
   document.getElementById('marker-layer-badge').textContent = `1-Layer Marker (${markerMeters.toFixed(2)} m) × ${res.layers} layers`;
 
   renderMarkerSVG(res);
+  saveLastNestResult(res, resolvedBadge);
   return res;
 }
 
@@ -427,6 +453,15 @@ function renderMarkerSVG(res) {
     html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#f87171">${(res.markerLengthCm / 100).toFixed(2)}m</text>`;
   }
 
+  // Compute 1-based part number within each product
+  const partNumInProduct = new Map();
+  const prodCounters = new Map();
+  for (const pat of state.patterns) {
+    const nextNum = (prodCounters.get(pat.product) || 0) + 1;
+    prodCounters.set(pat.product, nextNum);
+    partNumInProduct.set(pat.id, nextNum);
+  }
+
   const seenPatterns = new Map();
   res.placed.forEach((item, idx) => {
     const p = item.pattern;
@@ -439,12 +474,46 @@ function renderMarkerSVG(res) {
     const cx = ox + rotW / 2;
     const cy = oy + rotH / 2;
     const arrow = p.orientation === 'vertical' ? '↕' : '↔';
+    const partNo = partNumInProduct.get(p.id) || 1;
+    const codeLabel = `${p.product} #${partNo}`;
+    const rawName = String(p.name || p.id || '').trim();
 
     html += `<g class="placed-piece cursor-pointer" data-pidx="${idx}">`;
     html += `<path d="${d}" fill="${p.color}" fill-opacity="${isDark ? '0.32' : '0.22'}" stroke="${p.color}" stroke-width="1.5"/>`;
-    if (rotW > 28 && rotH > 22) {
-      html += `<text x="${cx.toFixed(1)}" y="${(cy - 2).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${labelPrimary}">${p.id}</text>`;
-      html += `<text x="${cx.toFixed(1)}" y="${(cy + 10).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="${labelSecondary}">${arrow} ${item.angle}°</text>`;
+
+    // Rotate text -90° along tall narrow vertical strips so every piece gets a clear label
+    const rotateLabel = rotH > rotW * 1.65 && rotH > 32;
+    const availW = rotateLabel ? rotH : rotW;
+    const availH = rotateLabel ? rotW : rotH;
+
+    if (availW >= 18 && availH >= 10) {
+      const transformAttr = rotateLabel ? ` transform="rotate(-90 ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '';
+      const maxChars = Math.max(4, Math.floor((availW - 8) / 5.2));
+      const clipText = (txt, limit) => (txt.length > limit ? txt.slice(0, Math.max(2, limit - 1)) + '…' : txt);
+
+      html += `<g${transformAttr} pointer-events="none">`;
+      if (availH >= 36 && availW >= 36) {
+        const fs1 = Math.max(8, Math.min(11, availW / 9.5, availH / 3.8));
+        const fs2 = Math.max(7.5, Math.min(9.5, fs1 * 0.86));
+        const fs3 = Math.max(7, Math.min(8.5, fs1 * 0.78));
+        const line1 = escapeHtml(clipText(codeLabel, Math.max(5, Math.floor((availW - 8) / (fs1 * 0.62)))));
+        const line2 = escapeHtml(clipText(rawName, Math.max(5, Math.floor((availW - 8) / (fs2 * 0.58)))));
+        html += `<text x="${cx.toFixed(1)}" y="${(cy - fs2 * 0.85).toFixed(1)}" text-anchor="middle" font-size="${fs1.toFixed(1)}" font-weight="700" fill="${labelPrimary}">${line1}</text>`;
+        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs2.toFixed(1)}" font-weight="500" fill="${labelPrimary}">${line2}</text>`;
+        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(1)}" text-anchor="middle" font-size="${fs3.toFixed(1)}" fill="${labelSecondary}">${arrow} ${item.angle}°</text>`;
+      } else if (availH >= 22 && availW >= 28) {
+        const fs1 = Math.max(7.5, Math.min(9.8, availH * 0.38));
+        const fs2 = Math.max(7, Math.min(8.5, availH * 0.32));
+        const line1 = escapeHtml(clipText(codeLabel, Math.max(4, Math.floor((availW - 6) / (fs1 * 0.6)))));
+        const line2 = escapeHtml(clipText(rawName, Math.max(4, Math.floor((availW - 6) / (fs2 * 0.58)))));
+        html += `<text x="${cx.toFixed(1)}" y="${(cy - 1.5).toFixed(1)}" text-anchor="middle" font-size="${fs1.toFixed(1)}" font-weight="700" fill="${labelPrimary}">${line1}</text>`;
+        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 1.05).toFixed(1)}" text-anchor="middle" font-size="${fs2.toFixed(1)}" fill="${labelSecondary}">${line2}</text>`;
+      } else {
+        const fs = Math.max(6.5, Math.min(9, availH * 0.65));
+        const combined = clipText(`${codeLabel} · ${rawName}`, maxChars);
+        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.34).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" font-weight="700" fill="${labelPrimary}">${escapeHtml(combined)}</text>`;
+      }
+      html += '</g>';
     }
     html += '</g>';
   });
@@ -510,7 +579,8 @@ export function renderMaterialsBar() {
 
     const metaSpan = document.createElement('span');
     metaSpan.className = 'text-slate-400';
-    metaSpan.textContent = `${m.defaultWidthCm}cm · ${m.costPerMeter} EGP/m · ${m.allow180 ? '0°/180°' : '0° Lock'}`;
+    const { metersPerKg, costPerKg } = resolveMaterialCostConfig(m, state);
+    metaSpan.textContent = `${m.defaultWidthCm}cm · ${metersPerKg} m/kg · ${costPerKg} EGP/kg · ${m.allow180 ? '0°/180°' : '0° Lock'}`;
 
     const countSpan = document.createElement('span');
     countSpan.className = 'px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold';
@@ -576,7 +646,7 @@ function isSafeImageDataUrl(url) {
   return typeof url === 'string' && url.startsWith('data:image/');
 }
 
-function compressCoverImageFile(file, maxW = 800, maxH = 600, quality = 0.82) {
+export function compressCoverImageFile(file, maxW = 800, maxH = 600, quality = 0.82) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file'));
@@ -835,6 +905,17 @@ export function renderPatternLibrary() {
             <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i> Edit Shape
           </button>
         </div>
+        <div class="grid grid-cols-3 gap-1">
+          <button type="button" data-export-part-svg11="${safeId}" title="Extract solo part as exact 1:1 scale SVG (cm)" class="px-1.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[10.5px] font-semibold text-emerald-700 transition flex items-center justify-center gap-1">
+            <i data-lucide="ruler" class="w-3 h-3"></i> 1:1 SVG
+          </button>
+          <button type="button" data-export-part-dxf11="${safeId}" title="Extract solo part as exact 1:1 scale AutoCAD DXF (mm)" class="px-1.5 py-1 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[10.5px] font-semibold text-sky-700 transition flex items-center justify-center gap-1">
+            <i data-lucide="file-code-2" class="w-3 h-3"></i> 1:1 DXF
+          </button>
+          <button type="button" data-print-part-solo="${safeId}" title="Print or save this solo part at exact 1:1 physical scale" class="px-1.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[10.5px] font-semibold text-slate-700 transition flex items-center justify-center gap-1">
+            <i data-lucide="printer" class="w-3 h-3"></i> 1:1 Print
+          </button>
+        </div>
         <div>
           <label class="text-[10px] text-slate-400 block mb-0.5">Fabric Material</label>
           <select data-edit-fab="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700">
@@ -919,6 +1000,7 @@ export function renderPatternLibrary() {
               </select>
               <button type="button" data-bulk-fab-btn="${safeProd}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
             </div>
+            <button type="button" data-export-prod-svg11="${safeProd}" title="Download every part of this product as its own separate 1:1 scale SVG file" class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="ruler" class="w-3.5 h-3.5"></i> 1:1 Solo SVGs</button>
             <button type="button" data-export-prod-png="${safeProd}" title="Extract all pattern parts of this product as a PNG photo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="image-down" class="w-3.5 h-3.5"></i> Export PNG</button>
             <button type="button" data-add-part-to="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
             <button type="button" data-del-prod="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
@@ -962,11 +1044,23 @@ export function renderPatternLibrary() {
     saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast(`Applied ${fab} to all parts of ${prodKey}`);
   }));
+  grid.querySelectorAll('[data-export-prod-svg11]').forEach(btn => btn.addEventListener('click', () => {
+    exportAllProductPartsSVG1to1(btn.dataset.exportProdSvg11, showToast);
+  }));
   grid.querySelectorAll('[data-export-prod-png]').forEach(btn => btn.addEventListener('click', () => {
     exportProductPartsPNG(btn.dataset.exportProdPng, showToast);
   }));
   grid.querySelectorAll('[data-export-part-png]').forEach(btn => btn.addEventListener('click', () => {
     exportSinglePartPNG(btn.dataset.exportPartPng, showToast);
+  }));
+  grid.querySelectorAll('[data-export-part-svg11]').forEach(btn => btn.addEventListener('click', () => {
+    exportSinglePartSVG1to1(btn.dataset.exportPartSvg11, showToast);
+  }));
+  grid.querySelectorAll('[data-export-part-dxf11]').forEach(btn => btn.addEventListener('click', () => {
+    exportSinglePartDXF1to1(btn.dataset.exportPartDxf11, showToast);
+  }));
+  grid.querySelectorAll('[data-print-part-solo]').forEach(btn => btn.addEventListener('click', () => {
+    printSinglePart1to1(btn.getAttribute('data-print-part-solo'), showToast);
   }));
   grid.querySelectorAll('[data-add-part-to]').forEach(btn => btn.addEventListener('click', () => {
     renderMaterialsBar();
@@ -1048,12 +1142,33 @@ export function runRollWidthOptimizer(switchTab) {
   const selVal = document.getElementById('opt-fabric-select').value || `product::${state.activeProduct}`;
   const [mode, key] = selVal.split('::');
   const widths = [130, 140, 145, 150, 155, 160, 170, 180, 200];
-  const costRate = mode === 'fabric' ? getMaterialObj(key).costPerMeter : state.costPerMeter;
+  const matCostCfg = mode === 'fabric'
+    ? resolveMaterialCostConfig(getMaterialObj(key), state)
+    : resolveMaterialCostConfig(null, state);
 
   const results = widths.map(w => {
     const r = nestBatch(mode, key, w, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global, { quality: 'fast' });
     const totalM = r.totalRollLengthCm / 100;
-    return { width: w, totalM, layers: r.layers, util: r.utilization, waste: r.waste, cost: totalM * costRate, placed: r.placed.length };
+    // Scale linear yield accurately for each candidate roll width from constant fabric GSM
+    const widthMpk = matCostCfg.gsm > 0 ? gsmToMetersPerKg(matCostCfg.gsm, w) : matCostCfg.metersPerKg;
+    const wc = calculateWeightCost({
+      markerLengthCm: r.markerLengthCm,
+      layers: r.layers,
+      metersPerKg: widthMpk,
+      costPerKg: matCostCfg.costPerKg,
+      unitsCut: r.unitsCut
+    });
+    return {
+      width: w,
+      totalM,
+      layerWeightKg: wc.layerWeightKg,
+      totalWeightKg: wc.totalWeightKg,
+      layers: r.layers,
+      util: r.utilization,
+      waste: r.waste,
+      cost: wc.totalCostEgp,
+      placed: r.placed.length
+    };
   });
 
   const best = results.filter(r => r.placed > 0).reduce((a, b) => (!a || b.waste < a.waste ? b : a), null);
@@ -1064,6 +1179,7 @@ export function runRollWidthOptimizer(switchTab) {
       <tr class="${isBest ? 'bg-emerald-50/70 font-semibold' : ''}">
         <td class="py-2 pr-2 tabular-nums">${r.width} cm ${isBest ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white">Best</span>' : ''}</td>
         <td class="py-2 px-2 tabular-nums">${r.totalM.toFixed(1)} m <span class="text-[10px] text-slate-400">(${r.layers}L)</span></td>
+        <td class="py-2 px-2 tabular-nums">${r.totalWeightKg.toFixed(2)} kg <span class="text-[10px] text-slate-400">(${r.layerWeightKg.toFixed(2)}/L)</span></td>
         <td class="py-2 px-2 tabular-nums ${isBest ? 'text-emerald-700' : 'text-rose-600'}">${r.waste.toFixed(1)}%</td>
         <td class="py-2 px-2 tabular-nums">${Math.round(r.cost).toLocaleString()} EGP</td>
         <td class="py-2 pl-2 text-right"><button type="button" data-apply-w="${r.width}" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-medium">Use</button></td>
@@ -1079,6 +1195,34 @@ export function runRollWidthOptimizer(switchTab) {
     syncRollLabels(); switchTab('nesting'); renderGroupPills(); runAndRenderNesting();
     showToast(`Applied ${state.rollWidthCm} cm roll width`);
   }));
+
+  if (state.sparrowEnabled && best) {
+    const bestBtn = tbody.querySelector(`[data-apply-w="${best.width}"]`);
+    const actionCell = bestBtn?.parentElement;
+    if (actionCell) {
+      const spBtn = document.createElement('button');
+      spBtn.type = 'button';
+      spBtn.textContent = 'Sparrow';
+      spBtn.title = `Run Sparrow High-Density nesting at ${best.width} cm`;
+      spBtn.className = 'ml-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition';
+      spBtn.addEventListener('click', () => {
+        state.rollWidthCm = best.width;
+        state.layoutMode = mode;
+        if (mode === 'product') state.activeProduct = key; else state.activeFabric = key;
+        if (state.nestEngineMode === 'browser') {
+          state.nestEngineMode = 'sparrow-fast';
+          const sel = document.getElementById('sel-nest-engine');
+          if (sel) sel.value = 'sparrow-fast';
+        }
+        document.getElementById('in-roll-width').value = state.rollWidthCm;
+        syncRollLabels();
+        switchTab('nesting');
+        renderGroupPills();
+        document.getElementById('btn-run-nest')?.click();
+      });
+      actionCell.appendChild(spBtn);
+    }
+  }
 
   const isDark = document.documentElement.classList.contains('dark');
   const tickColor = isDark ? '#94a3b8' : '#475569';
@@ -1110,14 +1254,33 @@ export function renderFullSummary() {
   const keys = mode === 'product' ? getActiveOrderProducts() : getUniqueFabrics();
   document.getElementById('summary-col-group').textContent = mode === 'product' ? 'Product (All Parts Merged)' : 'Fabric Roll Material';
 
-  let totalMeters = 0, totalCost = 0;
+  let totalMeters = 0, totalWeightKg = 0, totalCost = 0;
   const rows = keys.map(k => {
     const r = nestBatch(mode, k, state.rollWidthCm, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
     const markerM = r.markerLengthCm / 100, totalM = r.totalRollLengthCm / 100;
-    const rate = mode === 'fabric' ? getMaterialObj(k).costPerMeter : state.costPerMeter;
-    const cost = totalM * rate;
-    totalMeters += totalM; totalCost += cost;
-    return { ...r, markerM, totalM, cost };
+    const matCostCfg = mode === 'fabric'
+      ? resolveMaterialCostConfig(getMaterialObj(k), state)
+      : resolveMaterialCostConfig(null, state);
+    const wc = calculateWeightCost({
+      markerLengthCm: r.markerLengthCm,
+      layers: r.layers,
+      metersPerKg: matCostCfg.metersPerKg,
+      costPerKg: matCostCfg.costPerKg,
+      unitsCut: r.unitsCut
+    });
+    totalMeters += totalM;
+    totalWeightKg += wc.totalWeightKg;
+    totalCost += wc.totalCostEgp;
+    return {
+      ...r,
+      markerM,
+      totalM,
+      metersPerKg: wc.metersPerKg,
+      costPerKg: wc.costPerKg,
+      layerWeightKg: wc.layerWeightKg,
+      totalWeightKg: wc.totalWeightKg,
+      cost: wc.totalCostEgp
+    };
   });
 
   document.getElementById('summary-table-body').innerHTML = rows.map(r => `
@@ -1127,6 +1290,7 @@ export function renderFullSummary() {
       <td class="py-3 px-4 tabular-nums font-semibold text-blue-700">${r.layers} layers <span class="text-xs font-normal text-slate-400">(${r.unitsCut} units)</span></td>
       <td class="py-3 px-4 tabular-nums">${r.markerM.toFixed(2)} m</td>
       <td class="py-3 px-4 tabular-nums font-bold text-slate-900">${r.totalM.toFixed(2)} m</td>
+      <td class="py-3 px-4 tabular-nums font-semibold text-slate-800">${r.totalWeightKg.toFixed(2)} kg <span class="text-xs font-normal text-slate-400">(${r.layerWeightKg.toFixed(2)}/L)</span></td>
       <td class="py-3 px-4 tabular-nums text-emerald-600 font-medium">${r.utilization.toFixed(1)}%</td>
       <td class="py-3 px-4 tabular-nums text-rose-600 font-medium">${r.waste.toFixed(1)}%</td>
       <td class="py-3 px-4 tabular-nums text-right font-semibold">${Math.round(r.cost).toLocaleString()} EGP</td>
@@ -1138,6 +1302,7 @@ export function renderFullSummary() {
       <td class="py-3 px-4">Total Order (${state.orderItems.map(o => `${o.targetUnits}× ${o.product}`).join(', ') || 'Empty'})</td>
       <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
       <td class="py-3 px-4 tabular-nums">${totalMeters.toFixed(2)} m</td>
+      <td class="py-3 px-4 tabular-nums">${totalWeightKg.toFixed(2)} kg</td>
       <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
       <td class="py-3 px-4 tabular-nums text-right">${Math.round(totalCost).toLocaleString()} EGP</td>
     </tr>
