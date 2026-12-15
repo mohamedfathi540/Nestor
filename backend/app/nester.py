@@ -1,9 +1,15 @@
+import logging
 import math
 import random
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 from shapely.geometry import Polygon
+
+from .sparrow_engine import is_sparrow_available, nest_batch_sparrow
+
+logger = logging.getLogger("nestor.nester")
 
 
 def poly_area_cm2(poly: List[List[float]], w_cm: float, h_cm: float) -> float:
@@ -25,25 +31,38 @@ def _raster_mask(
     res: int,
     true_poly: bool,
 ) -> Tuple[int, int, int, np.ndarray]:
+    swap = angle in (90, 270)
+    eff_w = h_cm if swap else w_cm
+    eff_h = w_cm if swap else h_cm
     pad = max(0.0, spacing_cm)
     half_pad_px = (pad * res) * 0.5
     pad_px = math.ceil(half_pad_px) if half_pad_px > 0 else 0
-    core_w = max(1, math.ceil(w_cm * res))
-    core_h = max(1, math.ceil(h_cm * res))
+    core_w = max(1, math.ceil(eff_w * res))
+    core_h = max(1, math.ceil(eff_h * res))
     pw = core_w + pad_px * 2
     ph = core_h + pad_px * 2
     if not true_poly or len(poly) < 3:
         return pw, ph, pad_px, np.ones((ph, pw), dtype=np.uint8)
 
     mask = np.zeros((ph, pw), dtype=np.uint8)
-    if angle == 180:
+    if angle == 90:
         pts = np.array(
-            [[(1.0 - nx) * w_cm * res + pad_px, (1.0 - ny) * h_cm * res + pad_px] for nx, ny in poly],
+            [[(1.0 - ny) * eff_w * res + pad_px, nx * eff_h * res + pad_px] for nx, ny in poly],
+            dtype=np.int32,
+        )
+    elif angle == 180:
+        pts = np.array(
+            [[(1.0 - nx) * eff_w * res + pad_px, (1.0 - ny) * eff_h * res + pad_px] for nx, ny in poly],
+            dtype=np.int32,
+        )
+    elif angle == 270:
+        pts = np.array(
+            [[ny * eff_w * res + pad_px, (1.0 - nx) * eff_h * res + pad_px] for nx, ny in poly],
             dtype=np.int32,
         )
     else:
         pts = np.array(
-            [[nx * w_cm * res + pad_px, ny * h_cm * res + pad_px] for nx, ny in poly],
+            [[nx * eff_w * res + pad_px, ny * eff_h * res + pad_px] for nx, ny in poly],
             dtype=np.int32,
         )
     cv2.fillPoly(mask, [pts], 1)
@@ -114,6 +133,7 @@ def nest_batch_python(
     spacing_cm: float,
     true_poly: bool = True,
     allow_180_global: bool = True,
+    allow_90_global: bool = False,
 ) -> Dict[str, Any]:
     usable_w = max(10.0, roll_width_cm - 2.0 * selvage_cm)
 
@@ -158,13 +178,18 @@ def nest_batch_python(
         else (" · ".join(sets_parts) or "0 sets/lay")
     )
 
+    def _fits_usable(p: Dict[str, Any]) -> bool:
+        if allow_90_global:
+            return min(p["widthCm"], p["heightCm"]) <= usable_w
+        return p["heightCm"] <= usable_w
+
     instances = []
     for p in matching:
         o = ord_map.get(p["product"])
         if not o:
             continue
         l, _, s = calc_layers(o)
-        if l <= 0 or p["heightCm"] > usable_w:
+        if l <= 0 or not _fits_usable(p):
             continue
         area = poly_area_cm2(p["poly"], p["widthCm"], p["heightCm"])
         bbox_area = p["widthCm"] * p["heightCm"]
@@ -185,7 +210,7 @@ def nest_batch_python(
             "placed": [], "markerLengthCm": 0.0, "totalRollLengthCm": 0.0,
             "layers": 0, "setsSummary": sets_summary, "unitsCut": 0,
             "trueAreaCm2": 0.0, "utilization": 0.0, "waste": 0.0,
-            "unfitCount": sum(1 for p in matching if p["heightCm"] > usable_w),
+            "unfitCount": sum(1 for p in matching if not _fits_usable(p)),
             "engine": "Python Shapely + NumPy High-Density",
         }
 
@@ -197,7 +222,10 @@ def nest_batch_python(
     mask_cache = {}
     for p in matching:
         can_flip = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
-        angles = [0, 180] if can_flip else [0]
+        if can_flip:
+            angles = [0, 90, 180, 270] if allow_90_global else [0, 180]
+        else:
+            angles = [0, 90] if allow_90_global else [0]
         mask_cache[p["id"]] = [
             (ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, true_poly))
             for ang in angles
@@ -367,7 +395,7 @@ def nest_batch_python(
         pad_cm = pl["pad_px"] / res
         x_cm = max(0.0, pl["fx"] / res + pad_cm)
         y_cm = max(0.0, pl["fy"] / res + pad_cm)
-        w_cm = pl["item"]["pattern"]["widthCm"]
+        w_cm = pl["item"]["pattern"]["heightCm"] if pl["ang"] in (90, 270) else pl["item"]["pattern"]["widthCm"]
         true_max_right_cm = max(true_max_right_cm, x_cm + w_cm)
         best_placed.append({
             "pattern": pl["item"]["pattern"],
@@ -394,6 +422,65 @@ def nest_batch_python(
         "trueAreaCm2": round(true_area, 2),
         "utilization": round(util, 2),
         "waste": round(waste, 2),
-        "unfitCount": sum(1 for p in matching if p["heightCm"] > usable_w),
+        "unfitCount": sum(1 for p in matching if not _fits_usable(p)),
         "engine": "Python Shapely + NumPy High-Density",
     }
+
+
+def nest_batch(
+    patterns: List[Dict[str, Any]],
+    order_items: List[Dict[str, Any]],
+    mode: str,
+    group_key: str,
+    roll_width_cm: float,
+    selvage_cm: float,
+    spacing_cm: float,
+    true_poly: bool = True,
+    allow_180_global: bool = True,
+    allow_90_global: bool = False,
+    engine: str = "auto",
+    time_limit_sec: int = 15,
+    cancel_event: Optional[threading.Event] = None,
+) -> Dict[str, Any]:
+    """Unified nesting dispatcher: runs Sparrow (jagua-rs) when available, with automatic Python fallback."""
+    fallback_reason: Optional[str] = None
+    if engine in ("auto", "sparrow"):
+        if is_sparrow_available():
+            try:
+                return nest_batch_sparrow(
+                    patterns=patterns,
+                    order_items=order_items,
+                    mode=mode,
+                    group_key=group_key,
+                    roll_width_cm=roll_width_cm,
+                    selvage_cm=selvage_cm,
+                    spacing_cm=spacing_cm,
+                    true_poly=true_poly,
+                    allow_180_global=allow_180_global,
+                    allow_90_global=allow_90_global,
+                    time_limit_sec=time_limit_sec,
+                    cancel_event=cancel_event,
+                )
+            except Exception as exc:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise
+                logger.warning("Sparrow nesting failed; falling back to Python engine: %s", exc)
+                fallback_reason = str(exc)
+        elif engine == "sparrow":
+            fallback_reason = "Sparrow binary unavailable"
+
+    result = nest_batch_python(
+        patterns=patterns,
+        order_items=order_items,
+        mode=mode,
+        group_key=group_key,
+        roll_width_cm=roll_width_cm,
+        selvage_cm=selvage_cm,
+        spacing_cm=spacing_cm,
+        true_poly=true_poly,
+        allow_180_global=allow_180_global,
+        allow_90_global=allow_90_global,
+    )
+    if fallback_reason:
+        result["fallbackReason"] = fallback_reason
+    return result

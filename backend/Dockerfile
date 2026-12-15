@@ -1,3 +1,17 @@
+FROM rust:1.90-bookworm AS sparrow-builder
+
+WORKDIR /src
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git pkg-config cmake \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG SPARROW_REF=main
+RUN git clone --depth 1 --branch "${SPARROW_REF}" https://github.com/JeroenGar/sparrow.git /src/sparrow \
+    && cd /src/sparrow \
+    && cargo build --release --features=only_final_svg \
+    && test -x /src/sparrow/target/release/sparrow
+
 FROM python:3.11-slim
 
 WORKDIR /app
@@ -6,6 +20,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglib2.0-0 libgomp1 curl \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=sparrow-builder /src/sparrow/target/release/sparrow /usr/local/bin/sparrow
+RUN chmod +x /usr/local/bin/sparrow
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

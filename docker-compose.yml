@@ -14,6 +14,9 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:8085}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - SPARROW_BIN=${SPARROW_BIN:-/usr/local/bin/sparrow}
+      - SPARROW_DEFAULT_TIME_SEC=${SPARROW_DEFAULT_TIME_SEC:-15}
+      - SPARROW_MAX_TIME_SEC=${SPARROW_MAX_TIME_SEC:-120}
     volumes:
       - patternnest_data:/app/data
 

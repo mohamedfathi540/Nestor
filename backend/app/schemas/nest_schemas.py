@@ -1,0 +1,34 @@
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+
+class NestRequest(BaseModel):
+    mode: Literal["product", "fabric"] = "fabric"
+    groupKey: str = Field(..., min_length=1, max_length=200)
+    rollWidthCm: float = Field(default=150.0, ge=10.0, le=500.0)
+    selvageCm: float = Field(default=2.0, ge=0.0, le=50.0)
+    spacingCm: float = Field(default=0.4, ge=0.0, le=20.0)
+    truePoly: bool = True
+    allow180Global: bool = True
+    allow90Global: bool = False
+    engine: Literal["auto", "sparrow", "python"] = "auto"
+    timeLimitSec: int = Field(default=15, ge=2, le=120)
+    patterns: Optional[List[Dict[str, Any]]] = None
+    orderItems: Optional[List[Dict[str, Any]]] = None
+
+
+class NestJobCreatedResponse(BaseModel):
+    jobId: str
+    status: str
+    engine: str
+    timeLimitSec: int
+
+
+class NestJobStatusResponse(BaseModel):
+    jobId: str
+    status: Literal["queued", "running", "completed", "cancelled", "failed"]
+    progressPct: int
+    elapsedSec: float
+    result: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None

@@ -17,8 +17,11 @@ from .config import get_settings
 from .controllers.auth_controller import get_current_user
 from .database import init_db, load_full_state, reset_user_state, save_full_state
 from .digitizer import extract_polygon_from_bytes
-from .nester import nest_batch_python
+from .nest_jobs import cancel_job, create_job, get_job
+from .nester import nest_batch
 from .routes.auth import auth_router, limiter
+from .schemas.nest_schemas import NestJobCreatedResponse, NestJobStatusResponse, NestRequest
+from .sparrow_engine import is_sparrow_available
 
 settings = get_settings()
 
@@ -61,16 +64,6 @@ class StatePayload(BaseModel):
     productCovers: Optional[Dict[str, str]] = None
 
 
-class NestRequest(BaseModel):
-    mode: str = "product"
-    groupKey: str = "HT204"
-    rollWidthCm: float = 150.0
-    selvageCm: float = 2.0
-    spacingCm: float = 0.4
-    truePoly: bool = True
-    allow180Global: bool = True
-
-
 class ParseOrderRequest(BaseModel):
     text: str
 
@@ -84,6 +77,7 @@ def health():
         "backend": "Python FastAPI + OpenCV + Shapely + SQLite",
         "aiEnabled": is_ai_configured(),
         "authEnabled": True,
+        "sparrowEnabled": is_sparrow_available(),
     }
 
 
@@ -154,9 +148,11 @@ async def digitize_photo(
 @protected_router.post("/nest")
 def run_nest(req: NestRequest, current_user: dict = Depends(get_current_user)):
     db = load_full_state(current_user["user_id"])
-    return nest_batch_python(
-        patterns=db["patterns"],
-        order_items=db["orderItems"],
+    patterns = req.patterns if req.patterns is not None else db["patterns"]
+    order_items = req.orderItems if req.orderItems is not None else db["orderItems"]
+    return nest_batch(
+        patterns=patterns,
+        order_items=order_items,
         mode=req.mode,
         group_key=req.groupKey,
         roll_width_cm=req.rollWidthCm,
@@ -164,7 +160,59 @@ def run_nest(req: NestRequest, current_user: dict = Depends(get_current_user)):
         spacing_cm=req.spacingCm,
         true_poly=req.truePoly,
         allow_180_global=req.allow180Global,
+        allow_90_global=req.allow90Global,
+        engine=req.engine,
+        time_limit_sec=min(req.timeLimitSec, settings.SPARROW_MAX_TIME_SEC),
     )
+
+
+@protected_router.post("/nest/jobs", response_model=NestJobCreatedResponse)
+def create_nest_job(req: NestRequest, current_user: dict = Depends(get_current_user)):
+    db = load_full_state(current_user["user_id"])
+    patterns = req.patterns if req.patterns is not None else db["patterns"]
+    order_items = req.orderItems if req.orderItems is not None else db["orderItems"]
+    time_limit = max(2, min(req.timeLimitSec, settings.SPARROW_MAX_TIME_SEC))
+    effective_engine = (
+        "sparrow"
+        if (req.engine in ("auto", "sparrow") and is_sparrow_available())
+        else "python"
+    )
+    return create_job(
+        user_id=current_user["user_id"],
+        engine=effective_engine,
+        time_limit_sec=time_limit,
+        fn=nest_batch,
+        fn_kwargs={
+            "patterns": patterns,
+            "order_items": order_items,
+            "mode": req.mode,
+            "group_key": req.groupKey,
+            "roll_width_cm": req.rollWidthCm,
+            "selvage_cm": req.selvageCm,
+            "spacing_cm": req.spacingCm,
+            "true_poly": req.truePoly,
+            "allow_180_global": req.allow180Global,
+            "allow_90_global": req.allow90Global,
+            "engine": req.engine,
+            "time_limit_sec": time_limit,
+        },
+    )
+
+
+@protected_router.get("/nest/jobs/{job_id}", response_model=NestJobStatusResponse)
+def get_nest_job(job_id: str, current_user: dict = Depends(get_current_user)):
+    job = get_job(job_id, current_user["user_id"])
+    if job is None:
+        raise HTTPException(status_code=404, detail="Nesting job not found")
+    return job
+
+
+@protected_router.delete("/nest/jobs/{job_id}", response_model=NestJobStatusResponse)
+def delete_nest_job(job_id: str, current_user: dict = Depends(get_current_user)):
+    job = cancel_job(job_id, current_user["user_id"])
+    if job is None:
+        raise HTTPException(status_code=404, detail="Nesting job not found")
+    return job
 
 
 @protected_router.post("/ai/read-pattern")

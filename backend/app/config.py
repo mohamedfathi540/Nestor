@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     SENDER_NAME: Optional[str] = "Nestor"
     FRONTEND_URL: Optional[str] = "http://localhost:8085"
 
+    # Sparrow (jagua-rs) continuous-geometry nesting engine
+    SPARROW_BIN: str = "/usr/local/bin/sparrow"
+    SPARROW_DEFAULT_TIME_SEC: int = 15
+    SPARROW_MAX_TIME_SEC: int = 120
+
     model_config = SettingsConfigDict(
         env_file=str(_ROOT_ENV),
         env_file_encoding="utf-8",
