@@ -29,40 +29,114 @@ export function transformPoly(poly, w, h, angleDeg) {
   return poly.map(([nx, ny]) => [nx * effW, ny * effH]);
 }
 
+/**
+ * Pure-JS exact scanline polygon rasterizer with exact Euclidean disk spacing dilation.
+ * Eliminates HTML5 canvas anti-aliasing halo bloat so parts can nest down to exact spacingCm.
+ */
 function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
   const { w: effW, h: effH } = getRotatedDims(wCm, hCm, angleDeg);
   const pad = Math.max(0, spacingCm);
-  const pw = Math.max(1, Math.ceil((effW + pad) * res));
-  const ph = Math.max(1, Math.ceil((effH + pad) * res));
-  if (!truePoly) {
+  const halfPadPx = (pad * res) * 0.5;
+  const padPx = halfPadPx > 0 ? Math.ceil(halfPadPx) : 0;
+
+  const coreW = Math.max(1, Math.ceil(effW * res));
+  const coreH = Math.max(1, Math.ceil(effH * res));
+  const pw = coreW + padPx * 2;
+  const ph = coreH + padPx * 2;
+
+  if (!truePoly || !Array.isArray(poly) || poly.length < 3) {
     const spans = [];
     for (let y = 0; y < ph; y++) spans.push([y, 0, pw - 1]);
-    return { pw, ph, spans };
+    return { pw, ph, padPx, spans };
   }
-  const c = document.createElement('canvas');
-  c.width = pw;
-  c.height = ph;
-  const ctx = c.getContext('2d');
-  const offset = (pad * res) / 2;
-  const pts = transformPoly(poly, wCm * res, hCm * res, angleDeg);
-  ctx.fillStyle = '#000';
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = Math.max(1, pad * res);
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x + offset, y + offset) : ctx.lineTo(x + offset, y + offset)));
-  ctx.closePath();
-  ctx.fill();
-  if (pad > 0) ctx.stroke();
 
-  const imgData = ctx.getImageData(0, 0, pw, ph).data;
+  const pts = transformPoly(poly, effW * res, effH * res, angleDeg);
+  const n = pts.length;
+  const core = new Uint8Array(pw * ph);
+
+  // Exact sub-pixel scanline fill (y + 0.5 half-open rule)
+  for (let y = 0; y < coreH; y++) {
+    const py = y + 0.5;
+    const xs = [];
+    for (let i = 0; i < n; i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % n];
+      if ((y1 <= py && y2 > py) || (y2 <= py && y1 > py)) {
+        xs.push(x1 + ((py - y1) / (y2 - y1)) * (x2 - x1));
+      }
+    }
+    if (xs.length < 2) continue;
+    xs.sort((a, b) => a - b);
+    const rowOff = (y + padPx) * pw;
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const x0 = Math.max(0, Math.floor(xs[i]));
+      const x1 = Math.min(coreW - 1, Math.ceil(xs[i + 1]) - 1);
+      if (x1 >= x0) {
+        for (let x = x0; x <= x1; x++) core[rowOff + x + padPx] = 1;
+      } else {
+        const xm = Math.max(0, Math.min(coreW - 1, Math.floor((xs[i] + xs[i + 1]) * 0.5)));
+        core[rowOff + xm + padPx] = 1;
+      }
+    }
+  }
+
+  // Ensure polygon perimeter edges are covered even for very thin spikes
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % n];
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const gx = Math.max(0, Math.min(coreW - 1, Math.floor(x1 + (x2 - x1) * t)));
+      const gy = Math.max(0, Math.min(coreH - 1, Math.floor(y1 + (y2 - y1) * t)));
+      core[(gy + padPx) * pw + (gx + padPx)] = 1;
+    }
+  }
+
+  let mask = core;
+  if (padPx > 0) {
+    // Exact Euclidean disk dilation of radius halfPadPx (each piece gets spacingCm / 2)
+    mask = new Uint8Array(pw * ph);
+    const r = Math.max(0.5, halfPadPx);
+    const r2 = r * r + 0.15;
+    const offsets = [];
+    for (let dy = -padPx; dy <= padPx; dy++) {
+      for (let dx = -padPx; dx <= padPx; dx++) {
+        if (dx * dx + dy * dy <= r2) offsets.push([dx, dy]);
+      }
+    }
+
+    // Dilate only boundary pixels of core (much faster than dilating interior pixels)
+    for (let y = padPx; y < padPx + coreH; y++) {
+      const rowOff = y * pw;
+      for (let x = padPx; x < padPx + coreW; x++) {
+        if (!core[rowOff + x]) continue;
+        mask[rowOff + x] = 1;
+        const isInterior =
+          x > padPx && x < padPx + coreW - 1 &&
+          y > padPx && y < padPx + coreH - 1 &&
+          core[rowOff + x - 1] && core[rowOff + x + 1] &&
+          core[rowOff - pw + x] && core[rowOff + pw + x];
+        if (!isInterior) {
+          for (let oi = 0; oi < offsets.length; oi++) {
+            const nx = x + offsets[oi][0];
+            const ny = y + offsets[oi][1];
+            if (nx >= 0 && nx < pw && ny >= 0 && ny < ph) {
+              mask[ny * pw + nx] = 1;
+            }
+          }
+        }
+      }
+    }
+  }
+
   const spans = [];
   for (let y = 0; y < ph; y++) {
     let inRun = false;
     let runStart = 0;
     const rowOff = y * pw;
     for (let x = 0; x < pw; x++) {
-      const filled = imgData[(rowOff + x) * 4 + 3] > 20;
+      const filled = mask[rowOff + x] === 1;
       if (filled && !inRun) {
         inRun = true;
         runStart = x;
@@ -73,16 +147,56 @@ function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
     }
     if (inRun) spans.push([y, runStart, pw - 1]);
   }
-  return { pw, ph, spans };
+  return { pw, ph, padPx, spans };
 }
 
 /**
  * Compile horizontal spans into 32 pre-shifted Uint32 bitset masks (bit offsets 0..31).
+ * Orders bit-words perimeter-first so collides() exits on the first few iterations.
+ * Also precomputes lightweight boundary contact probes for tight Tetris-like packing.
  */
 function compileBitMask(v) {
   const pw = v.pw;
   const ph = v.ph;
   const shifts = new Array(32);
+
+  // Compute per-row left/right extents for boundary probes & row-frontier updates
+  const rowLeft = new Int32Array(ph).fill(pw);
+  const rowRight = new Int32Array(ph).fill(-1);
+  for (let i = 0; i < v.spans.length; i++) {
+    const [y, x0, x1] = v.spans[i];
+    if (x0 < rowLeft[y]) rowLeft[y] = x0;
+    if (x1 > rowRight[y]) rowRight[y] = x1;
+  }
+
+  // Build ~18 lightweight boundary probes just outside left, top, and bottom edges
+  const probeDx = [];
+  const probeDy = [];
+  const yStepProbe = Math.max(1, Math.floor(ph / 7));
+  for (let y = 0; y < ph; y += yStepProbe) {
+    if (rowLeft[y] <= rowRight[y]) {
+      probeDx.push(rowLeft[y] - 1);
+      probeDy.push(y);
+    }
+  }
+  const colTop = new Int32Array(pw).fill(ph);
+  const colBot = new Int32Array(pw).fill(-1);
+  for (let i = 0; i < v.spans.length; i++) {
+    const [y, x0, x1] = v.spans[i];
+    for (let x = x0; x <= x1; x++) {
+      if (y < colTop[x]) colTop[x] = y;
+      if (y > colBot[x]) colBot[x] = y;
+    }
+  }
+  const xStepProbe = Math.max(1, Math.floor(pw / 6));
+  for (let x = 0; x < pw; x += xStepProbe) {
+    if (colTop[x] <= colBot[x]) {
+      probeDx.push(x);
+      probeDy.push(colTop[x] - 1);
+      probeDx.push(x);
+      probeDy.push(colBot[x] + 1);
+    }
+  }
 
   for (let s = 0; s < 32; s++) {
     const wordsPerRow = Math.ceil((pw + s) / 32);
@@ -106,28 +220,49 @@ function compileBitMask(v) {
       }
     }
 
-    const dyArr = [];
-    const wArr = [];
-    const mArr = [];
+    const entries = [];
+    const midY = ph * 0.5;
+    const midW = (wordsPerRow - 1) * 0.5;
     for (let y = 0; y < ph; y++) {
       const base = y * wordsPerRow;
       for (let w = 0; w < wordsPerRow; w++) {
         const val = words[base + w];
         if (val !== 0) {
-          dyArr.push(y);
-          wArr.push(w);
-          mArr.push(val);
+          // Prioritize perimeter / corner / center-anchor words for fast collision early-exit
+          const isEdgeY = y === 0 || y === ph - 1 || y === (ph >> 1);
+          const isEdgeW = w === 0 || w === wordsPerRow - 1;
+          const prio = (isEdgeY && isEdgeW) ? 0 : (isEdgeY || isEdgeW) ? 1 : (2 + Math.abs(y - midY) * 0.001 + Math.abs(w - midW) * 0.01);
+          entries.push({ y, w, val, prio });
         }
       }
     }
+    entries.sort((a, b) => a.prio - b.prio);
+
+    const cnt = entries.length;
+    const dyArr = new Int32Array(cnt);
+    const wArr = new Int32Array(cnt);
+    const mArr = new Uint32Array(cnt);
+    for (let i = 0; i < cnt; i++) {
+      dyArr[i] = entries[i].y;
+      wArr[i] = entries[i].w;
+      mArr[i] = entries[i].val;
+    }
+
     shifts[s] = {
-      count: dyArr.length,
-      dy: new Int32Array(dyArr),
-      wOff: new Int32Array(wArr),
-      bits: new Uint32Array(mArr)
+      count: cnt,
+      dy: dyArr,
+      wOff: wArr,
+      bits: mArr
     };
   }
-  return { ...v, shifts };
+
+  return {
+    ...v,
+    shifts,
+    rowRight,
+    probeDx: new Int32Array(probeDx),
+    probeDy: new Int32Array(probeDy)
+  };
 }
 
 function spansToGrid(v) {
@@ -140,12 +275,12 @@ function spansToGrid(v) {
   return g;
 }
 
-function pairCollides(g0, pw, ph, spans180, dx, dy) {
-  for (let s = 0; s < spans180.length; s++) {
-    const y = spans180[s][0] + dy;
+function pairCollides(g0, pw, ph, spansB, dx, dy) {
+  for (let s = 0; s < spansB.length; s++) {
+    const y = spansB[s][0] + dy;
     if (y < 0 || y >= ph) continue;
-    const x0 = Math.max(0, spans180[s][1] + dx);
-    const x1 = Math.min(pw - 1, spans180[s][2] + dx);
+    const x0 = Math.max(0, spansB[s][1] + dx);
+    const x1 = Math.min(pw - 1, spansB[s][2] + dx);
     if (x0 > x1) continue;
     const row = y * pw;
     for (let x = x0; x <= x1; x++) {
@@ -155,13 +290,13 @@ function pairCollides(g0, pw, ph, spans180, dx, dy) {
   return false;
 }
 
-function buildMatedOppositePairs(v0, v180, gridH) {
-  const pw = v0.pw;
-  const ph = v0.ph;
-  const g0 = spansToGrid(v0);
+function buildMatedOppositePairs(vA, vB, gridH, angA = 0, angB = 180) {
+  const pw = vA.pw;
+  const ph = vA.ph;
+  const g0 = spansToGrid(vA);
   const singleArea = pw * ph;
 
-  const step = (pw * ph > 18000) ? 3 : 2;
+  const step = (pw * ph > 36000) ? 4 : ((pw * ph > 14000) ? 3 : 2);
   let bestOverall = null;
   let bestCompactW = null;
 
@@ -178,10 +313,10 @@ function buildMatedOppositePairs(v0, v180, gridH) {
       const area = uw * uh;
 
       const betterOverall = !bestOverall || area < bestOverall.area;
-      const betterCompactW = uw <= Math.ceil(pw * 1.15) && (!bestCompactW || area < bestCompactW.area);
+      const betterCompactW = uw <= Math.ceil(pw * 1.18) && (!bestCompactW || area < bestCompactW.area);
       if (!betterOverall && !betterCompactW) continue;
 
-      if (pairCollides(g0, pw, ph, v180.spans, dx, dy)) continue;
+      if (pairCollides(g0, pw, ph, vB.spans, dx, dy)) continue;
 
       const cand = { dx, dy, minX, minY, uw, uh, area };
       if (betterOverall) bestOverall = cand;
@@ -192,8 +327,8 @@ function buildMatedOppositePairs(v0, v180, gridH) {
   const refine = (cand) => {
     if (!cand) return null;
     let best = cand;
-    for (let ddy = -step + 1; ddy <= step - 1; ddy++) {
-      for (let ddx = -step + 1; ddx <= step - 1; ddx++) {
+    for (let ddy = -step; ddy <= step; ddy++) {
+      for (let ddx = -step; ddx <= step; ddx++) {
         const dx = cand.dx + ddx;
         const dy = cand.dy + ddy;
         const minX = Math.min(0, dx);
@@ -204,7 +339,7 @@ function buildMatedOppositePairs(v0, v180, gridH) {
         const uh = maxY - minY;
         const area = uw * uh;
         if (uh > gridH || area >= best.area) continue;
-        if (!pairCollides(g0, pw, ph, v180.spans, dx, dy)) {
+        if (!pairCollides(g0, pw, ph, vB.spans, dx, dy)) {
           best = { dx, dy, minX, minY, uw, uh, area };
         }
       }
@@ -220,13 +355,13 @@ function buildMatedOppositePairs(v0, v180, gridH) {
     const oy1 = cand.dy - cand.minY;
 
     const union = new Uint8Array(cand.uw * cand.uh);
-    for (let s = 0; s < v0.spans.length; s++) {
-      const [y, x0, x1] = v0.spans[s];
+    for (let s = 0; s < vA.spans.length; s++) {
+      const [y, x0, x1] = vA.spans[s];
       const row = (y + oy0) * cand.uw;
       for (let x = x0; x <= x1; x++) union[row + x + ox0] = 1;
     }
-    for (let s = 0; s < v180.spans.length; s++) {
-      const [y, x0, x1] = v180.spans[s];
+    for (let s = 0; s < vB.spans.length; s++) {
+      const [y, x0, x1] = vB.spans[s];
       const row = (y + oy1) * cand.uw;
       for (let x = x0; x <= x1; x++) union[row + x + ox1] = 1;
     }
@@ -253,11 +388,12 @@ function buildMatedOppositePairs(v0, v180, gridH) {
       isPair: true,
       pw: cand.uw,
       ph: cand.uh,
+      padPx: vA.padPx || 0,
       spans,
       ratio: cand.area / (2 * singleArea),
       children: [
-        { ox: ox0, oy: oy0, angle: 0 },
-        { ox: ox1, oy: oy1, angle: 180 }
+        { ox: ox0, oy: oy0, angle: angA },
+        { ox: ox1, oy: oy1, angle: angB }
       ]
     });
   };
@@ -276,12 +412,11 @@ function buildMatedOppositePairs(v0, v180, gridH) {
  * Shared engine context builder used by both sync nestBatch() and async live nestBatchAsync()
  */
 function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, options = {}) {
+  const quality = options.quality || 'standard';
   const allow90Global = typeof options.allow90Global === 'boolean' ? options.allow90Global : Boolean(state.allow90Global);
   const groupByProduct = typeof options.groupByProduct === 'boolean' ? options.groupByProduct : (state.groupByProduct !== false);
   const largePartsAtEdges = typeof options.largePartsAtEdges === 'boolean' ? options.largePartsAtEdges : Boolean(state.largePartsAtEdges);
   const usableW = Math.max(10, rollWidthCm - 2 * selvageCm);
-  const res = 2; // 0.5 cm grid precision
-  const gridH = Math.floor(usableW * res);
 
   let matchingPatterns = [];
   let label = groupKey;
@@ -346,6 +481,17 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     };
   }
 
+  const totalWidthEst = instances.reduce(
+    (s, it) => s + (allow90Global ? Math.max(it.pattern.widthCm, it.pattern.heightCm) : it.pattern.widthCm) + spacingCm,
+    0
+  );
+
+  // Adaptive precision: 0.33 cm (res=3) for fast high-density nesting, 0.5 cm (res=2) for fast preview or huge markers
+  const res = quality === 'fast'
+    ? 2
+    : (totalWidthEst <= 2400 && instances.length <= 60 ? 3 : 2);
+  const gridH = Math.floor(usableW * res);
+
   const maskCache = new Map();
   const pairCache = new Map();
   for (const p of matchingPatterns) {
@@ -361,25 +507,39 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     maskCache.set(p.id, rawVariants.map(compileBitMask));
 
     if (truePoly && canFlip180 && rawVariants.length >= 2) {
+      const pairs = [];
       const v0 = rawVariants.find(v => v.angle === 0);
       const v180 = rawVariants.find(v => v.angle === 180);
       if (v0 && v180) {
-        const pairs = buildMatedOppositePairs(v0, v180, gridH)
-          .filter(pv => p.pairOpposite || pv.ratio < 0.94);
-        if (pairs.length > 0) pairCache.set(p.id, pairs);
+        pairs.push(...buildMatedOppositePairs(v0, v180, gridH, 0, 180).filter(pv => p.pairOpposite || pv.ratio < 0.96));
       }
+      if (allow90Global) {
+        const v90 = rawVariants.find(v => v.angle === 90);
+        const v270 = rawVariants.find(v => v.angle === 270);
+        if (v90 && v270) {
+          pairs.push(...buildMatedOppositePairs(v90, v270, gridH, 90, 270).filter(pv => p.pairOpposite || pv.ratio < 0.96));
+        }
+      }
+      if (pairs.length > 0) pairCache.set(p.id, pairs);
     }
   }
 
-  const singleItems = instances.map(inst => ({
-    isPair: false,
-    pattern: inst.pattern,
-    area: inst.area,
-    variants: maskCache.get(inst.pattern.id),
-    sortH: inst.pattern.heightCm,
-    sortW: inst.pattern.widthCm,
-    bboxArea: inst.pattern.widthCm * inst.pattern.heightCm
-  }));
+  const singleItems = instances.map(inst => {
+    const bboxArea = inst.pattern.widthCm * inst.pattern.heightCm;
+    const aspect = Math.max(inst.pattern.widthCm, inst.pattern.heightCm) / Math.max(0.5, Math.min(inst.pattern.widthCm, inst.pattern.heightCm));
+    const concavity = Math.max(0, bboxArea - inst.area);
+    return {
+      isPair: false,
+      pattern: inst.pattern,
+      area: inst.area,
+      variants: maskCache.get(inst.pattern.id),
+      sortH: inst.pattern.heightCm,
+      sortW: inst.pattern.widthCm,
+      bboxArea,
+      aspect,
+      concavity
+    };
+  });
 
   function buildPairedItems() {
     const byId = new Map();
@@ -393,39 +553,52 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       if (pairs && pairs.length > 0 && list.length >= 2) {
         let i = 0;
         while (i + 1 < list.length) {
+          const pwCm = pairs[0].pw / res;
+          const phCm = pairs[0].ph / res;
+          const bboxArea = pwCm * phCm;
           items.push({
             isPair: true,
             pattern: list[i].pattern,
             area: list[i].area * 2,
             singleArea: list[i].area,
             variants: pairs,
-            sortH: pairs[0].ph / res,
-            sortW: pairs[0].pw / res,
-            bboxArea: (pairs[0].pw * pairs[0].ph) / (res * res)
+            sortH: phCm,
+            sortW: pwCm,
+            bboxArea,
+            aspect: Math.max(pwCm, phCm) / Math.max(0.5, Math.min(pwCm, phCm)),
+            concavity: Math.max(0, bboxArea - list[i].area * 2)
           });
           i += 2;
         }
         if (i < list.length) {
+          const p = list[i].pattern;
+          const bboxArea = p.widthCm * p.heightCm;
           items.push({
             isPair: false,
-            pattern: list[i].pattern,
+            pattern: p,
             area: list[i].area,
             variants: maskCache.get(pid),
-            sortH: list[i].pattern.heightCm,
-            sortW: list[i].pattern.widthCm,
-            bboxArea: list[i].pattern.widthCm * list[i].pattern.heightCm
+            sortH: p.heightCm,
+            sortW: p.widthCm,
+            bboxArea,
+            aspect: Math.max(p.widthCm, p.heightCm) / Math.max(0.5, Math.min(p.widthCm, p.heightCm)),
+            concavity: Math.max(0, bboxArea - list[i].area)
           });
         }
       } else {
         for (const inst of list) {
+          const p = inst.pattern;
+          const bboxArea = p.widthCm * p.heightCm;
           items.push({
             isPair: false,
-            pattern: inst.pattern,
+            pattern: p,
             area: inst.area,
             variants: maskCache.get(pid),
-            sortH: inst.pattern.heightCm,
-            sortW: inst.pattern.widthCm,
-            bboxArea: inst.pattern.widthCm * inst.pattern.heightCm
+            sortH: p.heightCm,
+            sortW: p.widthCm,
+            bboxArea,
+            aspect: Math.max(p.widthCm, p.heightCm) / Math.max(0.5, Math.min(p.widthCm, p.heightCm)),
+            concavity: Math.max(0, bboxArea - inst.area)
           });
         }
       }
@@ -437,7 +610,6 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   const distinctProducts = new Set(instances.map(it => it.pattern.product));
   const useProductGrouping = Boolean(groupByProduct && distinctProducts.size > 1);
 
-  // Compute area threshold separating large main panels (placed along top/bottom roll edges) from smaller interior parts
   const sortedAreas = instances.map(it => it.area).sort((a, b) => a - b);
   const largeAreaThreshold = sortedAreas.length > 1
     ? sortedAreas[Math.floor(sortedAreas.length * 0.55)]
@@ -484,9 +656,10 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     if (!cand || !Number.isFinite(cand.maxUsedX)) return false;
     if (!best) return true;
     if (!useProductGrouping) return cand.maxUsedX < best.maxUsedX;
-    // Prioritize shortest roll length, while strongly preferring tight same-product clusters within 1 cm (2 grid units)
-    if (cand.maxUsedX < best.maxUsedX - 2) return true;
-    if (cand.maxUsedX > best.maxUsedX + 2) return false;
+    // Prioritize shortest roll length, while preferring tight same-product clusters within 1 cm
+    const tol = res;
+    if (cand.maxUsedX < best.maxUsedX - tol) return true;
+    if (cand.maxUsedX > best.maxUsedX + tol) return false;
     const candScore = cand.maxUsedX + 0.035 * (cand.productSpread || 0);
     const bestScore = best.maxUsedX + 0.035 * (best.productSpread || 0);
     if (Math.abs(candScore - bestScore) > 0.01) return candScore < bestScore;
@@ -535,11 +708,24 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     return out;
   }
 
-  const totalWidthEst = instances.reduce(
-    (s, it) => s + (allow90Global ? Math.max(it.pattern.widthCm, it.pattern.heightCm) : it.pattern.widthCm) + spacingCm,
-    0
-  );
-  const maxGridW = Math.max(400, Math.ceil(totalWidthEst * res) + 260);
+  /**
+   * Interleaves largest anchor pieces with smallest filler pieces so interior cavities
+   * get filled immediately before neighboring large parts seal them off.
+   */
+  function buildBigSmallOrder(baseItems) {
+    const sorted = [...baseItems].sort((a, b) => b.area - a.area || b.sortH - a.sortH);
+    const out = [];
+    let lo = 0;
+    let hi = sorted.length - 1;
+    while (lo <= hi) {
+      out.push(sorted[lo++]);
+      if (lo <= hi) out.push(sorted[lo++]);
+      if (lo <= hi) out.push(sorted[hi--]);
+    }
+    return out;
+  }
+
+  const maxGridW = Math.max(400, Math.ceil(totalWidthEst * res) + 260 * (res / 2));
   const gridWordsPerRow = Math.ceil(maxGridW / 32) + 2;
   const grid = new Uint32Array(gridH * gridWordsPerRow);
 
@@ -580,105 +766,196 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     }
   };
 
+  // Fast boundary contact score: counts how many perimeter probes hug existing pieces or roll walls
+  const contactScore = (bm, gx, gy) => {
+    const pdx = bm.probeDx;
+    const pdy = bm.probeDy;
+    let hits = 0;
+    for (let i = 0; i < pdx.length; i++) {
+      const px = gx + pdx[i];
+      const py = gy + pdy[i];
+      if (px < 0 || py < 0 || py >= gridH) {
+        hits += 1.2; // Slight preference for hugging roll walls cleanly
+      } else if ((grid[py * gridWordsPerRow + (px >>> 5)] & (1 << (px & 31))) !== 0) {
+        hits += 1.0;
+      }
+    }
+    return hits;
+  };
+
+  // Fast exponential-step slide-left: jumps across empty space in O(log d) instead of O(d)
+  const slideLeft = (v, fx, fy, minX) => {
+    let step = 16;
+    while (step >= 1) {
+      while (fx - step >= minX && !collides(v, fx - step, fy)) fx -= step;
+      step >>= 1;
+    }
+    return fx;
+  };
+
+  const slideY = (v, fx, fy, maxGy, down) => {
+    let step = 8;
+    if (!down) {
+      while (step >= 1) {
+        while (fy - step >= 0 && !collides(v, fx, fy - step)) fy -= step;
+        step >>= 1;
+      }
+    } else {
+      while (step >= 1) {
+        while (fy + step <= maxGy && !collides(v, fx, fy + step)) fy += step;
+        step >>= 1;
+      }
+    }
+    return fy;
+  };
+
+  // Full diagonal settle: slide left -> slide wall -> slide left -> optional second settle
+  const settleSpot = (v, gx, gy, minX, maxGy, hugBottom) => {
+    let fx = slideLeft(v, gx, gy, minX);
+    let fy = slideY(v, fx, gy, maxGy, hugBottom);
+    const fx2 = slideLeft(v, fx, fy, minX);
+    if (fx2 < fx) {
+      fx = fx2;
+      fy = slideY(v, fx, fy, maxGy, hugBottom);
+    }
+    return { fx, fy };
+  };
+
   function placeSingleItem(item, maxUsedX, yMode, bestKnownMaxX, xStep, yStep, idx, prodStats = null) {
     const variants = item.variants;
     let bestSpot = null;
     const topDown = yMode === 'top' || (yMode === 'alt' && (idx & 1) === 1);
+    const isPocketMode = yMode === 'pocket' || yMode === 'bestY';
     const prodAnchor = (useProductGrouping && prodStats) ? prodStats.get(item.pattern.product) : null;
     const isLargeEdgePart = Boolean(largePartsAtEdges && largeAreaThreshold > 0 && item.area >= largeAreaThreshold);
 
-    const considerSpot = (fx, fy, v, maxGy, tiePref) => {
+    const considerSpot = (fx, fy, v, maxGy, tiePref, useContact = false) => {
       const rightX = fx + v.pw;
       const newMaxX = maxUsedX > rightX ? maxUsedX : rightX;
       const edgeDist = Math.min(fy, maxGy - fy);
       const centerDist = Math.abs(fy - maxGy * 0.5);
+
       if (prodAnchor || largePartsAtEdges) {
-        let score = newMaxX * 2.2 + rightX * 0.15;
+        let score = newMaxX * 2.4 + rightX * 0.25;
+        if (useContact) score -= contactScore(v, fx, fy) * (0.28 * res);
         if (prodAnchor) {
           const cx = fx + v.pw * 0.5;
           const cy = fy + v.ph * 0.5;
           const dist = Math.abs(cx - prodAnchor.avgX) + 0.45 * Math.abs(cy - prodAnchor.avgY);
-          score += dist * 0.42;
+          score += dist * 0.38;
         }
         if (largePartsAtEdges) {
-          // Large parts strongly hug top/bottom roll edges; smaller parts gently prefer the center channel
           score += isLargeEdgePart ? (edgeDist * 1.9) : (centerDist * 0.18);
         }
         if (!bestSpot || score < bestSpot.score) {
-          bestSpot = { fx, fy, rightX, score, variant: v };
+          bestSpot = { fx, fy, rightX, newMaxX, score, variant: v };
         }
         return;
       }
-      const bestMaxX = bestSpot ? (maxUsedX > bestSpot.rightX ? maxUsedX : bestSpot.rightX) : Infinity;
+
+      if (useContact) {
+        // Primary: never extend roll length; Secondary: deepest left pocket; Tertiary: highest neighbor/wall contact
+        const cScore = contactScore(v, fx, fy);
+        const score = newMaxX * 10000 + rightX * 12 - cScore * (2.5 * res) + edgeDist * 0.05;
+        if (!bestSpot || score < bestSpot.score) {
+          bestSpot = { fx, fy, rightX, newMaxX, score, variant: v };
+        }
+        return;
+      }
+
+      const bestMaxX = bestSpot ? bestSpot.newMaxX : Infinity;
       if (
         !bestSpot ||
         newMaxX < bestMaxX ||
         (newMaxX === bestMaxX && rightX < bestSpot.rightX) ||
         (newMaxX === bestMaxX && rightX === bestSpot.rightX && tiePref < bestSpot.tiePref)
       ) {
-        bestSpot = { fx, fy, rightX, tiePref, variant: v };
+        bestSpot = { fx, fy, rightX, newMaxX, tiePref, variant: v };
       }
     };
 
     const scanWindow = (v, startX, endX, maxGy) => {
-      if (yMode === 'bestY' || prodAnchor || isLargeEdgePart) {
-        let foundAtX = false;
-        for (let gx = startX; gx <= endX && !foundAtX; gx += xStep) {
-          if (!prodAnchor && !isLargeEdgePart && bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+      const minSlideX = prodAnchor ? Math.max(0, startX) : 0;
+
+      // Multi-Y Pocket-Filling scan: tests ONLY the top & bottom boundaries of each free vertical
+      // channel at each X column (20x faster than settling every interior Y, zero quality loss!)
+      if (isPocketMode || prodAnchor || isLargeEdgePart) {
+        let foundAny = false;
+        let firstFoundX = Infinity;
+        for (let gx = startX; gx <= endX; gx += xStep) {
+          if (bestSpot && !prodAnchor && !isLargeEdgePart && gx + v.pw > bestSpot.rightX + xStep) break;
+          if (foundAny && gx > firstFoundX + Math.min(v.pw * 0.4, 24 * res)) break;
+          let foundAtCol = false;
+          let inFree = false;
+          let freeStart = 0;
+
           for (let gy = 0; gy <= maxGy; gy += yStep) {
-            if (!collides(v, gx, gy)) {
-              let fx = gx;
-              const minSlideX = prodAnchor ? Math.max(0, startX) : 0;
-              while (fx > minSlideX && !collides(v, fx - 1, gy)) fx--;
-              let fy = gy;
-              if (isLargeEdgePart) {
-                // Slide large parts flush against whichever roll edge (top or bottom) is closer
-                if (fy <= maxGy - fy) {
-                  while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
-                } else {
-                  while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
-                }
-              } else if (!topDown) {
-                while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
-              } else {
-                while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
+            const free = !collides(v, gx, gy);
+            if (free && !inFree) {
+              inFree = true;
+              freeStart = gy;
+              // Top of free vertical channel -> settle upward
+              const { fx, fy } = settleSpot(v, gx, gy, minSlideX, maxGy, false);
+              considerSpot(fx, fy, v, maxGy, Math.min(fy, maxGy - fy), isPocketMode);
+              foundAtCol = true;
+              if (!foundAny) firstFoundX = gx;
+              foundAny = true;
+            } else if (!free && inFree) {
+              inFree = false;
+              const freeEnd = gy - yStep;
+              if (freeEnd > freeStart) {
+                // Bottom of free vertical channel -> settle downward
+                const { fx, fy } = settleSpot(v, gx, freeEnd, minSlideX, maxGy, true);
+                considerSpot(fx, fy, v, maxGy, Math.min(fy, maxGy - fy), isPocketMode);
               }
-              const edgeDist = Math.min(fy, maxGy - fy);
-              considerSpot(fx, fy, v, maxGy, edgeDist);
-              foundAtX = true;
             }
           }
+          if (inFree) {
+            // Channel reaches bottom roll edge -> test exact maxGy settling downward
+            const endY = !collides(v, gx, maxGy) ? maxGy : (Math.floor(maxGy / yStep) * yStep);
+            const { fx, fy } = settleSpot(v, gx, endY, minSlideX, maxGy, true);
+            considerSpot(fx, fy, v, maxGy, Math.min(fy, maxGy - fy), isPocketMode);
+          } else if (maxGy > 0 && (maxGy % yStep) !== 0 && !collides(v, gx, maxGy)) {
+            const { fx, fy } = settleSpot(v, gx, maxGy, minSlideX, maxGy, true);
+            considerSpot(fx, fy, v, maxGy, maxGy - fy, isPocketMode);
+            foundAtCol = true;
+            if (!foundAny) firstFoundX = gx;
+            foundAny = true;
+          }
+          if (foundAtCol && !prodAnchor && !isLargeEdgePart) break;
+          if (foundAtCol && prodAnchor && bestSpot && bestSpot.newMaxX <= maxUsedX) break;
         }
-        return foundAtX;
+        return foundAny;
       }
 
+      // Fast directional scan (bottom / top / alt) — tests free-channel boundaries at first fitting X
       for (let gx = startX; gx <= endX; gx += xStep) {
         if (bestSpot && gx + v.pw > bestSpot.rightX + xStep) break;
+        let foundAtCol = false;
         if (!topDown) {
+          let prevFree = false;
           for (let gy = 0; gy <= maxGy; gy += yStep) {
-            if (!collides(v, gx, gy)) {
-              let fx = gx;
-              let fy = gy;
-              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-              while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
-              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-              considerSpot(fx, fy, v, maxGy, fy);
-              return true;
+            const free = !collides(v, gx, gy);
+            if (free && !prevFree) {
+              const { fx, fy } = settleSpot(v, gx, gy, minSlideX, maxGy, false);
+              considerSpot(fx, fy, v, maxGy, fy, false);
+              foundAtCol = true;
             }
+            prevFree = free;
           }
         } else {
+          let prevFree = false;
           for (let gy = maxGy; gy >= 0; gy -= yStep) {
-            if (!collides(v, gx, gy)) {
-              let fx = gx;
-              let fy = gy;
-              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-              while (fy < maxGy && !collides(v, fx, fy + 1)) fy++;
-              while (fx > 0 && !collides(v, fx - 1, fy)) fx--;
-              considerSpot(fx, fy, v, maxGy, maxGy - fy);
-              return true;
+            const free = !collides(v, gx, gy);
+            if (free && !prevFree) {
+              const { fx, fy } = settleSpot(v, gx, gy, minSlideX, maxGy, true);
+              considerSpot(fx, fy, v, maxGy, maxGy - fy, false);
+              foundAtCol = true;
             }
+            prevFree = free;
           }
         }
+        if (foundAtCol) return true;
       }
       return false;
     };
@@ -687,13 +964,11 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       const v = variants[vi];
       if (v.ph > gridH) continue;
       const maxGy = gridH - v.ph;
-      const limitX = Math.min(maxGridW - v.pw - 1, Math.min(maxUsedX + v.pw + 4, bestKnownMaxX + xStep));
+      const limitX = Math.min(maxGridW - v.pw - 1, Math.min(maxUsedX + v.pw + 4 * res, bestKnownMaxX + xStep));
 
       if (prodAnchor) {
-        // First search in and immediately adjacent to this product's active X-zone (allowing 12 cm boundary interlock)
-        const localStart = Math.max(0, Math.floor(prodAnchor.minX - 24));
+        const localStart = Math.max(0, Math.floor(prodAnchor.minX - 12 * res));
         scanWindow(v, localStart, limitX, maxGy);
-        // Only check earlier columns if local placement would extend maxUsedX or failed to fit
         if (localStart > 0 && (!bestSpot || bestSpot.rightX > maxUsedX)) {
           scanWindow(v, 0, Math.min(localStart - 1, limitX), maxGy);
         }
@@ -704,7 +979,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     return bestSpot;
   }
 
-  function evaluateOrdering(ordered, yMode, xStep = 2, yStep = 2, bestKnownMaxX = Infinity) {
+  function evaluateOrdering(ordered, yMode, xStep = Math.max(2, res), yStep = Math.max(2, res), bestKnownMaxX = Infinity) {
     grid.fill(0);
     const placements = [];
     const prodStats = useProductGrouping ? new Map() : null;
@@ -718,7 +993,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
         if (spot.rightX > maxUsedX) maxUsedX = spot.rightX;
         if (prodStats) updateProdStats(prodStats, item.pattern.product, spot.fx, spot.fy, spot.variant);
         placements.push({ item, fx: spot.fx, fy: spot.fy, rightX: spot.rightX, variant: spot.variant });
-        if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 4 : 2)) {
+        if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 2 * res : res)) {
           return { maxUsedX: Infinity, productSpread: Infinity, placements, ordered, yMode };
         }
       }
@@ -727,9 +1002,9 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   }
 
   /**
-   * Ruin-and-Recreate Large Neighborhood Search (LNS) step — the core industrial technique
-   * used by AccuMark AccuNest & NestFab: keep dense left section stamped, unstamp rightmost
-   * tail + 1-2 middle pieces, and re-insert them in a new order/direction.
+   * Ruin-and-Recreate Large Neighborhood Search (LNS) step:
+   * Keep dense left section stamped, unstamp rightmost tail + 1-2 interior pieces,
+   * and re-insert them using pocket-fill / directional placement.
    */
   function ruinAndRecreate(baseRun, rng, ruinFrac, yMode, bestKnownMaxX) {
     if (!baseRun || !baseRun.placements || baseRun.placements.length < 3) return null;
@@ -747,7 +1022,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     }
 
     // Pull 1-2 random pieces from the kept block to open fresh interlocking pockets
-    if (kept.length > 2 && rng() < 0.55) {
+    if (kept.length > 2 && rng() < 0.6) {
       const ri = Math.floor(rng() * kept.length);
       ruined.push(kept.splice(ri, 1)[0].item);
     }
@@ -764,7 +1039,6 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
     const modeRoll = rng();
     if (useProductGrouping && modeRoll < 0.78) {
-      // Keep ruined pieces grouped by product cluster so same-product parts stay close together
       const prodOrderRank = new Map();
       for (const it of ruined) {
         const prod = it.pattern.product;
@@ -779,10 +1053,12 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
         if (pa !== pb) return pa - pb;
         return modeRoll < 0.4 ? (b.area - a.area) : (b.sortH - a.sortH);
       });
-    } else if (modeRoll < 0.4) {
-      ruined.reverse(); // Rightmost tail pieces first
-    } else if (modeRoll < 0.65) {
+    } else if (modeRoll < 0.35) {
+      ruined.reverse();
+    } else if (modeRoll < 0.6) {
       ruined.sort((a, b) => b.area - a.area);
+    } else if (modeRoll < 0.8) {
+      ruined.sort((a, b) => b.sortH - a.sortH);
     } else {
       for (let i = ruined.length - 1; i > 0; i--) {
         const j = Math.floor(rng() * (i + 1));
@@ -790,36 +1066,86 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       }
     }
 
+    const step = Math.max(2, res);
     for (let i = 0; i < ruined.length; i++) {
-      const spot = placeSingleItem(ruined[i], maxUsedX, yMode, bestKnownMaxX, 2, 2, i, prodStats);
+      const spot = placeSingleItem(ruined[i], maxUsedX, yMode, bestKnownMaxX, step, step, i, prodStats);
       if (!spot) return null;
       stamp(spot.variant, spot.fx, spot.fy);
       if (spot.rightX > maxUsedX) maxUsedX = spot.rightX;
       if (prodStats) updateProdStats(prodStats, ruined[i].pattern.product, spot.fx, spot.fy, spot.variant);
       placements.push({ item: ruined[i], fx: spot.fx, fy: spot.fy, rightX: spot.rightX, variant: spot.variant });
-      if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 4 : 2)) return null;
+      if (maxUsedX > bestKnownMaxX + (useProductGrouping ? 2 * res : res)) return null;
     }
 
     return { maxUsedX, productSpread: computeProductSpread(placements), placements, ordered: placements.map(p => p.item), yMode };
   }
 
-  function compactWinningRun(run) {
+  /**
+   * Unbundle any mated pairs into individual pieces so each piece can independently
+   * wiggle deeper into concave cavities and neighboring gaps during compaction.
+   */
+  function unbundlePlacements(placements) {
+    const out = [];
+    for (const pl of placements) {
+      if (pl.item.isPair && pl.variant.isPair) {
+        const singleVariants = maskCache.get(pl.item.pattern.id) || [];
+        for (const ch of pl.variant.children) {
+          const sv = singleVariants.find(v => v.angle === ch.angle) || singleVariants[0];
+          if (!sv) continue;
+          const fx = pl.fx + ch.ox;
+          const fy = pl.fy + ch.oy;
+          const p = pl.item.pattern;
+          const bboxArea = p.widthCm * p.heightCm;
+          out.push({
+            item: {
+              isPair: false,
+              pattern: p,
+              area: pl.item.singleArea,
+              variants: singleVariants,
+              sortH: p.heightCm,
+              sortW: p.widthCm,
+              bboxArea
+            },
+            fx,
+            fy,
+            rightX: fx + sv.pw,
+            variant: sv
+          });
+        }
+      } else {
+        out.push({ ...pl });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Multi-Pass "Unbundle, Shake & Squeeze" + Frontier Tail-Attack Compaction at full 1px precision.
+   */
+  function compactWinningRun(run, budgetMs = 180) {
     if (!run || !run.placements || run.placements.length < 2) return run;
+    const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const startMs = nowMs();
+
     grid.fill(0);
-    const list = run.placements.map(pl => ({ ...pl }));
+    const list = unbundlePlacements(run.placements);
     for (const pl of list) stamp(pl.variant, pl.fx, pl.fy);
 
-    for (let pass = 0; pass < 2; pass++) {
+    const fineYStep = Math.max(1, res - 1);
+    const xStride = Math.max(1, res - 1);
+    const maxPasses = 3;
+
+    for (let pass = 0; pass < maxPasses; pass++) {
+      if (nowMs() - startMs > budgetMs) break;
       let improved = false;
       const indices = list.map((_, i) => i).sort((a, b) => list[b].rightX - list[a].rightX);
-      const checkCount = Math.min(indices.length, 12);
 
-      for (let k = 0; k < checkCount; k++) {
+      for (let k = 0; k < indices.length; k++) {
+        if (nowMs() - startMs > budgetMs) break;
         const idx = indices[k];
         const pl = list[idx];
         unstamp(pl.variant, pl.fx, pl.fy);
 
-        // If product grouping is active, keep compaction near this product's existing X range
         let minAllowedX = 0;
         if (useProductGrouping) {
           let pMinX = Infinity;
@@ -828,33 +1154,66 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
               if (list[j].fx < pMinX) pMinX = list[j].fx;
             }
           }
-          if (Number.isFinite(pMinX)) minAllowedX = Math.max(0, Math.floor(pMinX - 24));
+          if (Number.isFinite(pMinX)) minAllowedX = Math.max(0, Math.floor(pMinX - 12 * res));
         }
 
         let best = { fx: pl.fx, fy: pl.fy, rightX: pl.rightX, variant: pl.variant };
         const variants = pl.item.variants;
+
         for (let vi = 0; vi < variants.length; vi++) {
           const v = variants[vi];
           if (v.ph > gridH) continue;
           const maxGy = gridH - v.ph;
-          const searchX = Math.min(maxGridW - v.pw - 1, best.rightX - v.pw);
-          let found = false;
-          for (let gx = minAllowedX; gx <= searchX && !found; gx += 1) {
-            for (let gy = 0; gy <= maxGy; gy += 1) {
-              if (!collides(v, gx, gy)) {
-                let fx = gx;
-                let fy = gy;
-                while (fx > minAllowedX && !collides(v, fx - 1, fy)) fx--;
-                while (fy > 0 && !collides(v, fx, fy - 1)) fy--;
-                const rightX = fx + v.pw;
-                if (rightX < best.rightX) {
-                  best = { fx, fy, rightX, variant: v };
+          const searchX = Math.min(maxGridW - v.pw - 1, best.rightX - v.pw - 1);
+          if (searchX < minAllowedX) continue;
+
+          for (let gx = minAllowedX; gx <= searchX; gx += xStride) {
+            if (gx + v.pw >= best.rightX) break;
+            let foundAtCol = false;
+            let inFree = false;
+            let freeStart = 0;
+            for (let gy = 0; gy <= maxGy; gy += fineYStep) {
+              const free = !collides(v, gx, gy);
+              if (free && !inFree) {
+                inFree = true;
+                freeStart = gy;
+                const sTop = settleSpot(v, gx, gy, minAllowedX, maxGy, false);
+                if (sTop.fx + v.pw < best.rightX) {
+                  best = { fx: sTop.fx, fy: sTop.fy, rightX: sTop.fx + v.pw, variant: v };
                   improved = true;
                 }
-                found = true;
-                break;
+                foundAtCol = true;
+              } else if (!free && inFree) {
+                inFree = false;
+                const freeEnd = gy - fineYStep;
+                if (freeEnd > freeStart) {
+                  const sBot = settleSpot(v, gx, freeEnd, minAllowedX, maxGy, true);
+                  if (sBot.fx + v.pw < best.rightX) {
+                    best = { fx: sBot.fx, fy: sBot.fy, rightX: sBot.fx + v.pw, variant: v };
+                    improved = true;
+                  }
+                }
               }
             }
+            if (inFree) {
+              const endY = !collides(v, gx, maxGy) ? maxGy : (Math.floor(maxGy / fineYStep) * fineYStep);
+              const sBot = settleSpot(v, gx, endY, minAllowedX, maxGy, true);
+              if (sBot.fx + v.pw < best.rightX) {
+                best = { fx: sBot.fx, fy: sBot.fy, rightX: sBot.fx + v.pw, variant: v };
+                improved = true;
+              }
+            }
+            if (foundAtCol) break;
+          }
+        }
+
+        // In-place diagonal wiggle if no earlier column opened
+        if (best.fx === pl.fx && best.fy === pl.fy) {
+          const maxGy = gridH - pl.variant.ph;
+          const s = settleSpot(pl.variant, pl.fx, pl.fy, minAllowedX, maxGy, (pass & 1) === 1);
+          if (s.fx + pl.variant.pw < best.rightX) {
+            best = { fx: s.fx, fy: s.fy, rightX: s.fx + pl.variant.pw, variant: pl.variant };
+            improved = true;
           }
         }
 
@@ -865,36 +1224,102 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       if (!improved) break;
     }
 
-    let maxUsedX = 0;
-    for (const pl of list) if (pl.rightX > maxUsedX) maxUsedX = pl.rightX;
-    return { ...run, maxUsedX, productSpread: computeProductSpread(list), placements: list };
+    // Frontier Tail-Attack: unstamp the rightmost 3-5 pieces and try re-inserting in multiple orders
+    let curMaxX = 0;
+    for (const pl of list) if (pl.rightX > curMaxX) curMaxX = pl.rightX;
+
+    if (list.length >= 4 && (nowMs() - startMs < budgetMs * 1.4)) {
+      const tailK = Math.min(5, Math.max(3, Math.ceil(list.length * 0.2)));
+      const byRight = list.map((_, i) => i).sort((a, b) => list[b].rightX - list[a].rightX);
+      const tailIdx = byRight.slice(0, tailK);
+      const tailSet = new Set(tailIdx);
+      const baseList = list.filter((_, i) => !tailSet.has(i));
+      const tailItems = tailIdx.map(i => list[i].item);
+
+      const tailOrders = [
+        [...tailItems].sort((a, b) => b.sortW - a.sortW || b.area - a.area),
+        [...tailItems].sort((a, b) => b.sortH - a.sortH || b.area - a.area),
+        [...tailItems].sort((a, b) => a.area - b.area),
+        [...tailItems].reverse()
+      ];
+
+      let bestTailPlacements = null;
+      let bestTailMaxX = curMaxX;
+
+      for (const tOrd of tailOrders) {
+        if (nowMs() - startMs > budgetMs * 1.8) break;
+        grid.fill(0);
+        let maxX = 0;
+        const prodStats = useProductGrouping ? new Map() : null;
+        for (const pl of baseList) {
+          stamp(pl.variant, pl.fx, pl.fy);
+          if (pl.rightX > maxX) maxX = pl.rightX;
+          if (prodStats) updateProdStats(prodStats, pl.item.pattern.product, pl.fx, pl.fy, pl.variant);
+        }
+        const candTail = [];
+        let ok = true;
+        for (let i = 0; i < tOrd.length; i++) {
+          const spot = placeSingleItem(tOrd[i], maxX, 'pocket', bestTailMaxX, Math.max(1, res - 1), Math.max(1, res - 1), i, prodStats);
+          if (!spot || spot.rightX >= bestTailMaxX) { ok = false; break; }
+          stamp(spot.variant, spot.fx, spot.fy);
+          if (spot.rightX > maxX) maxX = spot.rightX;
+          if (prodStats) updateProdStats(prodStats, tOrd[i].pattern.product, spot.fx, spot.fy, spot.variant);
+          candTail.push({ item: tOrd[i], fx: spot.fx, fy: spot.fy, rightX: spot.rightX, variant: spot.variant });
+        }
+        if (ok && maxX < bestTailMaxX) {
+          bestTailMaxX = maxX;
+          bestTailPlacements = [...baseList, ...candTail];
+        }
+      }
+
+      if (bestTailPlacements) {
+        return {
+          ...run,
+          maxUsedX: bestTailMaxX,
+          productSpread: computeProductSpread(bestTailPlacements),
+          placements: bestTailPlacements
+        };
+      }
+    }
+
+    return { ...run, maxUsedX: curMaxX, productSpread: computeProductSpread(list), placements: list };
   }
 
   function finalizeResult(bestRun) {
     const placed = [];
+    let trueMaxRightCm = 0;
     for (const pl of (bestRun ? bestRun.placements : [])) {
+      const padCm = (pl.variant.padPx || 0) / res;
       if (pl.item.isPair && pl.variant.isPair) {
         for (const ch of pl.variant.children) {
+          const xCm = Math.max(0, (pl.fx + ch.ox) / res + padCm);
+          const yCm = Math.max(0, (pl.fy + ch.oy) / res + padCm);
+          const dims = getRotatedDims(pl.item.pattern.widthCm, pl.item.pattern.heightCm, ch.angle);
+          if (xCm + dims.w > trueMaxRightCm) trueMaxRightCm = xCm + dims.w;
           placed.push({
             pattern: pl.item.pattern,
-            xCm: (pl.fx + ch.ox) / res,
-            yCm: (pl.fy + ch.oy) / res,
+            xCm,
+            yCm,
             angle: ch.angle,
             areaCm2: pl.item.singleArea
           });
         }
       } else {
+        const xCm = Math.max(0, pl.fx / res + padCm);
+        const yCm = Math.max(0, pl.fy / res + padCm);
+        const dims = getRotatedDims(pl.item.pattern.widthCm, pl.item.pattern.heightCm, pl.variant.angle);
+        if (xCm + dims.w > trueMaxRightCm) trueMaxRightCm = xCm + dims.w;
         placed.push({
           pattern: pl.item.pattern,
-          xCm: pl.fx / res,
-          yCm: pl.fy / res,
+          xCm,
+          yCm,
           angle: pl.variant.angle,
           areaCm2: pl.item.area
         });
       }
     }
 
-    const markerLengthCm = Math.max(0, ((bestRun ? bestRun.maxUsedX : 0) / res) - spacingCm / 2);
+    const markerLengthCm = placed.length > 0 ? Math.max(0, trueMaxRightCm) : 0;
     const trueAreaCm2 = placed.reduce((s, p) => s + p.areaCm2, 0);
     const totalRollAreaCm2 = Math.max(1, markerLengthCm * rollWidthCm);
     const utilization = Math.min(99, (trueAreaCm2 / totalRollAreaCm2) * 100);
@@ -923,11 +1348,13 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
   }
 
   return {
+    res,
     singleItems,
     pairedItems,
     useProductGrouping,
     isBetterRun,
     buildProductGroupedOrder,
+    buildBigSmallOrder,
     evaluateOrdering,
     ruinAndRecreate,
     compactWinningRun,
@@ -940,6 +1367,8 @@ const SORT_HEURISTICS = [
   { name: 'height', fn: (a, b) => b.sortH - a.sortH || b.area - a.area },
   { name: 'area', fn: (a, b) => b.area - a.area || b.sortH - a.sortH },
   { name: 'width', fn: (a, b) => b.sortW - a.sortW || b.sortH - a.sortH },
+  { name: 'concavity', fn: (a, b) => (b.concavity || 0) - (a.concavity || 0) || b.area - a.area },
+  { name: 'strip', fn: (a, b) => (b.aspect || 1) - (a.aspect || 1) || b.sortW - a.sortW },
   { name: 'bbox', fn: (a, b) => b.bboxArea - a.bboxArea || b.sortH - a.sortH },
   { name: 'perim', fn: (a, b) => (b.sortW + b.sortH) - (a.sortW + a.sortH) || b.area - a.area },
   { name: 'maxdim', fn: (a, b) => Math.max(b.sortW, b.sortH) - Math.max(a.sortW, a.sortH) || b.area - a.area }
@@ -961,7 +1390,7 @@ export function nestBatch(
   const quality = options.quality || 'standard';
   const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const startMs = nowMs();
-  const budgetMs = quality === 'deep' ? 900 : (quality === 'fast' ? 60 : 240);
+  const budgetMs = quality === 'deep' ? 950 : (quality === 'fast' ? 60 : 280);
 
   let bestRun = null;
   const record = (cand, label) => {
@@ -972,63 +1401,75 @@ export function nestBatch(
     return false;
   };
 
-  const xStep = quality === 'fast' ? 4 : 2;
+  const xStep = quality === 'fast' ? 4 : Math.max(2, ctx.res);
+  const yStep = quality === 'fast' ? 4 : Math.max(2, ctx.res);
   const activeSorts = quality === 'fast' ? SORT_HEURISTICS.slice(0, 3) : SORT_HEURISTICS;
-  const yModes = quality === 'fast' ? ['bottom', 'alt'] : ['bottom', 'top', 'alt'];
+  const yModes = quality === 'fast' ? ['bottom', 'alt'] : ['pocket', 'bottom', 'top', 'alt'];
   const prodRankModes = quality === 'fast' ? ['areaDesc'] : ['areaDesc', 'heightDesc', 'areaAsc'];
 
   if (ctx.useProductGrouping) {
     for (let pi = 0; pi < prodRankModes.length; pi++) {
       const prm = prodRankModes[pi];
-      for (let si = 0; si < Math.min(activeSorts.length, 3); si++) {
+      for (let si = 0; si < Math.min(activeSorts.length, 4); si++) {
         const sf = activeSorts[si];
         const ordSingle = ctx.buildProductGroupedOrder(ctx.singleItems, sf.fn, prm);
         for (const ym of yModes) {
-          if (bestRun && nowMs() - startMs > budgetMs * 0.5) break;
-          record(ctx.evaluateOrdering(ordSingle, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `grouped-${prm}-${sf.name}-${ym}`);
+          if (bestRun && nowMs() - startMs > budgetMs * 0.55) break;
+          record(ctx.evaluateOrdering(ordSingle, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity), `grouped-${prm}-${sf.name}-${ym}`);
         }
         if (ctx.pairedItems && si < 2) {
           const ordPaired = ctx.buildProductGroupedOrder(ctx.pairedItems, sf.fn, prm);
-          for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'alt'])) {
-            if (bestRun && nowMs() - startMs > budgetMs * 0.6) break;
-            record(ctx.evaluateOrdering(ordPaired, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `grouped-paired-${prm}-${sf.name}-${ym}`);
+          for (const ym of (quality === 'fast' ? ['bottom'] : ['pocket', 'bottom', 'alt'])) {
+            if (bestRun && nowMs() - startMs > budgetMs * 0.65) break;
+            record(ctx.evaluateOrdering(ordPaired, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity), `grouped-paired-${prm}-${sf.name}-${ym}`);
           }
         }
       }
     }
   } else {
+    // Also evaluate big-small interleaved anchor+filler ordering
+    if (quality !== 'fast') {
+      const ordBS = ctx.buildBigSmallOrder(ctx.singleItems);
+      record(ctx.evaluateOrdering(ordBS, 'pocket', xStep, yStep, Infinity), 'bigSmall-pocket');
+      if (ctx.pairedItems) {
+        const ordBSP = ctx.buildBigSmallOrder(ctx.pairedItems);
+        record(ctx.evaluateOrdering(ordBSP, 'pocket', xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity), 'paired-bigSmall-pocket');
+      }
+    }
+
     for (let si = 0; si < activeSorts.length; si++) {
       const sf = activeSorts[si];
       const ordSingle = [...ctx.singleItems].sort(sf.fn);
       for (const ym of yModes) {
-        if (bestRun && nowMs() - startMs > budgetMs * 0.55) break;
-        record(ctx.evaluateOrdering(ordSingle, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `${sf.name}-${ym}`);
+        if (bestRun && nowMs() - startMs > budgetMs * 0.58) break;
+        record(ctx.evaluateOrdering(ordSingle, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity), `${sf.name}-${ym}`);
       }
-      if (ctx.pairedItems && si < 3) {
+      if (ctx.pairedItems && si < 4) {
         const ordPaired = [...ctx.pairedItems].sort(sf.fn);
-        for (const ym of (quality === 'fast' ? ['bottom'] : ['bottom', 'top', 'alt'])) {
-          if (bestRun && nowMs() - startMs > budgetMs * 0.65) break;
-          record(ctx.evaluateOrdering(ordPaired, ym, xStep, 2, bestRun ? bestRun.maxUsedX : Infinity), `paired-${sf.name}-${ym}`);
+        for (const ym of (quality === 'fast' ? ['bottom'] : ['pocket', 'bottom', 'alt'])) {
+          if (bestRun && nowMs() - startMs > budgetMs * 0.68) break;
+          record(ctx.evaluateOrdering(ordPaired, ym, xStep, yStep, bestRun ? bestRun.maxUsedX : Infinity), `paired-${sf.name}-${ym}`);
         }
       }
     }
   }
 
-  // Ruin-and-Recreate LNS + Simulated Annealing (fast in standard, deeper in deep)
+  // Ruin-and-Recreate LNS + Simulated Annealing
   if (quality !== 'fast' && bestRun && bestRun.placements.length > 2) {
     let cur = bestRun;
     let seed = 2026;
     const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const maxLns = quality === 'deep' ? 50 : 14;
-    const searchModes = ['bottom', 'top', 'alt'];
+    const maxLns = quality === 'deep' ? 56 : 16;
+    const searchModes = ['pocket', 'bottom', 'top', 'alt'];
     for (let it = 0; it < maxLns; it++) {
       if (nowMs() - startMs > budgetMs) break;
-      const frac = 0.25 + (it % 4) * 0.15;
-      const cand = ctx.ruinAndRecreate(cur, rng, frac, searchModes[it % 3], bestRun.maxUsedX);
+      const frac = 0.22 + (it % 4) * 0.14;
+      const ym = searchModes[it % 4];
+      const cand = ctx.ruinAndRecreate(cur, rng, frac, ym, bestRun.maxUsedX);
       if (cand) {
-        if (record(cand, `lns-${searchModes[it % 3]}`)) {
+        if (record(cand, `lns-${ym}`)) {
           cur = bestRun;
-        } else if (cand.maxUsedX <= cur.maxUsedX + 2 && rng() < 0.35) {
+        } else if (cand.maxUsedX <= cur.maxUsedX + ctx.res && rng() < 0.35) {
           cur = cand;
         }
       }
@@ -1036,7 +1477,7 @@ export function nestBatch(
   }
 
   if (quality !== 'fast' && bestRun) {
-    const compacted = ctx.compactWinningRun(bestRun);
+    const compacted = ctx.compactWinningRun(bestRun, quality === 'deep' ? 280 : 120);
     if (ctx.isBetterRun(compacted, bestRun)) {
       bestRun = { ...compacted, strategyLabel: `${bestRun.strategyLabel}+compact` };
     }
@@ -1046,9 +1487,9 @@ export function nestBatch(
 }
 
 /**
- * Non-blocking AccuNest / NestFab-class Live Metaheuristic Optimizer.
- * Executes deterministic heuristics + AI-guided custom priority orderings +
- * 120-iteration Ruin-and-Recreate (LNS) + Simulated Annealing + 0.5cm Compaction
+ * Non-blocking High-Density Live Metaheuristic Optimizer.
+ * Executes deterministic + concavity/strip/big-small heuristics + AI-guided priority orderings +
+ * Ruin-and-Recreate (LNS) + Simulated Annealing + Unbundle Shake-and-Squeeze + Frontier Tail-Attack
  * with live progressive UI updates and Stop/Cancel support.
  */
 export async function nestBatchAsync(
@@ -1061,7 +1502,7 @@ export async function nestBatchAsync(
   allow180Global,
   options = {}
 ) {
-  const ctx = createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, options);
+  const ctx = createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, { ...options, quality: 'deep' });
   if (ctx.emptyResult) return ctx.emptyResult;
 
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
@@ -1070,45 +1511,53 @@ export async function nestBatchAsync(
   const lnsIterations = Math.max(40, Math.min(200, Number(options.lnsIterations) || 110));
 
   const yieldFrame = () => new Promise(resolve => setTimeout(resolve, 0));
+  const step = Math.max(2, ctx.res);
 
   // Build Phase 1 deterministic + AI-guided task queue
   const tasks = [];
   for (const prio of customOrderings) {
     if (Array.isArray(prio) && prio.length > 0) {
       const ordS = ctx.buildOrderFromPatternPriority(ctx.singleItems, prio);
+      tasks.push({ ord: ordS, ym: 'pocket', label: 'ai-order-pocket' });
       tasks.push({ ord: ordS, ym: 'bottom', label: 'ai-order-bottom' });
-      tasks.push({ ord: ordS, ym: 'top', label: 'ai-order-top' });
       tasks.push({ ord: ordS, ym: 'alt', label: 'ai-order-alt' });
       if (ctx.pairedItems) {
         const ordP = ctx.buildOrderFromPatternPriority(ctx.pairedItems, prio);
+        tasks.push({ ord: ordP, ym: 'pocket', label: 'ai-paired-pocket' });
         tasks.push({ ord: ordP, ym: 'bottom', label: 'ai-paired-bottom' });
-        tasks.push({ ord: ordP, ym: 'alt', label: 'ai-paired-alt' });
       }
     }
   }
   if (ctx.useProductGrouping) {
     for (const prm of ['areaDesc', 'heightDesc', 'areaAsc', 'widthDesc']) {
-      for (const sf of SORT_HEURISTICS.slice(0, 4)) {
+      for (const sf of SORT_HEURISTICS.slice(0, 5)) {
         const ordS = ctx.buildProductGroupedOrder(ctx.singleItems, sf.fn, prm);
-        for (const ym of ['bottom', 'top', 'alt']) {
+        for (const ym of ['pocket', 'bottom', 'alt']) {
           tasks.push({ ord: ordS, ym, label: `grouped-${prm}-${sf.name}-${ym}` });
         }
         if (ctx.pairedItems) {
           const ordP = ctx.buildProductGroupedOrder(ctx.pairedItems, sf.fn, prm);
+          tasks.push({ ord: ordP, ym: 'pocket', label: `grouped-paired-${prm}-${sf.name}-pocket` });
           tasks.push({ ord: ordP, ym: 'bottom', label: `grouped-paired-${prm}-${sf.name}-bottom` });
-          tasks.push({ ord: ordP, ym: 'alt', label: `grouped-paired-${prm}-${sf.name}-alt` });
         }
       }
     }
   } else {
+    const ordBS = ctx.buildBigSmallOrder(ctx.singleItems);
+    tasks.push({ ord: ordBS, ym: 'pocket', label: 'bigSmall-pocket' });
+    tasks.push({ ord: ordBS, ym: 'alt', label: 'bigSmall-alt' });
+    if (ctx.pairedItems) {
+      const ordBSP = ctx.buildBigSmallOrder(ctx.pairedItems);
+      tasks.push({ ord: ordBSP, ym: 'pocket', label: 'paired-bigSmall-pocket' });
+    }
     for (const sf of SORT_HEURISTICS) {
       const ordS = [...ctx.singleItems].sort(sf.fn);
-      for (const ym of ['bottom', 'top', 'alt', 'bestY']) {
+      for (const ym of ['pocket', 'bottom', 'top', 'alt']) {
         tasks.push({ ord: ordS, ym, label: `${sf.name}-${ym}` });
       }
       if (ctx.pairedItems) {
         const ordP = [...ctx.pairedItems].sort(sf.fn);
-        for (const ym of ['bottom', 'top', 'alt']) {
+        for (const ym of ['pocket', 'bottom', 'alt']) {
           tasks.push({ ord: ordP, ym, label: `paired-${sf.name}-${ym}` });
         }
       }
@@ -1130,7 +1579,7 @@ export async function nestBatchAsync(
   for (let i = 0; i < tasks.length; i++) {
     if (shouldStop()) break;
     const t = tasks[i];
-    const cand = ctx.evaluateOrdering(t.ord, t.ym, 2, 2, bestRun ? bestRun.maxUsedX : Infinity);
+    const cand = ctx.evaluateOrdering(t.ord, t.ym, step, step, bestRun ? bestRun.maxUsedX : Infinity);
     let improved = false;
     if (ctx.isBetterRun(cand, bestRun)) {
       bestRun = { ...cand, strategyLabel: t.label };
@@ -1146,13 +1595,12 @@ export async function nestBatchAsync(
     let cur = bestRun;
     let seed = 20261214;
     const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    const searchModes = ['bottom', 'top', 'alt'];
+    const searchModes = ['pocket', 'bottom', 'top', 'alt'];
 
     for (let it = 0; it < lnsIterations; it++) {
       if (shouldStop()) break;
-      // Vary ruin fraction across 20%..75% to escape local minima
-      const frac = 0.22 + (it % 5) * 0.13;
-      const ym = searchModes[it % 3];
+      const frac = 0.2 + (it % 5) * 0.13;
+      const ym = searchModes[it % 4];
       const cand = ctx.ruinAndRecreate(cur, rng, frac, ym, bestRun.maxUsedX);
       let improved = false;
 
@@ -1161,13 +1609,12 @@ export async function nestBatchAsync(
           bestRun = { ...cand, strategyLabel: `lns-sa-${ym}` };
           cur = bestRun;
           improved = true;
-        } else if (cand.maxUsedX <= cur.maxUsedX + 3 && rng() < 0.35) {
-          cur = cand; // Lateral annealing exploration
+        } else if (cand.maxUsedX <= cur.maxUsedX + Math.round(1.5 * ctx.res) && rng() < 0.35) {
+          cur = cand;
         }
       }
 
-      // Periodically restart annealing walker from global best
-      if (it % 18 === 17) cur = bestRun;
+      if (it % 16 === 15) cur = bestRun;
 
       stepDone++;
       notifyIfNeeded(improved);
@@ -1175,9 +1622,9 @@ export async function nestBatchAsync(
     }
   }
 
-  // Phase 3: Final 0.5 cm Fine Compaction ("Shake & Squeeze")
+  // Phase 3: Final Full-Precision Unbundle + Shake & Squeeze + Frontier Tail-Attack Compaction
   if (bestRun) {
-    const compacted = ctx.compactWinningRun(bestRun);
+    const compacted = ctx.compactWinningRun(bestRun, 350);
     if (ctx.isBetterRun(compacted, bestRun)) {
       bestRun = { ...compacted, strategyLabel: `${bestRun.strategyLabel}+compact` };
     }

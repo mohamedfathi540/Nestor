@@ -2,7 +2,7 @@ import {
   state, saveState, saveUiSession, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
 } from './state.js?v=20261214d';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261214k';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261215b';
 import { exportProductPartsPNG, exportSinglePartPNG } from './exporters.js?v=20261215a';
 
 let _onEditMaterial = null;

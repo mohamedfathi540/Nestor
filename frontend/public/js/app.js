@@ -1,6 +1,6 @@
 import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, getOrderItem, getMaterialObj } from './state.js?v=20261214d';
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261214b';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261214k';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261215b';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261214c';
 import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261215a';
 import {

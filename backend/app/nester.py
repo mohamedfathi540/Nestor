@@ -1,6 +1,6 @@
 import math
 import random
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 from shapely.geometry import Polygon
@@ -16,25 +16,92 @@ def poly_area_cm2(poly: List[List[float]], w_cm: float, h_cm: float) -> float:
     return float(abs(g.area))
 
 
-def _raster_mask(poly: List[List[float]], w_cm: float, h_cm: float, angle: int, spacing_cm: float, res: int, true_poly: bool) -> Tuple[int, int, np.ndarray]:
+def _raster_mask(
+    poly: List[List[float]],
+    w_cm: float,
+    h_cm: float,
+    angle: int,
+    spacing_cm: float,
+    res: int,
+    true_poly: bool,
+) -> Tuple[int, int, int, np.ndarray]:
     pad = max(0.0, spacing_cm)
-    pw = max(1, math.ceil((w_cm + pad) * res))
-    ph = max(1, math.ceil((h_cm + pad) * res))
-    if not true_poly:
-        return pw, ph, np.ones((ph, pw), dtype=np.uint8)
+    half_pad_px = (pad * res) * 0.5
+    pad_px = math.ceil(half_pad_px) if half_pad_px > 0 else 0
+    core_w = max(1, math.ceil(w_cm * res))
+    core_h = max(1, math.ceil(h_cm * res))
+    pw = core_w + pad_px * 2
+    ph = core_h + pad_px * 2
+    if not true_poly or len(poly) < 3:
+        return pw, ph, pad_px, np.ones((ph, pw), dtype=np.uint8)
 
     mask = np.zeros((ph, pw), dtype=np.uint8)
-    off = (pad * res) / 2.0
     if angle == 180:
-        pts = np.array([[(1.0 - nx) * w_cm * res + off, (1.0 - ny) * h_cm * res + off] for nx, ny in poly], dtype=np.int32)
+        pts = np.array(
+            [[(1.0 - nx) * w_cm * res + pad_px, (1.0 - ny) * h_cm * res + pad_px] for nx, ny in poly],
+            dtype=np.int32,
+        )
     else:
-        pts = np.array([[nx * w_cm * res + off, ny * h_cm * res + off] for nx, ny in poly], dtype=np.int32)
+        pts = np.array(
+            [[nx * w_cm * res + pad_px, ny * h_cm * res + pad_px] for nx, ny in poly],
+            dtype=np.int32,
+        )
     cv2.fillPoly(mask, [pts], 1)
-    if pad > 0:
-        k = max(1, int(round(pad * res)))
+    if pad_px > 0:
+        k = max(1, pad_px * 2 + 1)
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
         mask = cv2.dilate(mask, kernel, iterations=1)
-    return pw, ph, mask
+    return pw, ph, pad_px, mask
+
+
+def _slide_left(grid: np.ndarray, mask: np.ndarray, fx: int, fy: int, pw: int, ph: int) -> int:
+    step = 16
+    while step >= 1:
+        while fx - step >= 0 and not np.any(grid[fy:fy + ph, fx - step:fx - step + pw] & mask):
+            fx -= step
+        step >>= 1
+    return fx
+
+
+def _slide_y(grid: np.ndarray, mask: np.ndarray, fx: int, fy: int, pw: int, ph: int, max_gy: int, down: bool) -> int:
+    step = 8
+    if not down:
+        while step >= 1:
+            while fy - step >= 0 and not np.any(grid[fy - step:fy - step + ph, fx:fx + pw] & mask):
+                fy -= step
+            step >>= 1
+    else:
+        while step >= 1:
+            while fy + step <= max_gy and not np.any(grid[fy + step:fy + step + ph, fx:fx + pw] & mask):
+                fy += step
+            step >>= 1
+    return fy
+
+
+def _settle(grid: np.ndarray, mask: np.ndarray, gx: int, gy: int, pw: int, ph: int, max_gy: int, down: bool) -> Tuple[int, int]:
+    fx = _slide_left(grid, mask, gx, gy, pw, ph)
+    fy = _slide_y(grid, mask, fx, gy, pw, ph, max_gy, down)
+    fx2 = _slide_left(grid, mask, fx, fy, pw, ph)
+    if fx2 < fx:
+        fx = fx2
+        fy = _slide_y(grid, mask, fx, fy, pw, ph, max_gy, down)
+    return fx, fy
+
+
+def _build_big_small(instances: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    s = sorted(instances, key=lambda it: (-it["area"], -it["pattern"]["heightCm"]))
+    out = []
+    lo, hi = 0, len(s) - 1
+    while lo <= hi:
+        out.append(s[lo])
+        lo += 1
+        if lo <= hi:
+            out.append(s[lo])
+            lo += 1
+        if lo <= hi:
+            out.append(s[hi])
+            hi -= 1
+    return out
 
 
 def nest_batch_python(
@@ -49,8 +116,6 @@ def nest_batch_python(
     allow_180_global: bool = True,
 ) -> Dict[str, Any]:
     usable_w = max(10.0, roll_width_cm - 2.0 * selvage_cm)
-    res = 2  # 0.5 cm grid precision
-    grid_h = int(math.floor(usable_w * res))
 
     ord_map = {o["product"]: o for o in order_items}
 
@@ -87,7 +152,11 @@ def nest_batch_python(
         layers = max(layers, l)
         units_cut += u
         sets_parts.append(f"{o['product']}: {s}/lay")
-    sets_summary = f"{calc_layers(active_orders[0])[2]} sets/lay" if len(active_orders) == 1 else (" · ".join(sets_parts) or "0 sets/lay")
+    sets_summary = (
+        f"{calc_layers(active_orders[0])[2]} sets/lay"
+        if len(active_orders) == 1
+        else (" · ".join(sets_parts) or "0 sets/lay")
+    )
 
     instances = []
     for p in matching:
@@ -98,8 +167,16 @@ def nest_batch_python(
         if l <= 0 or p["heightCm"] > usable_w:
             continue
         area = poly_area_cm2(p["poly"], p["widthCm"], p["heightCm"])
+        bbox_area = p["widthCm"] * p["heightCm"]
+        aspect = max(p["widthCm"], p["heightCm"]) / max(0.5, min(p["widthCm"], p["heightCm"]))
         for _ in range(s * int(p.get("qtyPerUnit", 1))):
-            instances.append({"pattern": p, "area": area})
+            instances.append({
+                "pattern": p,
+                "area": area,
+                "bbox": bbox_area,
+                "concavity": max(0.0, bbox_area - area),
+                "aspect": aspect,
+            })
 
     if not instances or layers <= 0:
         return {
@@ -109,96 +186,198 @@ def nest_batch_python(
             "layers": 0, "setsSummary": sets_summary, "unitsCut": 0,
             "trueAreaCm2": 0.0, "utilization": 0.0, "waste": 0.0,
             "unfitCount": sum(1 for p in matching if p["heightCm"] > usable_w),
-            "engine": "Python Shapely + NumPy",
+            "engine": "Python Shapely + NumPy High-Density",
         }
+
+    total_w_est = sum(it["pattern"]["widthCm"] + spacing_cm for it in instances)
+    res = 3 if (total_w_est <= 2200 and len(instances) <= 50) else 2
+    grid_h = int(math.floor(usable_w * res))
+    step = max(2, res)
 
     mask_cache = {}
     for p in matching:
         can_flip = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
         angles = [0, 180] if can_flip else [0]
-        mask_cache[p["id"]] = [(ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, true_poly)) for ang in angles]
+        mask_cache[p["id"]] = [
+            (ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, true_poly))
+            for ang in angles
+        ]
 
-    # Run diverse deterministic heuristics + randomized swap permutations with wall-hugging
     orderings = [
+        ("pocket", _build_big_small(instances)),
+        ("pocket", sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"]))),
+        ("pocket", sorted(instances, key=lambda it: (-it["concavity"], -it["area"]))),
+        ("pocket", sorted(instances, key=lambda it: (-it["aspect"], -it["pattern"]["widthCm"]))),
         ("bottom", sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"]))),
         ("top", sorted(instances, key=lambda it: (-it["pattern"]["heightCm"], -it["area"]))),
         ("alt", sorted(instances, key=lambda it: -it["area"])),
         ("bottom", sorted(instances, key=lambda it: (-it["pattern"]["widthCm"], -it["pattern"]["heightCm"]))),
-        ("alt", sorted(instances, key=lambda it: -(it["pattern"]["widthCm"] * it["pattern"]["heightCm"]))),
     ]
     rng = random.Random(42)
-    base_ord = list(orderings[2][1])
+    base_ord = sorted(instances, key=lambda it: -it["area"])
     for idx_r in range(3):
         cand = list(base_ord)
         if len(cand) > 2:
             for _ in range(min(4, len(cand) // 2)):
                 i, j = rng.sample(range(len(cand)), 2)
                 cand[i], cand[j] = cand[j], cand[i]
-        orderings.append((("bottom", "top", "alt")[idx_r], cand))
+        orderings.append((("pocket", "bottom", "alt")[idx_r], cand))
 
-    max_grid_w = max(400, int(math.ceil(sum(it["pattern"]["widthCm"] + spacing_cm for it in instances) * res)) + 160)
-    best_placed = []
-    best_len_cm = float("inf")
+    max_grid_w = max(400, int(math.ceil(total_w_est * res)) + 160 * res)
+    best_raw: Optional[List[Dict[str, Any]]] = None
+    best_max_x = 10**9
 
     for y_mode, ordered in orderings:
         grid = np.zeros((grid_h, max_grid_w), dtype=np.uint8)
-        placed = []
+        raw_placed = []
         max_used_x = 0
+        aborted = False
 
         for idx_i, item in enumerate(ordered):
             variants = mask_cache[item["pattern"]["id"]]
             top_down = (y_mode == "top") or (y_mode == "alt" and (idx_i % 2 == 1))
+            is_pocket = y_mode == "pocket"
             best_spot = None
-            for ang, pw, ph, mask in variants:
+
+            for ang, pw, ph, pad_px, mask in variants:
                 if ph > grid_h:
                     continue
-                limit_x = min(max_grid_w - pw - 1, max_used_x + pw + 4)
-                found = False
-                y_range = range(grid_h - ph, -1, -2) if top_down else range(0, grid_h - ph + 1, 2)
-                for gx in range(0, limit_x + 1, 2):
-                    if best_spot and gx + pw > best_spot[2] + 2:
+                max_gy = grid_h - ph
+                limit_x = min(max_grid_w - pw - 1, min(max_used_x + pw + 4 * res, best_max_x + step))
+
+                for gx in range(0, limit_x + 1, step):
+                    if best_spot and gx + pw > best_spot[2] + step:
                         break
-                    for gy in y_range:
-                        if not np.any(grid[gy:gy + ph, gx:gx + pw] & mask):
-                            fx, fy = gx, gy
-                            while fx > 0 and not np.any(grid[fy:fy + ph, fx - 1:fx - 1 + pw] & mask):
-                                fx -= 1
-                            if not top_down:
-                                while fy > 0 and not np.any(grid[fy - 1:fy - 1 + ph, fx:fx + pw] & mask):
-                                    fy -= 1
-                            else:
-                                while fy < grid_h - ph and not np.any(grid[fy + 1:fy + 1 + ph, fx:fx + pw] & mask):
-                                    fy += 1
-                            while fx > 0 and not np.any(grid[fy:fy + ph, fx - 1:fx - 1 + pw] & mask):
-                                fx -= 1
+                    found_col = False
+                    if is_pocket:
+                        in_free = False
+                        free_start = 0
+                        for gy in range(0, max_gy + 1, step):
+                            free = not np.any(grid[gy:gy + ph, gx:gx + pw] & mask)
+                            if free and not in_free:
+                                in_free = True
+                                free_start = gy
+                                fx, fy = _settle(grid, mask, gx, gy, pw, ph, max_gy, False)
+                                right_x = fx + pw
+                                new_max = max(max_used_x, right_x)
+                                best_max = max(max_used_x, best_spot[2]) if best_spot else 10**9
+                                edge_d = min(fy, max_gy - fy)
+                                if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and edge_d < best_spot[7]):
+                                    best_spot = (fx, fy, right_x, ang, pw, ph, pad_px, edge_d, mask)
+                                found_col = True
+                            elif not free and in_free:
+                                in_free = False
+                                free_end = gy - step
+                                if free_end > free_start:
+                                    fx, fy = _settle(grid, mask, gx, free_end, pw, ph, max_gy, True)
+                                    right_x = fx + pw
+                                    new_max = max(max_used_x, right_x)
+                                    best_max = max(max_used_x, best_spot[2]) if best_spot else 10**9
+                                    edge_d = min(fy, max_gy - fy)
+                                    if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and edge_d < best_spot[7]):
+                                        best_spot = (fx, fy, right_x, ang, pw, ph, pad_px, edge_d, mask)
+                        if in_free:
+                            end_y = max_gy if not np.any(grid[max_gy:max_gy + ph, gx:gx + pw] & mask) else (max_gy // step) * step
+                            fx, fy = _settle(grid, mask, gx, end_y, pw, ph, max_gy, True)
                             right_x = fx + pw
                             new_max = max(max_used_x, right_x)
                             best_max = max(max_used_x, best_spot[2]) if best_spot else 10**9
-                            better_y = (fy > best_spot[1]) if top_down else (fy < best_spot[1])
-                            if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and better_y):
-                                best_spot = (fx, fy, right_x, ang, pw, ph, mask)
-                            found = True
+                            edge_d = min(fy, max_gy - fy)
+                            if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and edge_d < best_spot[7]):
+                                best_spot = (fx, fy, right_x, ang, pw, ph, pad_px, edge_d, mask)
+                        if found_col:
                             break
-                    if found:
-                        break
+                    else:
+                        y_range = range(max_gy, -1, -step) if top_down else range(0, max_gy + 1, step)
+                        prev_free = False
+                        for gy in y_range:
+                            free = not np.any(grid[gy:gy + ph, gx:gx + pw] & mask)
+                            if free and not prev_free:
+                                fx, fy = _settle(grid, mask, gx, gy, pw, ph, max_gy, top_down)
+                                right_x = fx + pw
+                                new_max = max(max_used_x, right_x)
+                                best_max = max(max_used_x, best_spot[2]) if best_spot else 10**9
+                                tie = (max_gy - fy) if top_down else fy
+                                if best_spot is None or new_max < best_max or (new_max == best_max and right_x < best_spot[2]) or (new_max == best_max and right_x == best_spot[2] and tie < best_spot[7]):
+                                    best_spot = (fx, fy, right_x, ang, pw, ph, pad_px, tie, mask)
+                                found_col = True
+                            prev_free = free
+                        if found_col:
+                            break
 
             if best_spot:
-                fx, fy, right_x, ang, pw, ph, mask = best_spot
+                fx, fy, right_x, ang, pw, ph, pad_px, _, mask = best_spot
                 grid[fy:fy + ph, fx:fx + pw] |= mask
                 max_used_x = max(max_used_x, right_x)
-                placed.append({
-                    "pattern": item["pattern"],
-                    "xCm": round(fx / res, 2),
-                    "yCm": round(fy / res, 2),
-                    "angle": ang,
-                    "areaCm2": round(item["area"], 2),
+                raw_placed.append({
+                    "item": item, "fx": fx, "fy": fy, "right_x": right_x,
+                    "ang": ang, "pw": pw, "ph": ph, "pad_px": pad_px, "mask": mask,
                 })
+                if max_used_x > best_max_x + res:
+                    aborted = True
+                    break
 
-        marker_len_cm = max(0.0, (max_used_x / res) - spacing_cm / 2.0)
-        if marker_len_cm < best_len_cm:
-            best_len_cm = marker_len_cm
-            best_placed = placed
+        if not aborted and max_used_x < best_max_x:
+            best_max_x = max_used_x
+            best_raw = raw_placed
 
+    # Final 2-pass compaction on winning layout
+    if best_raw and len(best_raw) >= 2:
+        grid = np.zeros((grid_h, max_grid_w), dtype=np.uint8)
+        for pl in best_raw:
+            grid[pl["fy"]:pl["fy"] + pl["ph"], pl["fx"]:pl["fx"] + pl["pw"]] |= pl["mask"]
+        for _ in range(2):
+            improved = False
+            order_idx = sorted(range(len(best_raw)), key=lambda i: -best_raw[i]["right_x"])
+            for idx in order_idx:
+                pl = best_raw[idx]
+                grid[pl["fy"]:pl["fy"] + pl["ph"], pl["fx"]:pl["fx"] + pl["pw"]] &= (1 - pl["mask"])
+                best_c = (pl["fx"], pl["fy"], pl["right_x"], pl["ang"], pl["pw"], pl["ph"], pl["pad_px"], pl["mask"])
+                for ang, pw, ph, pad_px, mask in mask_cache[pl["item"]["pattern"]["id"]]:
+                    if ph > grid_h:
+                        continue
+                    max_gy = grid_h - ph
+                    search_x = min(max_grid_w - pw - 1, best_c[2] - pw - 1)
+                    if search_x < 0:
+                        continue
+                    for gx in range(0, search_x + 1, max(1, res - 1)):
+                        if gx + pw >= best_c[2]:
+                            break
+                        found = False
+                        for gy in range(0, max_gy + 1, max(1, res - 1)):
+                            if not np.any(grid[gy:gy + ph, gx:gx + pw] & mask):
+                                for down in (False, True):
+                                    fx, fy = _settle(grid, mask, gx, gy, pw, ph, max_gy, down)
+                                    if fx + pw < best_c[2]:
+                                        best_c = (fx, fy, fx + pw, ang, pw, ph, pad_px, mask)
+                                        improved = True
+                                found = True
+                                break
+                        if found:
+                            break
+                fx, fy, rx, ang, pw, ph, pad_px, mask = best_c
+                best_raw[idx] = {**pl, "fx": fx, "fy": fy, "right_x": rx, "ang": ang, "pw": pw, "ph": ph, "pad_px": pad_px, "mask": mask}
+                grid[fy:fy + ph, fx:fx + pw] |= mask
+            if not improved:
+                break
+
+    best_placed = []
+    true_max_right_cm = 0.0
+    for pl in (best_raw or []):
+        pad_cm = pl["pad_px"] / res
+        x_cm = max(0.0, pl["fx"] / res + pad_cm)
+        y_cm = max(0.0, pl["fy"] / res + pad_cm)
+        w_cm = pl["item"]["pattern"]["widthCm"]
+        true_max_right_cm = max(true_max_right_cm, x_cm + w_cm)
+        best_placed.append({
+            "pattern": pl["item"]["pattern"],
+            "xCm": round(x_cm, 2),
+            "yCm": round(y_cm, 2),
+            "angle": pl["ang"],
+            "areaCm2": round(pl["item"]["area"], 2),
+        })
+
+    best_len_cm = max(0.0, true_max_right_cm) if best_placed else 0.0
     true_area = sum(p["areaCm2"] for p in best_placed)
     util = min(99.0, (true_area / max(1.0, best_len_cm * roll_width_cm)) * 100.0)
     waste = max(0.0, 100.0 - util)
@@ -216,5 +395,5 @@ def nest_batch_python(
         "utilization": round(util, 2),
         "waste": round(waste, 2),
         "unfitCount": sum(1 for p in matching if p["heightCm"] > usable_w),
-        "engine": "Python Shapely + NumPy",
+        "engine": "Python Shapely + NumPy High-Density",
     }
