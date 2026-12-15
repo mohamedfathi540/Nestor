@@ -2,19 +2,60 @@
   {
     "name": "Heidi (هايدي)",
     "defaultWidthCm": 150,
-    "costPerMeter": 120,
-    "allow180": true
+    "metersPerKg": 3.2,
+    "costPerKg": 180,
+    "allow180": true,
+    "specs": {
+      "composition": "100% Polyester Double-Knit",
+      "gsm": "210",
+      "stretch": "2-Way Mechanical",
+      "supplier": "",
+      "notes": "Soft breathable cover fabric"
+    },
+    "colors": [
+      { "name": "Off-White", "hex": "#f8fafc" },
+      { "name": "Light Grey", "hex": "#cbd5e1" },
+      { "name": "Navy", "hex": "#1e3a8a" }
+    ],
+    "photoDataUrl": ""
   },
   {
     "name": "Dotted Base (قماش محبب)",
     "defaultWidthCm": 150,
-    "costPerMeter": 95,
-    "allow180": true
+    "metersPerKg": 3.5,
+    "costPerKg": 150,
+    "allow180": true,
+    "specs": {
+      "composition": "Polyester + Anti-Slip PVC Dots",
+      "gsm": "190",
+      "stretch": "Non-Stretch",
+      "supplier": "",
+      "notes": "Non-slip base fabric"
+    },
+    "colors": [
+      { "name": "Charcoal", "hex": "#334155" },
+      { "name": "Black", "hex": "#0f172a" }
+    ],
+    "photoDataUrl": ""
   },
   {
     "name": "Velvet (قطيفة)",
     "defaultWidthCm": 150,
-    "costPerMeter": 145,
-    "allow180": false
+    "metersPerKg": 2.6,
+    "costPerKg": 220,
+    "allow180": false,
+    "specs": {
+      "composition": "100% Polyester Plush Velvet",
+      "gsm": "260",
+      "stretch": "Directional Nap (0° Lock)",
+      "supplier": "",
+      "notes": "Keep all pieces aligned in one nap direction"
+    },
+    "colors": [
+      { "name": "Beige", "hex": "#d6c7b2" },
+      { "name": "Slate Blue", "hex": "#475569" },
+      { "name": "Burgundy", "hex": "#881337" }
+    ],
+    "photoDataUrl": ""
   }
 ]

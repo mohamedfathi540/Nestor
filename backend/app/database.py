@@ -54,8 +54,12 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             user_id INTEGER NOT NULL,
             name TEXT NOT NULL,
             default_width_cm REAL NOT NULL DEFAULT 150,
-            cost_per_meter REAL NOT NULL DEFAULT 120,
+            meters_per_kg REAL NOT NULL DEFAULT 3.0,
+            cost_per_kg REAL NOT NULL DEFAULT 180,
             allow_180 INTEGER NOT NULL DEFAULT 1,
+            specs_json TEXT NOT NULL DEFAULT '{}',
+            colors_json TEXT NOT NULL DEFAULT '[]',
+            photo_data_url TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (user_id, name),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
@@ -125,21 +129,106 @@ def _ensure_bootstrap_owner(cur: sqlite3.Cursor) -> int:
     return int(cur.lastrowid)
 
 
+_DEFAULT_SPECS = {
+    "composition": "",
+    "gsm": "",
+    "stretch": "",
+    "supplier": "",
+    "notes": "",
+}
+
+
+def _normalize_specs(raw: Any) -> Dict[str, str]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    return {
+        "composition": str(raw.get("composition") or "").strip()[:200],
+        "gsm": str(raw.get("gsm") or "").strip()[:60],
+        "stretch": str(raw.get("stretch") or "").strip()[:120],
+        "supplier": str(raw.get("supplier") or "").strip()[:160],
+        "notes": str(raw.get("notes") or "").strip()[:1000],
+    }
+
+
+def _normalize_colors(raw: Any) -> List[Dict[str, str]]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            raw = []
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, str]] = []
+    for item in raw[:40]:
+        if not isinstance(item, dict):
+            continue
+        cname = str(item.get("name") or "").strip()[:60]
+        chex = str(item.get("hex") or "#cbd5e1").strip()[:20]
+        if not cname:
+            continue
+        if not chex.startswith("#"):
+            chex = "#cbd5e1"
+        out.append({"name": cname, "hex": chex})
+    return out
+
+
+def _normalize_photo_url(raw: Any) -> str:
+    if isinstance(raw, str) and raw.startswith("data:image/") and len(raw) <= 2_500_000:
+        return raw
+    return ""
+
+
+def _migrate_materials_columns(cur: sqlite3.Cursor) -> None:
+    cols = _table_columns(cur, "materials")
+    if not cols:
+        return
+    if "meters_per_kg" not in cols:
+        cur.execute(
+            "ALTER TABLE materials ADD COLUMN meters_per_kg REAL NOT NULL DEFAULT 3.0"
+        )
+    if "cost_per_kg" not in cols:
+        cur.execute(
+            "ALTER TABLE materials ADD COLUMN cost_per_kg REAL NOT NULL DEFAULT 180"
+        )
+    if "specs_json" not in cols:
+        cur.execute(
+            "ALTER TABLE materials ADD COLUMN specs_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    if "colors_json" not in cols:
+        cur.execute(
+            "ALTER TABLE materials ADD COLUMN colors_json TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "photo_data_url" not in cols:
+        cur.execute(
+            "ALTER TABLE materials ADD COLUMN photo_data_url TEXT NOT NULL DEFAULT ''"
+        )
+
+
 def _seed_defaults_for_user(cur: sqlite3.Cursor, user_id: int) -> None:
     mats = json.loads((SEED_DIR / "materials.json").read_text(encoding="utf-8"))
     for m in mats:
         cur.execute(
             """
             INSERT OR REPLACE INTO materials
-                (user_id, name, default_width_cm, cost_per_meter, allow_180)
-            VALUES (?, ?, ?, ?, ?)
+                (user_id, name, default_width_cm, meters_per_kg, cost_per_kg,
+                 allow_180, specs_json, colors_json, photo_data_url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
                 m["name"],
-                m["defaultWidthCm"],
-                m["costPerMeter"],
+                float(m.get("defaultWidthCm", 150)),
+                max(0.05, float(m.get("metersPerKg", 3.0))),
+                max(0.0, float(m.get("costPerKg", 180))),
                 1 if m.get("allow180", True) else 0,
+                json.dumps(_normalize_specs(m.get("specs")), ensure_ascii=False),
+                json.dumps(_normalize_colors(m.get("colors")), ensure_ascii=False),
+                _normalize_photo_url(m.get("photoDataUrl", "")),
             ),
         )
 
@@ -249,11 +338,19 @@ def init_db() -> None:
             _create_user_scoped_data_tables(cur)
 
             if has_legacy_materials:
+                legacy_mat_cols = _table_columns(cur, "materials_legacy")
+                mpk_col = "meters_per_kg" if "meters_per_kg" in legacy_mat_cols else "3.0"
+                c_col = "cost_per_kg" if "cost_per_kg" in legacy_mat_cols else "180"
+                sp_col = "specs_json" if "specs_json" in legacy_mat_cols else "'{}'"
+                cl_col = "colors_json" if "colors_json" in legacy_mat_cols else "'[]'"
+                ph_col = "photo_data_url" if "photo_data_url" in legacy_mat_cols else "''"
                 cur.execute(
-                    """
+                    f"""
                     INSERT OR REPLACE INTO materials
-                        (user_id, name, default_width_cm, cost_per_meter, allow_180)
-                    SELECT ?, name, default_width_cm, cost_per_meter, allow_180
+                        (user_id, name, default_width_cm, meters_per_kg, cost_per_kg,
+                         allow_180, specs_json, colors_json, photo_data_url)
+                    SELECT ?, name, default_width_cm, {mpk_col}, {c_col},
+                           allow_180, {sp_col}, {cl_col}, {ph_col}
                     FROM materials_legacy
                     """,
                     (owner_id,),
@@ -298,9 +395,11 @@ def init_db() -> None:
         cur.execute(
             "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_migrated', '1')"
         )
+        _migrate_materials_columns(cur)
         conn.commit()
     else:
         _create_user_scoped_data_tables(cur)
+        _migrate_materials_columns(cur)
         conn.commit()
 
     conn.close()
@@ -324,8 +423,12 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
         {
             "name": r["name"],
             "defaultWidthCm": r["default_width_cm"],
-            "costPerMeter": r["cost_per_meter"],
+            "metersPerKg": float(r["meters_per_kg"]) if "meters_per_kg" in r.keys() else 3.0,
+            "costPerKg": float(r["cost_per_kg"]) if "cost_per_kg" in r.keys() else 180.0,
             "allow180": bool(r["allow_180"]),
+            "specs": _normalize_specs(r["specs_json"] if "specs_json" in r.keys() else "{}"),
+            "colors": _normalize_colors(r["colors_json"] if "colors_json" in r.keys() else "[]"),
+            "photoDataUrl": _normalize_photo_url(r["photo_data_url"] if "photo_data_url" in r.keys() else ""),
         }
         for r in cur.execute(
             "SELECT * FROM materials WHERE user_id = ? ORDER BY rowid", (user_id,)
@@ -397,15 +500,20 @@ def save_full_state(
         cur.execute(
             """
             INSERT OR REPLACE INTO materials
-                (user_id, name, default_width_cm, cost_per_meter, allow_180)
-            VALUES (?, ?, ?, ?, ?)
+                (user_id, name, default_width_cm, meters_per_kg, cost_per_kg,
+                 allow_180, specs_json, colors_json, photo_data_url)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
                 m["name"],
                 float(m.get("defaultWidthCm", 150)),
-                float(m.get("costPerMeter", 120)),
+                max(0.05, float(m.get("metersPerKg", 3.0))),
+                max(0.0, float(m.get("costPerKg", 180))),
                 1 if m.get("allow180", True) else 0,
+                json.dumps(_normalize_specs(m.get("specs")), ensure_ascii=False),
+                json.dumps(_normalize_colors(m.get("colors")), ensure_ascii=False),
+                _normalize_photo_url(m.get("photoDataUrl", "")),
             ),
         )
     for p in patterns:
