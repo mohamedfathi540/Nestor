@@ -357,17 +357,28 @@ export function renderNestingResult(res, badgeOverride = null) {
 
   const markerMeters = res.markerLengthCm / 100;
   const totalMeters = res.totalRollLengthCm / 100;
-  const { layerWeightKg, totalWeightKg, totalCostEgp, costPerUnit } = calculateWeightCost({
+  const {
+    layerWeightKg,
+    totalWeightKg,
+    usedLayerWeightKg,
+    wasteLayerWeightKg,
+    usedWeightKg,
+    wasteWeightKg,
+    totalCostEgp,
+    wasteCostEgp,
+    costPerUnit
+  } = calculateWeightCost({
     markerLengthCm: res.markerLengthCm,
     layers: res.layers,
     metersPerKg: state.metersPerKg,
     costPerKg: state.costPerKg,
-    unitsCut: res.unitsCut
+    unitsCut: res.unitsCut,
+    utilization: res.utilization
   });
 
   const calcWeightEl = document.getElementById('lbl-calc-layer-weight');
   if (calcWeightEl) {
-    calcWeightEl.textContent = `Layer: ${layerWeightKg.toFixed(2)} kg · Total: ${totalWeightKg.toFixed(2)} kg`;
+    calcWeightEl.textContent = `Layer: ${layerWeightKg.toFixed(2)} kg · Total: ${totalWeightKg.toFixed(2)} kg (Used ${usedWeightKg.toFixed(2)} · Lost ${wasteWeightKg.toFixed(2)} kg)`;
   }
 
   document.getElementById('kpi-layers').textContent = `${res.layers}`;
@@ -375,7 +386,15 @@ export function renderNestingResult(res, badgeOverride = null) {
   document.getElementById('kpi-length').textContent = `${totalMeters.toFixed(2)} m`;
   document.getElementById('kpi-length-sub').textContent = `Cuts ${res.unitsCut} units (${res.layers} × ${markerMeters.toFixed(2)} m)`;
   document.getElementById('kpi-util').textContent = `${res.utilization.toFixed(1)}%`;
+  const kpiUtilSub = document.getElementById('kpi-util-sub');
+  if (kpiUtilSub) {
+    kpiUtilSub.textContent = `Used: ${usedWeightKg.toFixed(2)} kg (${usedLayerWeightKg.toFixed(2)} kg/lay)`;
+  }
   document.getElementById('kpi-waste').textContent = `${res.waste.toFixed(1)}%`;
+  const kpiWasteSub = document.getElementById('kpi-waste-sub');
+  if (kpiWasteSub) {
+    kpiWasteSub.textContent = `Lost: ${wasteWeightKg.toFixed(2)} kg (${wasteLayerWeightKg.toFixed(2)} kg/lay) · ${Math.round(wasteCostEgp).toLocaleString()} EGP`;
+  }
   document.getElementById('kpi-cost').textContent = `${Math.round(totalCostEgp).toLocaleString()} EGP`;
   document.getElementById('kpi-pcs-sub').textContent = `${totalWeightKg.toFixed(2)} kg (${layerWeightKg.toFixed(2)} kg/lay) · ${costPerUnit.toFixed(1)} EGP/unit`;
 
@@ -1156,13 +1175,16 @@ export function runRollWidthOptimizer(switchTab) {
       layers: r.layers,
       metersPerKg: widthMpk,
       costPerKg: matCostCfg.costPerKg,
-      unitsCut: r.unitsCut
+      unitsCut: r.unitsCut,
+      utilization: r.utilization
     });
     return {
       width: w,
       totalM,
       layerWeightKg: wc.layerWeightKg,
       totalWeightKg: wc.totalWeightKg,
+      usedWeightKg: wc.usedWeightKg,
+      wasteWeightKg: wc.wasteWeightKg,
       layers: r.layers,
       util: r.utilization,
       waste: r.waste,
@@ -1180,7 +1202,7 @@ export function runRollWidthOptimizer(switchTab) {
         <td class="py-2 pr-2 tabular-nums">${r.width} cm ${isBest ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white">Best</span>' : ''}</td>
         <td class="py-2 px-2 tabular-nums">${r.totalM.toFixed(1)} m <span class="text-[10px] text-slate-400">(${r.layers}L)</span></td>
         <td class="py-2 px-2 tabular-nums">${r.totalWeightKg.toFixed(2)} kg <span class="text-[10px] text-slate-400">(${r.layerWeightKg.toFixed(2)}/L)</span></td>
-        <td class="py-2 px-2 tabular-nums ${isBest ? 'text-emerald-700' : 'text-rose-600'}">${r.waste.toFixed(1)}%</td>
+        <td class="py-2 px-2 tabular-nums ${isBest ? 'text-emerald-700' : 'text-rose-600'}">${r.waste.toFixed(1)}% <span class="text-[10px] text-slate-400">(${r.wasteWeightKg.toFixed(2)} kg)</span></td>
         <td class="py-2 px-2 tabular-nums">${Math.round(r.cost).toLocaleString()} EGP</td>
         <td class="py-2 pl-2 text-right"><button type="button" data-apply-w="${r.width}" class="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-blue-50 hover:text-blue-700 text-[11px] font-medium">Use</button></td>
       </tr>
@@ -1254,7 +1276,7 @@ export function renderFullSummary() {
   const keys = mode === 'product' ? getActiveOrderProducts() : getUniqueFabrics();
   document.getElementById('summary-col-group').textContent = mode === 'product' ? 'Product (All Parts Merged)' : 'Fabric Roll Material';
 
-  let totalMeters = 0, totalWeightKg = 0, totalCost = 0;
+  let totalMeters = 0, totalWeightKg = 0, totalUsedWeightKg = 0, totalWasteWeightKg = 0, totalCost = 0;
   const rows = keys.map(k => {
     const r = nestBatch(mode, k, state.rollWidthCm, state.selvageCm, state.spacingCm, state.truePoly, state.allow180Global);
     const markerM = r.markerLengthCm / 100, totalM = r.totalRollLengthCm / 100;
@@ -1266,10 +1288,13 @@ export function renderFullSummary() {
       layers: r.layers,
       metersPerKg: matCostCfg.metersPerKg,
       costPerKg: matCostCfg.costPerKg,
-      unitsCut: r.unitsCut
+      unitsCut: r.unitsCut,
+      utilization: r.utilization
     });
     totalMeters += totalM;
     totalWeightKg += wc.totalWeightKg;
+    totalUsedWeightKg += wc.usedWeightKg;
+    totalWasteWeightKg += wc.wasteWeightKg;
     totalCost += wc.totalCostEgp;
     return {
       ...r,
@@ -1279,9 +1304,14 @@ export function renderFullSummary() {
       costPerKg: wc.costPerKg,
       layerWeightKg: wc.layerWeightKg,
       totalWeightKg: wc.totalWeightKg,
+      usedWeightKg: wc.usedWeightKg,
+      wasteWeightKg: wc.wasteWeightKg,
       cost: wc.totalCostEgp
     };
   });
+
+  const overallUtilPct = totalWeightKg > 0 ? (totalUsedWeightKg / totalWeightKg) * 100 : 0;
+  const overallWastePct = totalWeightKg > 0 ? (totalWasteWeightKg / totalWeightKg) * 100 : 0;
 
   document.getElementById('summary-table-body').innerHTML = rows.map(r => `
     <tr>
@@ -1291,8 +1321,8 @@ export function renderFullSummary() {
       <td class="py-3 px-4 tabular-nums">${r.markerM.toFixed(2)} m</td>
       <td class="py-3 px-4 tabular-nums font-bold text-slate-900">${r.totalM.toFixed(2)} m</td>
       <td class="py-3 px-4 tabular-nums font-semibold text-slate-800">${r.totalWeightKg.toFixed(2)} kg <span class="text-xs font-normal text-slate-400">(${r.layerWeightKg.toFixed(2)}/L)</span></td>
-      <td class="py-3 px-4 tabular-nums text-emerald-600 font-medium">${r.utilization.toFixed(1)}%</td>
-      <td class="py-3 px-4 tabular-nums text-rose-600 font-medium">${r.waste.toFixed(1)}%</td>
+      <td class="py-3 px-4 tabular-nums text-emerald-600 font-medium">${r.utilization.toFixed(1)}% <span class="text-xs font-normal text-slate-500">(${r.usedWeightKg.toFixed(2)} kg)</span></td>
+      <td class="py-3 px-4 tabular-nums text-rose-600 font-medium">${r.waste.toFixed(1)}% <span class="text-xs font-normal text-slate-500">(${r.wasteWeightKg.toFixed(2)} kg)</span></td>
       <td class="py-3 px-4 tabular-nums text-right font-semibold">${Math.round(r.cost).toLocaleString()} EGP</td>
     </tr>
   `).join('');
@@ -1303,7 +1333,8 @@ export function renderFullSummary() {
       <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
       <td class="py-3 px-4 tabular-nums">${totalMeters.toFixed(2)} m</td>
       <td class="py-3 px-4 tabular-nums">${totalWeightKg.toFixed(2)} kg</td>
-      <td class="py-3 px-4">—</td><td class="py-3 px-4">—</td>
+      <td class="py-3 px-4 tabular-nums text-emerald-700">${overallUtilPct.toFixed(1)}% (${totalUsedWeightKg.toFixed(2)} kg)</td>
+      <td class="py-3 px-4 tabular-nums text-rose-700">${overallWastePct.toFixed(1)}% (${totalWasteWeightKg.toFixed(2)} kg)</td>
       <td class="py-3 px-4 tabular-nums text-right">${Math.round(totalCost).toLocaleString()} EGP</td>
     </tr>
   `;

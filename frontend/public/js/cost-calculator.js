@@ -75,12 +75,14 @@ export function resolveMaterialCostConfig(material, fallbackState = {}) {
 }
 
 /**
- * Calculate yield-based fabric weight and cost from nested marker length:
- *   markerLengthM = markerLengthCm / 100
- *   layerWeightKg = metersPerKg > 0 ? markerLengthM / metersPerKg : 0
- *   totalWeightKg = layerWeightKg * layers
- *   totalCostEgp  = totalWeightKg * costPerKg
- *   costPerUnit   = unitsCut > 0 ? totalCostEgp / unitsCut : 0
+ * Calculate yield-based fabric weight, used/wasted weight breakdown, and cost from nested marker length:
+ *   markerLengthM      = markerLengthCm / 100
+ *   layerWeightKg      = metersPerKg > 0 ? markerLengthM / metersPerKg : 0
+ *   totalWeightKg      = layerWeightKg * layers
+ *   usedWeightKg       = totalWeightKg * (utilization / 100)
+ *   wasteWeightKg      = max(0, totalWeightKg - usedWeightKg)
+ *   totalCostEgp       = totalWeightKg * costPerKg
+ *   costPerUnit        = unitsCut > 0 ? totalCostEgp / unitsCut : 0
  */
 export function calculateWeightCost({
   markerLengthCm = 0,
@@ -88,6 +90,7 @@ export function calculateWeightCost({
   metersPerKg = DEFAULT_METERS_PER_KG,
   costPerKg = DEFAULT_COST_PER_KG,
   unitsCut = 0,
+  utilization = 0,
 } = {}) {
   const safeMarkerCm = toNonNegativeNumber(markerLengthCm, 0);
   const markerLengthM = safeMarkerCm / 100;
@@ -95,10 +98,18 @@ export function calculateWeightCost({
   const safeMetersPerKg = toNonNegativeNumber(metersPerKg, DEFAULT_METERS_PER_KG);
   const safeCostPerKg = toNonNegativeNumber(costPerKg, DEFAULT_COST_PER_KG);
   const safeUnits = toNonNegativeNumber(unitsCut, 0);
+  const utilPct = Math.min(100, toNonNegativeNumber(utilization, 0));
+  const utilFrac = utilPct / 100;
 
   const layerWeightKg = safeMetersPerKg > 0 ? markerLengthM / safeMetersPerKg : 0;
   const totalWeightKg = layerWeightKg * safeLayers;
+  const usedLayerWeightKg = layerWeightKg * utilFrac;
+  const wasteLayerWeightKg = Math.max(0, layerWeightKg - usedLayerWeightKg);
+  const usedWeightKg = totalWeightKg * utilFrac;
+  const wasteWeightKg = Math.max(0, totalWeightKg - usedWeightKg);
   const totalCostEgp = totalWeightKg * safeCostPerKg;
+  const usedCostEgp = usedWeightKg * safeCostPerKg;
+  const wasteCostEgp = Math.max(0, totalCostEgp - usedCostEgp);
   const costPerUnit = safeUnits > 0 ? totalCostEgp / safeUnits : 0;
 
   return {
@@ -107,7 +118,13 @@ export function calculateWeightCost({
     costPerKg: safeCostPerKg,
     layerWeightKg,
     totalWeightKg,
+    usedLayerWeightKg,
+    wasteLayerWeightKg,
+    usedWeightKg,
+    wasteWeightKg,
     totalCostEgp,
+    usedCostEgp,
+    wasteCostEgp,
     costPerUnit,
   };
 }

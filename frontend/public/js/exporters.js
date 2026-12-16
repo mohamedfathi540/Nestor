@@ -122,7 +122,8 @@ export function exportCSV(showToast) {
     layers: r.layers,
     metersPerKg: state.metersPerKg,
     costPerKg: state.costPerKg,
-    unitsCut: r.unitsCut
+    unitsCut: r.unitsCut,
+    utilization: r.utilization
   });
   const rows = [
     ['Layout Group', r.label],
@@ -135,10 +136,13 @@ export function exportCSV(showToast) {
     ['Meters per kg (m/kg)', wc.metersPerKg.toFixed(2)],
     ['1-Layer Weight (kg)', wc.layerWeightKg.toFixed(2)],
     ['Total Fabric Weight (kg)', wc.totalWeightKg.toFixed(2)],
+    ['Used Fabric Weight (kg)', wc.usedWeightKg.toFixed(2)],
+    ['Wasted / Lost Fabric Weight (kg)', wc.wasteWeightKg.toFixed(2)],
     ['Cost per kg (EGP)', wc.costPerKg],
     ['Utilization (%)', r.utilization.toFixed(1)],
     ['Waste (%)', r.waste.toFixed(1)],
     ['Est. Cost (EGP)', Math.round(wc.totalCostEgp)],
+    ['Wasted Fabric Cost (EGP)', Math.round(wc.wasteCostEgp)],
     [],
     ['Piece #', 'Pattern ID', 'Product', 'Fabric Material', 'Width (cm)', 'Height (cm)', 'X Pos (cm)', 'Y Pos (cm)', 'Rotation (deg)']
   ];
@@ -153,8 +157,8 @@ export function exportCSV(showToast) {
 
 export function exportFullSummaryCSV(rows, showToast) {
   const csvRows = [
-    ['Group', 'Sets / Lay', 'Layers (Plies)', 'Units Cut', '1-Layer Marker (m)', 'Total Roll Needed (m)', '1-Layer Weight (kg)', 'Total Weight (kg)', 'Utilization (%)', 'Waste (%)', 'Est. Cost (EGP)'],
-    ...rows.map(r => [r.label, r.setsSummary, r.layers, r.unitsCut, r.markerM.toFixed(2), r.totalM.toFixed(2), Number(r.layerWeightKg || 0).toFixed(2), Number(r.totalWeightKg || 0).toFixed(2), r.utilization.toFixed(1), r.waste.toFixed(1), Math.round(r.cost)])
+    ['Group', 'Sets / Lay', 'Layers (Plies)', 'Units Cut', '1-Layer Marker (m)', 'Total Roll Needed (m)', '1-Layer Weight (kg)', 'Total Weight (kg)', 'Used Weight (kg)', 'Lost / Waste Weight (kg)', 'Utilization (%)', 'Waste (%)', 'Est. Cost (EGP)'],
+    ...rows.map(r => [r.label, r.setsSummary, r.layers, r.unitsCut, r.markerM.toFixed(2), r.totalM.toFixed(2), Number(r.layerWeightKg || 0).toFixed(2), Number(r.totalWeightKg || 0).toFixed(2), Number(r.usedWeightKg || 0).toFixed(2), Number(r.wasteWeightKg || 0).toFixed(2), r.utilization.toFixed(1), r.waste.toFixed(1), Math.round(r.cost)])
   ];
   const csv = '\uFEFF' + csvRows.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   downloadBlob(csv, 'full_order_fabric_consumption.csv', 'text/csv;charset=utf-8');
