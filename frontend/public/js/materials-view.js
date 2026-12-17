@@ -9,7 +9,7 @@ import {
   renderPatternLibrary,
   runAndRenderNesting,
   deleteMaterialByName,
-} from './renderer.js?v=20261215l';
+} from './renderer.js?v=20261217a';
 
 function escapeHtml(str) {
   return String(str ?? '')

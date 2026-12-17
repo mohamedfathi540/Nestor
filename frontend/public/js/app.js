@@ -10,9 +10,9 @@ import {
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261215l';
-import { renderMaterialsView } from './materials-view.js?v=20261215l';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261215l';
+} from './renderer.js?v=20261217a';
+import { renderMaterialsView } from './materials-view.js?v=20261217a';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217a';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;

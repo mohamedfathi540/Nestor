@@ -166,35 +166,36 @@ export function renderOrderInputs() {
         ? `${ord.targetUnits} units ÷ ${calc.setsPerLayer}/lay = ${calc.layers} layers` + (extra > 0 ? ` (+${extra})` : '')
         : `${calc.layers} layers × ${calc.setsPerLayer}/lay = ${calc.unitsCut} units`;
 
+      const safeProd = escapeHtml(ord.product);
       return `
         <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/90 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-sm font-bold text-slate-900 truncate">${ord.product}</span>
-              <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600">${count} parts</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <div class="inline-flex bg-white border border-slate-200 p-0.5 rounded-lg text-[10px]">
-                <button type="button" data-p-lmode="${ord.product}" data-mode="auto" class="px-1.5 py-0.5 rounded font-semibold ${isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Auto</button>
-                <button type="button" data-p-lmode="${ord.product}" data-mode="manual" class="px-1.5 py-0.5 rounded font-semibold ${!isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Manual</button>
-              </div>
-              <button type="button" data-rem-ord="${ord.product}" class="text-slate-400 hover:text-rose-600 p-0.5 rounded" title="Remove ${ord.product} from order">
+          <div class="space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <span dir="auto" class="text-sm font-bold text-slate-900 leading-snug break-words flex-1 min-w-0">${safeProd}</span>
+              <button type="button" data-rem-ord="${safeProd}" class="text-slate-400 hover:text-rose-600 p-0.5 rounded shrink-0" title="Remove ${safeProd} from order">
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600 whitespace-nowrap">${count} parts</span>
+              <div class="inline-flex bg-white border border-slate-200 p-0.5 rounded-lg text-[10px] shrink-0">
+                <button type="button" data-p-lmode="${safeProd}" data-mode="auto" class="px-1.5 py-0.5 rounded font-semibold ${isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Auto</button>
+                <button type="button" data-p-lmode="${safeProd}" data-mode="manual" class="px-1.5 py-0.5 rounded font-semibold ${!isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Manual</button>
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-3 gap-1.5">
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Target Qty</label>
-              <input type="number" min="0" max="5000" value="${ord.targetUnits}" data-p-qty="${ord.product}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums">
+              <input type="number" min="0" max="5000" value="${ord.targetUnits}" data-p-qty="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums">
             </div>
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Sets / Lay</label>
-              <input type="number" min="1" max="20" value="${ord.setsPerLayer}" data-p-sets="${ord.product}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums text-blue-700">
+              <input type="number" min="1" max="20" value="${ord.setsPerLayer}" data-p-sets="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums text-blue-700">
             </div>
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Layers</label>
-              <input type="number" min="1" max="500" value="${calc.layers}" data-p-layers="${ord.product}" ${isAuto ? 'readonly' : ''} class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold tabular-nums ${isAuto ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-900'}">
+              <input type="number" min="1" max="500" value="${calc.layers}" data-p-layers="${safeProd}" ${isAuto ? 'readonly' : ''} class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold tabular-nums ${isAuto ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-900'}">
             </div>
           </div>
           <div class="text-[11px] text-slate-500 tabular-nums">${formula}</div>
