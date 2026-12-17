@@ -845,6 +845,25 @@
         </div>
       </div>
 
+      <!-- Products Search & Pin Filter Bar -->
+      <div id="library-search-bar" class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="relative flex-1 min-w-[220px]">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="in-library-search" type="text" dir="auto" placeholder="Search products by name, part, or fabric..." class="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none pl-9 pr-9 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 transition">
+          <button type="button" id="btn-clear-library-search" title="Clear search" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <button type="button" id="btn-library-pinned-only" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-xs font-semibold text-slate-700 transition flex items-center gap-1.5">
+            <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+            <span>Pinned Only</span>
+            <span id="lbl-library-pinned-count" class="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums">0</span>
+          </button>
+          <span id="lbl-library-count" class="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap"></span>
+        </div>
+      </div>
+
       <!-- Merged Product Containers (Each product holds all its parts with whole-product & per-part editing) -->
       <div id="pattern-grid" class="space-y-5"></div>
     </section>
@@ -939,6 +958,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261217b"></script>
+  <script type="module" src="js/app.js?v=20261217c"></script>
 </body>
 </html>

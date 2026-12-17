@@ -1,4 +1,4 @@
-import { state, saveState, saveUiSession } from './state.js?v=20261215l';
+import { state, saveState, saveUiSession } from './state.js?v=20261217c';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
 import {
   compressCoverImageFile,
@@ -9,7 +9,7 @@ import {
   renderPatternLibrary,
   runAndRenderNesting,
   deleteMaterialByName,
-} from './renderer.js?v=20261217b';
+} from './renderer.js?v=20261217c';
 
 function escapeHtml(str) {
   return String(str ?? '')

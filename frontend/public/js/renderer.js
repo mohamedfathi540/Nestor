@@ -1,8 +1,8 @@
 import {
   state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
-  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
-} from './state.js?v=20261215l';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217b';
+  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct
+} from './state.js?v=20261217c';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217c';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
@@ -11,7 +11,7 @@ import {
   exportSinglePartDXF1to1,
   printSinglePart1to1,
   exportAllProductPartsSVG1to1
-} from './exporters.js?v=20261215l';
+} from './exporters.js?v=20261217c';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -731,6 +731,25 @@ export function renderPatternLibrary() {
     state.selectedLibraryProduct = null;
   }
 
+  // Show search & pin bar only on the Products overview grid
+  const searchBar = document.getElementById('library-search-bar');
+  if (searchBar) {
+    searchBar.classList.toggle('hidden', Boolean(state.selectedLibraryProduct));
+  }
+
+  const bindPinHandlers = () => {
+    grid.querySelectorAll('[data-toggle-pin]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const prod = btn.dataset.togglePin;
+        const nowPinned = togglePinProduct(prod);
+        saveState();
+        renderPatternLibrary();
+        showToast(nowPinned ? `Pinned "${prod}" to top` : `Unpinned "${prod}"`);
+      });
+    });
+  };
+
   const bindCoverHandlers = () => {
     grid.querySelectorAll('[data-upload-cover]').forEach(inp => {
       inp.addEventListener('click', (e) => e.stopPropagation());
@@ -776,6 +795,58 @@ export function renderPatternLibrary() {
 
   // ==================== VIEW 1: PRODUCTS GRID ====================
   if (!state.selectedLibraryProduct) {
+    const pinnedSet = new Set(Array.isArray(state.pinnedProducts) ? state.pinnedProducts : []);
+    const activePinnedCount = prods.filter(p => pinnedSet.has(p)).length;
+    const rawQuery = String(state.librarySearchQuery || '').trim();
+    const query = rawQuery.toLowerCase();
+    const pinnedOnly = Boolean(state.libraryPinnedOnly);
+
+    const clearBtn = document.getElementById('btn-clear-library-search');
+    if (clearBtn) clearBtn.classList.toggle('hidden', rawQuery.length === 0);
+
+    const pinnedCountEl = document.getElementById('lbl-library-pinned-count');
+    if (pinnedCountEl) pinnedCountEl.textContent = String(activePinnedCount);
+
+    const pinnedBtn = document.getElementById('btn-library-pinned-only');
+    if (pinnedBtn) {
+      pinnedBtn.classList.toggle('bg-amber-50', pinnedOnly);
+      pinnedBtn.classList.toggle('border-amber-400', pinnedOnly);
+      pinnedBtn.classList.toggle('text-amber-700', pinnedOnly);
+      pinnedBtn.classList.toggle('bg-white', !pinnedOnly);
+      pinnedBtn.classList.toggle('border-slate-200', !pinnedOnly);
+      pinnedBtn.classList.toggle('text-slate-700', !pinnedOnly);
+    }
+
+    // Sort pinned products to the top (preserving pin order), then unpinned in original order
+    const pinnedOrder = new Map((state.pinnedProducts || []).map((p, idx) => [p, idx]));
+    const sortedProds = [...prods].sort((a, b) => {
+      const pa = pinnedSet.has(a);
+      const pb = pinnedSet.has(b);
+      if (pa && pb) return (pinnedOrder.get(a) ?? 0) - (pinnedOrder.get(b) ?? 0);
+      if (pa) return -1;
+      if (pb) return 1;
+      return 0;
+    });
+
+    const filteredProds = sortedProds.filter(prod => {
+      if (pinnedOnly && !pinnedSet.has(prod)) return false;
+      if (!query) return true;
+      if (prod.toLowerCase().includes(query)) return true;
+      const parts = state.patterns.filter(p => p.product === prod);
+      return parts.some(p =>
+        (p.name && p.name.toLowerCase().includes(query)) ||
+        (p.fabric && p.fabric.toLowerCase().includes(query))
+      );
+    });
+
+    const countEl = document.getElementById('lbl-library-count');
+    if (countEl) {
+      const partsCountText = (query || pinnedOnly)
+        ? `Showing ${filteredProds.length} of ${prods.length} products`
+        : `${prods.length} product${prods.length === 1 ? '' : 's'}`;
+      countEl.textContent = activePinnedCount > 0 ? `${partsCountText} · ${activePinnedCount} pinned` : partsCountText;
+    }
+
     if (prods.length === 0) {
       grid.innerHTML = `
         <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
@@ -790,10 +861,39 @@ export function renderPatternLibrary() {
       return;
     }
 
-    const cardsHtml = prods.map(prod => {
+    if (filteredProds.length === 0) {
+      grid.innerHTML = `
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <i data-lucide="${pinnedOnly && !query ? 'pin-off' : 'search-x'}" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-sm font-bold text-slate-800">${pinnedOnly && !query ? 'No pinned products yet' : 'No matching products found'}</h3>
+          <p class="text-xs text-slate-500 max-w-md mx-auto">
+            ${pinnedOnly && !query
+              ? 'Click the pin icon on any product card to keep it pinned at the top of your library.'
+              : `No products match "${escapeHtml(rawQuery)}". Try another keyword or clear your filters.`}
+          </p>
+          <button type="button" id="btn-reset-library-filters" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+            Clear Filters
+          </button>
+        </div>
+      `;
+      window.lucide?.createIcons();
+      document.getElementById('btn-reset-library-filters')?.addEventListener('click', () => {
+        state.librarySearchQuery = '';
+        state.libraryPinnedOnly = false;
+        const inp = document.getElementById('in-library-search');
+        if (inp) inp.value = '';
+        renderPatternLibrary();
+      });
+      return;
+    }
+
+    const cardsHtml = filteredProds.map(prod => {
       const parts = state.patterns.filter(p => p.product === prod);
       const totalCutsPerUnit = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
       const inOrder = Boolean(getOrderItem(prod));
+      const isPinned = pinnedSet.has(prod);
       const prodFabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
       const coverUrl = state.productCovers?.[prod];
       const hasCover = isSafeImageDataUrl(coverUrl);
@@ -811,15 +911,21 @@ export function renderPatternLibrary() {
       ).join('') + (prodFabrics.length > 2 ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium">+${prodFabrics.length - 2}</span>` : '');
 
       return `
-        <article data-open-prod="${safeProd}" class="group bg-white rounded-2xl border border-slate-200 hover:border-blue-400 shadow-sm hover:shadow-md transition overflow-hidden flex flex-col cursor-pointer">
+        <article data-open-prod="${safeProd}" class="group bg-white rounded-2xl border ${isPinned ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-slate-200 hover:border-blue-400'} shadow-sm hover:shadow-md transition overflow-hidden flex flex-col cursor-pointer">
           <div class="relative aspect-[16/10] bg-slate-100 overflow-hidden border-b border-slate-100">
             ${coverMediaHtml}
-            <div class="absolute top-2.5 left-2.5">
+            <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
+              ${isPinned
+                ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-white font-semibold shadow-xs flex items-center gap-1"><i data-lucide="pin" class="w-2.5 h-2.5"></i>Pinned</span>'
+                : ''}
               ${inOrder
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/90 text-white font-semibold shadow-xs backdrop-blur-xs">In Active Order</span>'
                 : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-900/70 text-slate-100 font-medium backdrop-blur-xs">Not in Order</span>'}
             </div>
             <div class="absolute top-2.5 right-2.5 flex items-center gap-1">
+              <button type="button" data-toggle-pin="${safeProd}" title="${isPinned ? 'Unpin product' : 'Pin product to top'}" class="p-1 rounded-lg ${isPinned ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-900/75 hover:bg-amber-500 text-white'} transition backdrop-blur-xs shadow-xs">
+                <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+              </button>
               <label data-cover-label="1" title="${hasCover ? 'Change cover photo' : 'Add cover photo'}" class="px-2 py-1 rounded-lg bg-slate-900/75 hover:bg-blue-600 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition backdrop-blur-xs shadow-xs">
                 <i data-lucide="camera" class="w-3.5 h-3.5"></i>
                 <span>${hasCover ? 'Change' : 'Cover'}</span>
@@ -834,7 +940,7 @@ export function renderPatternLibrary() {
           <div class="p-4 flex-1 flex flex-col justify-between gap-3">
             <div class="space-y-1.5">
               <div class="flex items-start justify-between gap-2">
-                <h3 class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition truncate">${safeProd}</h3>
+                <h3 dir="auto" class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition break-words">${safeProd}</h3>
                 <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">${parts.length} parts</span>
               </div>
               <p class="text-xs text-slate-500">${totalCutsPerUnit} cuts per unit</p>
@@ -847,6 +953,9 @@ export function renderPatternLibrary() {
                 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
               </span>
               <div class="flex items-center gap-1">
+                <button type="button" data-toggle-pin="${safeProd}" title="${isPinned ? 'Unpin product' : 'Pin product to top'}" class="p-1.5 rounded-lg ${isPinned ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'} transition">
+                  <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+                </button>
                 <button type="button" data-export-prod-png="${safeProd}" title="Extract pattern parts as PNG photo" class="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition">
                   <i data-lucide="image-down" class="w-3.5 h-3.5"></i>
                 </button>
@@ -886,12 +995,16 @@ export function renderPatternLibrary() {
         state.patterns = state.patterns.filter(p => p.product !== prod);
         state.orderItems = state.orderItems.filter(o => o.product !== prod);
         if (state.productCovers) delete state.productCovers[prod];
+        if (Array.isArray(state.pinnedProducts)) {
+          state.pinnedProducts = state.pinnedProducts.filter(p => p !== prod);
+        }
         saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
         showToast(`Deleted product ${prod}`);
       });
     });
 
     bindCoverHandlers();
+    bindPinHandlers();
     return;
   }
 
@@ -1006,6 +1119,10 @@ export function renderPatternLibrary() {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" data-toggle-pin="${safeProd}" class="px-2.5 py-1.5 rounded-lg ${isProductPinned(prod) ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'} text-xs font-semibold flex items-center gap-1 transition" title="${isProductPinned(prod) ? 'Unpin product' : 'Pin product to top'}">
+              <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+              <span>${isProductPinned(prod) ? 'Pinned' : 'Pin'}</span>
+            </button>
             <label data-cover-label="1" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer transition">
               <i data-lucide="camera" class="w-3.5 h-3.5"></i>
               <span>${hasCover ? 'Change Cover' : 'Add Cover'}</span>
@@ -1040,6 +1157,7 @@ export function renderPatternLibrary() {
   });
 
   bindCoverHandlers();
+  bindPinHandlers();
 
   grid.querySelectorAll('[data-rename-prod]').forEach(inp => inp.addEventListener('change', () => {
     const oldName = inp.dataset.renameProd, newName = inp.value.trim();
@@ -1049,6 +1167,9 @@ export function renderPatternLibrary() {
     if (state.productCovers && state.productCovers[oldName]) {
       state.productCovers[newName] = state.productCovers[oldName];
       delete state.productCovers[oldName];
+    }
+    if (Array.isArray(state.pinnedProducts)) {
+      state.pinnedProducts = state.pinnedProducts.map(p => (p === oldName ? newName : p));
     }
     if (state.activeProduct === oldName) state.activeProduct = newName;
     if (state.selectedLibraryProduct === oldName) state.selectedLibraryProduct = newName;
@@ -1093,6 +1214,9 @@ export function renderPatternLibrary() {
     state.patterns = state.patterns.filter(p => p.product !== prodKey);
     state.orderItems = state.orderItems.filter(o => o.product !== prodKey);
     if (state.productCovers) delete state.productCovers[prodKey];
+    if (Array.isArray(state.pinnedProducts)) {
+      state.pinnedProducts = state.pinnedProducts.filter(p => p !== prodKey);
+    }
     state.selectedLibraryProduct = null;
     saveState(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast(`Deleted product ${prodKey}`);

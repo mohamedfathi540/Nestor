@@ -100,6 +100,13 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             PRIMARY KEY (user_id, product),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS pinned_products (
+            user_id INTEGER NOT NULL,
+            product TEXT NOT NULL,
+            PRIMARY KEY (user_id, product),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -412,6 +419,7 @@ def reset_user_state(user_id: int) -> None:
     cur.execute("DELETE FROM patterns WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
@@ -472,12 +480,20 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
             (user_id,),
         )
     }
+    pinned_products = [
+        r["product"]
+        for r in cur.execute(
+            "SELECT product FROM pinned_products WHERE user_id = ? ORDER BY rowid",
+            (user_id,),
+        )
+    ]
     conn.close()
     return {
         "materials": materials,
         "patterns": patterns,
         "orderItems": order_items,
         "productCovers": product_covers,
+        "pinnedProducts": pinned_products,
     }
 
 
@@ -487,6 +503,7 @@ def save_full_state(
     patterns: List[Dict[str, Any]],
     order_items: List[Dict[str, Any]],
     product_covers: Dict[str, str] | None = None,
+    pinned_products: List[str] | None = None,
 ) -> None:
     conn = get_conn()
     cur = conn.cursor()
@@ -495,6 +512,8 @@ def save_full_state(
     cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
     if product_covers is not None:
         cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
+    if pinned_products is not None:
+        cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
 
     for m in materials:
         cur.execute(
@@ -573,5 +592,19 @@ def save_full_state(
                     """,
                     (user_id, prod.strip(), data_url),
                 )
+    if pinned_products is not None:
+        seen_pinned = set()
+        for prod in pinned_products:
+            if isinstance(prod, str):
+                cleaned = prod.strip()
+                if cleaned and cleaned not in seen_pinned:
+                    seen_pinned.add(cleaned)
+                    cur.execute(
+                        """
+                        INSERT OR REPLACE INTO pinned_products (user_id, product)
+                        VALUES (?, ?)
+                        """,
+                        (user_id, cleaned),
+                    )
     conn.commit()
     conn.close()

@@ -3,7 +3,7 @@ import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthent
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
-export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {} };
+export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {}, pinnedProducts: [] };
 
 export const state = {
   apiAvailable: false,
@@ -14,8 +14,11 @@ export const state = {
   patterns: [],
   orderItems: [],
   productCovers: {},
+  pinnedProducts: [],
   activeTab: 'nesting',
   selectedLibraryProduct: null,
+  librarySearchQuery: '',
+  libraryPinnedOnly: false,
   selectedMaterialName: null,
   optFabricSelect: '',
   layoutMode: 'product',
@@ -58,12 +61,14 @@ export async function loadInitialData() {
       state.patterns = Array.isArray(db.patterns) ? db.patterns : [];
       state.orderItems = Array.isArray(db.orderItems) ? db.orderItems : [];
       state.productCovers = db.productCovers && typeof db.productCovers === 'object' ? db.productCovers : {};
+      state.pinnedProducts = Array.isArray(db.pinnedProducts) ? db.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       defaults.materials = structuredClone(state.materials);
       defaults.patterns = structuredClone(state.patterns);
       defaults.orderItems = structuredClone(state.orderItems);
       defaults.productCovers = structuredClone(state.productCovers);
+      defaults.pinnedProducts = structuredClone(state.pinnedProducts);
       return;
     }
   } catch (err) {
@@ -79,6 +84,7 @@ export async function loadInitialData() {
       state.patterns = saved.patterns;
       state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : [];
       state.productCovers = saved.productCovers && typeof saved.productCovers === 'object' ? saved.productCovers : {};
+      state.pinnedProducts = Array.isArray(saved.pinnedProducts) ? saved.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       return;
@@ -89,6 +95,7 @@ export async function loadInitialData() {
   state.patterns = [];
   state.orderItems = [];
   state.productCovers = {};
+  state.pinnedProducts = [];
   state.activeProduct = '';
   state.activeFabric = '';
 }
@@ -287,6 +294,7 @@ export function saveState() {
     patterns: state.patterns,
     orderItems: state.orderItems,
     productCovers: state.productCovers || {},
+    pinnedProducts: Array.isArray(state.pinnedProducts) ? state.pinnedProducts : [],
   };
   try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
   saveUiSession();
@@ -300,6 +308,18 @@ export function saveState() {
 }
 
 export function getUniqueProducts() { return [...new Set(state.patterns.map(p => p.product))]; }
+export function isProductPinned(prod) { return Array.isArray(state.pinnedProducts) && state.pinnedProducts.includes(prod); }
+export function togglePinProduct(prod) {
+  if (!prod) return false;
+  if (!Array.isArray(state.pinnedProducts)) state.pinnedProducts = [];
+  const idx = state.pinnedProducts.indexOf(prod);
+  if (idx >= 0) {
+    state.pinnedProducts.splice(idx, 1);
+    return false;
+  }
+  state.pinnedProducts.unshift(prod);
+  return true;
+}
 export function getActiveOrderProducts() { return state.orderItems.map(o => o.product); }
 export function getOrderItem(prod) { return state.orderItems.find(o => o.product === prod); }
 

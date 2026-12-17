@@ -1,18 +1,18 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj } from './state.js?v=20261215l';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj } from './state.js?v=20261217c';
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261215i';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217b';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217c';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261215l';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217b';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261217c';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217c';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261217b';
-import { renderMaterialsView } from './materials-view.js?v=20261217b';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217b';
+} from './renderer.js?v=20261217c';
+import { renderMaterialsView } from './materials-view.js?v=20261217c';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217c';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
@@ -850,11 +850,31 @@ function bindEvents() {
     reader.readAsText(file);
   });
 
+  // Products Library Search & Pinned Filter
+  document.getElementById('in-library-search')?.addEventListener('input', (e) => {
+    state.librarySearchQuery = e.target.value || '';
+    renderPatternLibrary();
+  });
+  document.getElementById('btn-clear-library-search')?.addEventListener('click', () => {
+    state.librarySearchQuery = '';
+    const inp = document.getElementById('in-library-search');
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+    renderPatternLibrary();
+  });
+  document.getElementById('btn-library-pinned-only')?.addEventListener('click', () => {
+    state.libraryPinnedOnly = !state.libraryPinnedOnly;
+    renderPatternLibrary();
+  });
+
   document.getElementById('btn-reset-defaults').addEventListener('click', () => {
     state.materials = structuredClone(defaults.materials);
     state.patterns = structuredClone(defaults.patterns);
     state.orderItems = structuredClone(defaults.orderItems);
     state.productCovers = structuredClone(defaults.productCovers || {});
+    state.pinnedProducts = structuredClone(defaults.pinnedProducts || []);
     state.selectedLibraryProduct = null;
     state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
     if (state.materials.length > 0) applyMaterialToRollControls(state.materials[0].name);
@@ -1639,6 +1659,7 @@ async function handleExternalSync(msg) {
   if (Array.isArray(nextDb.patterns)) state.patterns = nextDb.patterns;
   if (Array.isArray(nextDb.orderItems)) state.orderItems = nextDb.orderItems;
   if (nextDb.productCovers && typeof nextDb.productCovers === 'object') state.productCovers = nextDb.productCovers;
+  if (Array.isArray(nextDb.pinnedProducts)) state.pinnedProducts = nextDb.pinnedProducts;
 
   if (msg.product && state.layoutMode === 'product') {
     state.activeProduct = msg.product;
