@@ -78,7 +78,8 @@ function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
     return { pw, ph, padPx, spans };
   }
 
-  const pts = transformPoly(poly, effW * res, effH * res, angleDeg);
+  // transformPoly() expects unrotated (w, h) and performs the 90°/270° axis swap itself
+  const pts = transformPoly(poly, wCm * res, hCm * res, angleDeg);
   const n = pts.length;
   const core = new Uint8Array(pw * ph);
 

@@ -1,18 +1,18 @@
 import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj } from './state.js?v=20261215l';
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261215i';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261215l';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217b';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261215l';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261215l';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217b';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261217a';
-import { renderMaterialsView } from './materials-view.js?v=20261217a';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217a';
+} from './renderer.js?v=20261217b';
+import { renderMaterialsView } from './materials-view.js?v=20261217b';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217b';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;

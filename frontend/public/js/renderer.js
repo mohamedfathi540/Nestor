@@ -2,7 +2,7 @@ import {
   state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj
 } from './state.js?v=20261215l';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261215l';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217b';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
