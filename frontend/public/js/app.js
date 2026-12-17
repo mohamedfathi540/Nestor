@@ -1,18 +1,18 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj } from './state.js?v=20261217c';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj, setProductCategory, addCustomCategory } from './state.js?v=20261217e';
 import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261215i';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217c';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217e';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261217c';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217c';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261217e';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217e';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
-  runRollWidthOptimizer, renderFullSummary,
+  runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261217c';
-import { renderMaterialsView } from './materials-view.js?v=20261217c';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217c';
+} from './renderer.js?v=20261217f';
+import { renderMaterialsView } from './materials-view.js?v=20261217e';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217e';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
@@ -359,6 +359,7 @@ function bindEvents() {
   document.getElementById('btn-save-product').addEventListener('click', () => {
     const code = document.getElementById('new-prod-code').value.trim();
     if (!code) return showToast('Please enter a product code');
+    const category = document.getElementById('new-prod-category')?.value.trim() || '';
     const partName = document.getElementById('new-prod-part-name').value.trim() || '1_ Main Part';
     const w = Math.max(1, parseFloat(document.getElementById('new-prod-w').value) || 40);
     const h = Math.max(1, parseFloat(document.getElementById('new-prod-h').value) || 30);
@@ -369,9 +370,12 @@ function bindEvents() {
       qtyPerUnit: 1, orientation: 'horizontal', allow180: getMaterialObj(fabric).allow180 !== false,
       color: PALETTE[state.patterns.length % PALETTE.length], poly: [[0, 0], [1, 0], [1, 1], [0, 1]]
     });
+    if (category) setProductCategory(code, category);
     if (!getOrderItem(code)) state.orderItems.push({ product: code, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+    const catInp = document.getElementById('new-prod-category');
+    if (catInp) catInp.value = '';
     saveState(); closeProductModal(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
-    showToast(`Created product ${code}`);
+    showToast(category ? `Created product ${code} in "${category}"` : `Created product ${code}`);
   });
 
   document.getElementById('btn-save-material').addEventListener('click', () => {
@@ -868,6 +872,51 @@ function bindEvents() {
     state.libraryPinnedOnly = !state.libraryPinnedOnly;
     renderPatternLibrary();
   });
+  document.getElementById('btn-library-group-cat')?.addEventListener('click', () => {
+    state.libraryGroupByCategory = !state.libraryGroupByCategory;
+    if (state.libraryGroupByCategory) state.libraryCategoryFilter = '';
+    saveUiSession();
+    renderPatternLibrary();
+  });
+
+  // Manage Categories Modal
+  const openCategoryModal = () => {
+    renderCategoryManagerModal();
+    document.getElementById('category-modal')?.classList.remove('hidden');
+    window.lucide?.createIcons();
+    setTimeout(() => document.getElementById('in-new-category-name')?.focus(), 40);
+  };
+  const closeCategoryModal = () => {
+    document.getElementById('category-modal')?.classList.add('hidden');
+  };
+  const submitNewCategory = () => {
+    const inp = document.getElementById('in-new-category-name');
+    const name = inp?.value.trim() || '';
+    if (!name) return showToast('Enter a category name first');
+    const added = addCustomCategory(name);
+    if (inp) inp.value = '';
+    if (added) {
+      saveState();
+      renderPatternLibrary();
+      renderCategoryManagerModal();
+      showToast(`Added category "${name}"`);
+    } else {
+      showToast(`Category "${name}" already exists`);
+    }
+  };
+  document.getElementById('btn-manage-categories')?.addEventListener('click', openCategoryModal);
+  document.getElementById('btn-close-category-modal')?.addEventListener('click', closeCategoryModal);
+  document.getElementById('btn-done-category-modal')?.addEventListener('click', closeCategoryModal);
+  document.getElementById('category-modal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeCategoryModal();
+  });
+  document.getElementById('btn-add-category')?.addEventListener('click', submitNewCategory);
+  document.getElementById('in-new-category-name')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitNewCategory();
+    }
+  });
 
   document.getElementById('btn-reset-defaults').addEventListener('click', () => {
     state.materials = structuredClone(defaults.materials);
@@ -875,6 +924,8 @@ function bindEvents() {
     state.orderItems = structuredClone(defaults.orderItems);
     state.productCovers = structuredClone(defaults.productCovers || {});
     state.pinnedProducts = structuredClone(defaults.pinnedProducts || []);
+    state.productCategories = structuredClone(defaults.productCategories || {});
+    state.customCategories = structuredClone(defaults.customCategories || []);
     state.selectedLibraryProduct = null;
     state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
     if (state.materials.length > 0) applyMaterialToRollControls(state.materials[0].name);
@@ -1660,6 +1711,8 @@ async function handleExternalSync(msg) {
   if (Array.isArray(nextDb.orderItems)) state.orderItems = nextDb.orderItems;
   if (nextDb.productCovers && typeof nextDb.productCovers === 'object') state.productCovers = nextDb.productCovers;
   if (Array.isArray(nextDb.pinnedProducts)) state.pinnedProducts = nextDb.pinnedProducts;
+  if (nextDb.productCategories && typeof nextDb.productCategories === 'object') state.productCategories = nextDb.productCategories;
+  if (Array.isArray(nextDb.customCategories)) state.customCategories = nextDb.customCategories;
 
   if (msg.product && state.layoutMode === 'product') {
     state.activeProduct = msg.product;

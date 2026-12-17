@@ -3,7 +3,7 @@ import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthent
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
-export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {}, pinnedProducts: [] };
+export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {}, pinnedProducts: [], productCategories: {}, customCategories: [] };
 
 export const state = {
   apiAvailable: false,
@@ -15,10 +15,14 @@ export const state = {
   orderItems: [],
   productCovers: {},
   pinnedProducts: [],
+  productCategories: {},
+  customCategories: [],
   activeTab: 'nesting',
   selectedLibraryProduct: null,
   librarySearchQuery: '',
   libraryPinnedOnly: false,
+  libraryCategoryFilter: '',
+  libraryGroupByCategory: false,
   selectedMaterialName: null,
   optFabricSelect: '',
   layoutMode: 'product',
@@ -62,6 +66,8 @@ export async function loadInitialData() {
       state.orderItems = Array.isArray(db.orderItems) ? db.orderItems : [];
       state.productCovers = db.productCovers && typeof db.productCovers === 'object' ? db.productCovers : {};
       state.pinnedProducts = Array.isArray(db.pinnedProducts) ? db.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
+      state.productCategories = db.productCategories && typeof db.productCategories === 'object' ? db.productCategories : {};
+      state.customCategories = Array.isArray(db.customCategories) ? db.customCategories.filter(x => typeof x === 'string' && x.trim()) : [];
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       defaults.materials = structuredClone(state.materials);
@@ -69,6 +75,8 @@ export async function loadInitialData() {
       defaults.orderItems = structuredClone(state.orderItems);
       defaults.productCovers = structuredClone(state.productCovers);
       defaults.pinnedProducts = structuredClone(state.pinnedProducts);
+      defaults.productCategories = structuredClone(state.productCategories);
+      defaults.customCategories = structuredClone(state.customCategories);
       return;
     }
   } catch (err) {
@@ -85,6 +93,8 @@ export async function loadInitialData() {
       state.orderItems = Array.isArray(saved.orderItems) ? saved.orderItems : [];
       state.productCovers = saved.productCovers && typeof saved.productCovers === 'object' ? saved.productCovers : {};
       state.pinnedProducts = Array.isArray(saved.pinnedProducts) ? saved.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
+      state.productCategories = saved.productCategories && typeof saved.productCategories === 'object' ? saved.productCategories : {};
+      state.customCategories = Array.isArray(saved.customCategories) ? saved.customCategories.filter(x => typeof x === 'string' && x.trim()) : [];
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       return;
@@ -96,6 +106,8 @@ export async function loadInitialData() {
   state.orderItems = [];
   state.productCovers = {};
   state.pinnedProducts = [];
+  state.productCategories = {};
+  state.customCategories = [];
   state.activeProduct = '';
   state.activeFabric = '';
 }
@@ -104,6 +116,8 @@ export function saveUiSession() {
   const snap = {
     activeTab: state.activeTab || 'nesting',
     selectedLibraryProduct: state.selectedLibraryProduct || null,
+    libraryCategoryFilter: state.libraryCategoryFilter || '',
+    libraryGroupByCategory: Boolean(state.libraryGroupByCategory),
     selectedMaterialName: state.selectedMaterialName || null,
     optFabricSelect: state.optFabricSelect || '',
     layoutMode: state.layoutMode === 'fabric' ? 'fabric' : 'product',
@@ -148,6 +162,12 @@ export function loadUiSession() {
       state.selectedLibraryProduct = saved.selectedLibraryProduct;
     } else {
       state.selectedLibraryProduct = null;
+    }
+    if (typeof saved.libraryCategoryFilter === 'string') {
+      state.libraryCategoryFilter = saved.libraryCategoryFilter;
+    }
+    if (typeof saved.libraryGroupByCategory === 'boolean') {
+      state.libraryGroupByCategory = saved.libraryGroupByCategory;
     }
 
     if (saved.selectedMaterialName && state.materials.some(m => m.name === saved.selectedMaterialName)) {
@@ -295,6 +315,8 @@ export function saveState() {
     orderItems: state.orderItems,
     productCovers: state.productCovers || {},
     pinnedProducts: Array.isArray(state.pinnedProducts) ? state.pinnedProducts : [],
+    productCategories: state.productCategories || {},
+    customCategories: Array.isArray(state.customCategories) ? state.customCategories : [],
   };
   try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
   saveUiSession();
@@ -319,6 +341,91 @@ export function togglePinProduct(prod) {
   }
   state.pinnedProducts.unshift(prod);
   return true;
+}
+
+export function getProductCategory(prod) {
+  if (!prod || !state.productCategories || typeof state.productCategories !== 'object') return '';
+  const val = state.productCategories[prod];
+  return typeof val === 'string' ? val.trim() : '';
+}
+
+export function setProductCategory(prod, category) {
+  if (!prod) return;
+  if (!state.productCategories || typeof state.productCategories !== 'object') {
+    state.productCategories = {};
+  }
+  const clean = String(category || '').trim().slice(0, 80);
+  if (clean) {
+    state.productCategories[prod] = clean;
+    addCustomCategory(clean);
+  } else {
+    delete state.productCategories[prod];
+  }
+}
+
+export function addCustomCategory(name) {
+  const clean = String(name || '').trim().slice(0, 80);
+  if (!clean) return false;
+  if (!Array.isArray(state.customCategories)) state.customCategories = [];
+  if (state.customCategories.includes(clean)) return false;
+  state.customCategories.push(clean);
+  return true;
+}
+
+export function renameCategory(oldName, newName) {
+  const prev = String(oldName || '').trim();
+  const next = String(newName || '').trim().slice(0, 80);
+  if (!prev || !next || prev === next) return false;
+  if (!Array.isArray(state.customCategories)) state.customCategories = [];
+  const hadCustom = state.customCategories.includes(prev);
+  state.customCategories = state.customCategories.filter(c => c !== prev);
+  if (hadCustom || !state.customCategories.includes(next)) {
+    if (!state.customCategories.includes(next)) state.customCategories.push(next);
+  }
+  if (state.productCategories && typeof state.productCategories === 'object') {
+    for (const [prod, cat] of Object.entries(state.productCategories)) {
+      if (cat === prev) state.productCategories[prod] = next;
+    }
+  }
+  if (state.libraryCategoryFilter === prev) {
+    state.libraryCategoryFilter = next;
+  }
+  return true;
+}
+
+export function deleteCategory(name) {
+  const target = String(name || '').trim();
+  if (!target) return false;
+  if (Array.isArray(state.customCategories)) {
+    state.customCategories = state.customCategories.filter(c => c !== target);
+  }
+  if (state.productCategories && typeof state.productCategories === 'object') {
+    for (const [prod, cat] of Object.entries(state.productCategories)) {
+      if (cat === target) delete state.productCategories[prod];
+    }
+  }
+  if (state.libraryCategoryFilter === target) {
+    state.libraryCategoryFilter = '';
+  }
+  return true;
+}
+
+export function getUniqueCategories() {
+  const prods = new Set(getUniqueProducts());
+  const cats = new Set();
+  if (Array.isArray(state.customCategories)) {
+    for (const c of state.customCategories) {
+      if (typeof c === 'string' && c.trim()) cats.add(c.trim());
+    }
+  }
+  if (state.productCategories && typeof state.productCategories === 'object') {
+    for (const [prod, cat] of Object.entries(state.productCategories)) {
+      if (prods.has(prod) && typeof cat === 'string' && cat.trim()) {
+        cats.add(cat.trim());
+      }
+    }
+  }
+  return [...cats].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 export function getActiveOrderProducts() { return state.orderItems.map(o => o.product); }
 export function getOrderItem(prod) { return state.orderItems.find(o => o.product === prod); }

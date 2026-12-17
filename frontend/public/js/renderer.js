@@ -1,8 +1,9 @@
 import {
   state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
-  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct
-} from './state.js?v=20261217c';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217c';
+  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
+  getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory
+} from './state.js?v=20261217e';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217e';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
@@ -11,7 +12,7 @@ import {
   exportSinglePartDXF1to1,
   printSinglePart1to1,
   exportAllProductPartsSVG1to1
-} from './exporters.js?v=20261217c';
+} from './exporters.js?v=20261217e';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -750,6 +751,39 @@ export function renderPatternLibrary() {
     });
   };
 
+  const bindCategoryHandlers = () => {
+    grid.querySelectorAll('[data-set-cat]').forEach(inp => {
+      inp.addEventListener('click', (e) => e.stopPropagation());
+      inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          inp.blur();
+        }
+      });
+      inp.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const prod = inp.dataset.setCat;
+        const nextCat = inp.value.trim();
+        const prevCat = getProductCategory(prod);
+        if (nextCat === prevCat) return;
+        setProductCategory(prod, nextCat);
+        saveState();
+        renderPatternLibrary();
+        showToast(nextCat ? `Moved "${prod}" to "${nextCat}"` : `Cleared category for "${prod}"`);
+      });
+    });
+  };
+
+  // Populate category datalist suggestions (user's categories + helpful starter defaults)
+  const catDatalist = document.getElementById('product-category-suggestions');
+  if (catDatalist) {
+    const existingCats = getUniqueCategories();
+    const starterCats = ['Pillows', 'Seats', 'Supports', 'شنط'];
+    const allSuggestions = [...new Set([...existingCats, ...starterCats])];
+    catDatalist.innerHTML = allSuggestions.map(c => `<option value="${escapeHtml(c)}"></option>`).join('');
+  }
+
   const bindCoverHandlers = () => {
     grid.querySelectorAll('[data-upload-cover]').forEach(inp => {
       inp.addEventListener('click', (e) => e.stopPropagation());
@@ -800,6 +834,19 @@ export function renderPatternLibrary() {
     const rawQuery = String(state.librarySearchQuery || '').trim();
     const query = rawQuery.toLowerCase();
     const pinnedOnly = Boolean(state.libraryPinnedOnly);
+    const categories = getUniqueCategories();
+    const uncategorizedCount = prods.filter(p => !getProductCategory(p)).length;
+
+    // Validate active category filter
+    if (
+      state.libraryCategoryFilter &&
+      state.libraryCategoryFilter !== '__NONE__' &&
+      !categories.includes(state.libraryCategoryFilter)
+    ) {
+      state.libraryCategoryFilter = '';
+    }
+    const activeCatFilter = state.libraryCategoryFilter || '';
+    const groupByCategory = Boolean(state.libraryGroupByCategory);
 
     const clearBtn = document.getElementById('btn-clear-library-search');
     if (clearBtn) clearBtn.classList.toggle('hidden', rawQuery.length === 0);
@@ -817,6 +864,61 @@ export function renderPatternLibrary() {
       pinnedBtn.classList.toggle('text-slate-700', !pinnedOnly);
     }
 
+    const groupCatBtn = document.getElementById('btn-library-group-cat');
+    if (groupCatBtn) {
+      groupCatBtn.classList.toggle('bg-indigo-50', groupByCategory);
+      groupCatBtn.classList.toggle('border-indigo-400', groupByCategory);
+      groupCatBtn.classList.toggle('text-indigo-700', groupByCategory);
+      groupCatBtn.classList.toggle('bg-white', !groupByCategory);
+      groupCatBtn.classList.toggle('border-slate-200', !groupByCategory);
+      groupCatBtn.classList.toggle('text-slate-700', !groupByCategory);
+    }
+
+    // Render Category Filter Pills
+    const catPillsEl = document.getElementById('library-category-pills');
+    if (catPillsEl) {
+      const catCounts = new Map();
+      for (const p of prods) {
+        const c = getProductCategory(p);
+        if (c) catCounts.set(c, (catCounts.get(c) || 0) + 1);
+      }
+      const pillBtn = (val, label, count) => {
+        const active = activeCatFilter === val;
+        const cls = active
+          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+          : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200 hover:border-indigo-300';
+        return `<button type="button" data-cat-filter="${escapeHtml(val)}" class="px-2.5 py-1 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 ${cls}">
+          <span dir="auto">${escapeHtml(label)}</span>
+          <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold tabular-nums ${active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'}">${count}</span>
+        </button>`;
+      };
+      const pills = [
+        `<span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mr-1">Categories:</span>`,
+        pillBtn('', 'All', prods.length),
+        ...categories.map(c => pillBtn(c, c, catCounts.get(c) || 0)),
+      ];
+      if (categories.length > 0 && uncategorizedCount > 0) {
+        pills.push(pillBtn('__NONE__', 'Uncategorized', uncategorizedCount));
+      }
+      pills.push(
+        `<button type="button" data-open-cat-mgr="1" class="px-2.5 py-1 rounded-full border border-dashed border-indigo-300 bg-indigo-50/60 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition flex items-center gap-1" title="Add or manage categories">
+          <i data-lucide="plus" class="w-3 h-3"></i>
+          <span>Add Category</span>
+        </button>`
+      );
+      catPillsEl.innerHTML = pills.join('');
+      catPillsEl.querySelectorAll('[data-cat-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.libraryCategoryFilter = btn.dataset.catFilter || '';
+          saveUiSession();
+          renderPatternLibrary();
+        });
+      });
+      catPillsEl.querySelector('[data-open-cat-mgr]')?.addEventListener('click', () => {
+        document.getElementById('btn-manage-categories')?.click();
+      });
+    }
+
     // Sort pinned products to the top (preserving pin order), then unpinned in original order
     const pinnedOrder = new Map((state.pinnedProducts || []).map((p, idx) => [p, idx]));
     const sortedProds = [...prods].sort((a, b) => {
@@ -830,8 +932,12 @@ export function renderPatternLibrary() {
 
     const filteredProds = sortedProds.filter(prod => {
       if (pinnedOnly && !pinnedSet.has(prod)) return false;
+      const cat = getProductCategory(prod);
+      if (activeCatFilter === '__NONE__' && cat) return false;
+      if (activeCatFilter && activeCatFilter !== '__NONE__' && cat !== activeCatFilter) return false;
       if (!query) return true;
       if (prod.toLowerCase().includes(query)) return true;
+      if (cat && cat.toLowerCase().includes(query)) return true;
       const parts = state.patterns.filter(p => p.product === prod);
       return parts.some(p =>
         (p.name && p.name.toLowerCase().includes(query)) ||
@@ -841,7 +947,8 @@ export function renderPatternLibrary() {
 
     const countEl = document.getElementById('lbl-library-count');
     if (countEl) {
-      const partsCountText = (query || pinnedOnly)
+      const hasFilters = Boolean(query || pinnedOnly || activeCatFilter);
+      const partsCountText = hasFilters
         ? `Showing ${filteredProds.length} of ${prods.length} products`
         : `${prods.length} product${prods.length === 1 ? '' : 's'}`;
       countEl.textContent = activePinnedCount > 0 ? `${partsCountText} · ${activePinnedCount} pinned` : partsCountText;
@@ -867,11 +974,11 @@ export function renderPatternLibrary() {
           <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
             <i data-lucide="${pinnedOnly && !query ? 'pin-off' : 'search-x'}" class="w-6 h-6"></i>
           </div>
-          <h3 class="text-sm font-bold text-slate-800">${pinnedOnly && !query ? 'No pinned products yet' : 'No matching products found'}</h3>
+          <h3 class="text-sm font-bold text-slate-800">${pinnedOnly && !query && !activeCatFilter ? 'No pinned products yet' : 'No matching products found'}</h3>
           <p class="text-xs text-slate-500 max-w-md mx-auto">
-            ${pinnedOnly && !query
+            ${pinnedOnly && !query && !activeCatFilter
               ? 'Click the pin icon on any product card to keep it pinned at the top of your library.'
-              : `No products match "${escapeHtml(rawQuery)}". Try another keyword or clear your filters.`}
+              : 'No products match the current search or category filter. Try clearing your filters.'}
           </p>
           <button type="button" id="btn-reset-library-filters" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
             Clear Filters
@@ -882,22 +989,26 @@ export function renderPatternLibrary() {
       document.getElementById('btn-reset-library-filters')?.addEventListener('click', () => {
         state.librarySearchQuery = '';
         state.libraryPinnedOnly = false;
+        state.libraryCategoryFilter = '';
         const inp = document.getElementById('in-library-search');
         if (inp) inp.value = '';
+        saveUiSession();
         renderPatternLibrary();
       });
       return;
     }
 
-    const cardsHtml = filteredProds.map(prod => {
+    const renderProductCard = (prod) => {
       const parts = state.patterns.filter(p => p.product === prod);
       const totalCutsPerUnit = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
       const inOrder = Boolean(getOrderItem(prod));
       const isPinned = pinnedSet.has(prod);
+      const category = getProductCategory(prod);
       const prodFabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
       const coverUrl = state.productCovers?.[prod];
       const hasCover = isSafeImageDataUrl(coverUrl);
       const safeProd = escapeHtml(prod);
+      const safeCat = escapeHtml(category);
 
       const coverMediaHtml = hasCover
         ? `<img src="${coverUrl}" alt="${safeProd}" class="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300">`
@@ -917,6 +1028,9 @@ export function renderPatternLibrary() {
             <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
               ${isPinned
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-white font-semibold shadow-xs flex items-center gap-1"><i data-lucide="pin" class="w-2.5 h-2.5"></i>Pinned</span>'
+                : ''}
+              ${category
+                ? `<span dir="auto" class="text-[10px] px-2 py-0.5 rounded-full bg-indigo-600/90 text-white font-semibold shadow-xs backdrop-blur-xs">${safeCat}</span>`
                 : ''}
               ${inOrder
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600/90 text-white font-semibold shadow-xs backdrop-blur-xs">In Active Order</span>'
@@ -943,7 +1057,13 @@ export function renderPatternLibrary() {
                 <h3 dir="auto" class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition break-words">${safeProd}</h3>
                 <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">${parts.length} parts</span>
               </div>
-              <p class="text-xs text-slate-500">${totalCutsPerUnit} cuts per unit</p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-xs text-slate-500 shrink-0">${totalCutsPerUnit} cuts / unit</p>
+                <div class="flex items-center gap-1 min-w-0 max-w-[165px]">
+                  <i data-lucide="tag" class="w-3 h-3 text-indigo-400 shrink-0"></i>
+                  <input type="text" dir="auto" list="product-category-suggestions" data-set-cat="${safeProd}" value="${safeCat}" placeholder="+ Category" title="Assign or change product category" class="w-full min-w-0 bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200 focus:border-indigo-400 focus:outline-none rounded-md px-1.5 py-0.5 text-[11px] font-medium text-slate-700 placeholder:text-slate-400 transition">
+                </div>
+              </div>
               <div class="flex flex-wrap items-center gap-1 pt-1">${fabricTagsHtml}</div>
             </div>
 
@@ -967,10 +1087,84 @@ export function renderPatternLibrary() {
           </div>
         </article>
       `;
-    }).join('');
+    };
 
-    grid.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${cardsHtml}</div>`;
+    if (groupByCategory && !activeCatFilter) {
+      const groupMap = new Map();
+      for (const prod of filteredProds) {
+        const cat = getProductCategory(prod) || 'Uncategorized';
+        if (!groupMap.has(cat)) groupMap.set(cat, []);
+        groupMap.get(cat).push(prod);
+      }
+      const groupNames = [...groupMap.keys()].sort((a, b) => {
+        if (a === 'Uncategorized') return 1;
+        if (b === 'Uncategorized') return -1;
+        return a.localeCompare(b, undefined, { sensitivity: 'base' });
+      });
+      grid.innerHTML = groupNames.map(catName => {
+        const items = groupMap.get(catName);
+        const isUncat = catName === 'Uncategorized';
+        return `
+          <section class="space-y-3">
+            <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+              <div class="flex items-center gap-2">
+                <i data-lucide="${isUncat ? 'folder' : 'folder-open'}" class="w-4 h-4 ${isUncat ? 'text-slate-400' : 'text-indigo-500'}"></i>
+                <h3 dir="auto" class="text-sm font-bold text-slate-800">${escapeHtml(catName)}</h3>
+                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-semibold tabular-nums">${items.length}</span>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button type="button" data-group-add-order="${escapeHtml(isUncat ? '__NONE__' : catName)}" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold flex items-center gap-1 transition" title="Add all products in this category to the active Production Order">
+                  <i data-lucide="plus" class="w-3 h-3"></i>
+                  <span>Add All to Order</span>
+                </button>
+                <button type="button" data-jump-cat="${escapeHtml(isUncat ? '__NONE__' : catName)}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700 transition">
+                  Show only this category →
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              ${items.map(renderProductCard).join('')}
+            </div>
+          </section>
+        `;
+      }).join('');
+    } else {
+      grid.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">${filteredProds.map(renderProductCard).join('')}</div>`;
+    }
+
     window.lucide?.createIcons();
+
+    grid.querySelectorAll('[data-jump-cat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.libraryCategoryFilter = btn.dataset.jumpCat || '';
+        saveUiSession();
+        renderPatternLibrary();
+      });
+    });
+
+    grid.querySelectorAll('[data-group-add-order]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.groupAddOrder;
+        const matching = prods.filter(p => (target === '__NONE__' ? !getProductCategory(p) : getProductCategory(p) === target));
+        let added = 0;
+        for (const p of matching) {
+          if (!getOrderItem(p)) {
+            state.orderItems.push({ product: p, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+            added++;
+          }
+        }
+        if (added > 0) {
+          saveState();
+          renderOrderInputs();
+          renderGroupPills();
+          renderPatternLibrary();
+          runAndRenderNesting();
+          showToast(`Added ${added} product${added === 1 ? '' : 's'} to Production Order`);
+        } else {
+          showToast('All products in this category are already in the Production Order');
+        }
+      });
+    });
 
     grid.querySelectorAll('[data-open-prod]').forEach(card => {
       card.addEventListener('click', () => {
@@ -995,6 +1189,7 @@ export function renderPatternLibrary() {
         state.patterns = state.patterns.filter(p => p.product !== prod);
         state.orderItems = state.orderItems.filter(o => o.product !== prod);
         if (state.productCovers) delete state.productCovers[prod];
+        if (state.productCategories) delete state.productCategories[prod];
         if (Array.isArray(state.pinnedProducts)) {
           state.pinnedProducts = state.pinnedProducts.filter(p => p !== prod);
         }
@@ -1005,6 +1200,7 @@ export function renderPatternLibrary() {
 
     bindCoverHandlers();
     bindPinHandlers();
+    bindCategoryHandlers();
     return;
   }
 
@@ -1111,7 +1307,11 @@ export function renderPatternLibrary() {
             <div class="flex items-center gap-2 flex-wrap">
               <div class="flex items-center gap-1.5">
                 <i data-lucide="box" class="w-4 h-4 text-blue-400"></i>
-                <input type="text" value="${safeProd}" data-rename-prod="${safeProd}" class="bg-slate-800 border border-slate-700 focus:border-blue-400 focus:outline-none rounded-lg px-2.5 py-1 text-sm font-bold text-white w-40">
+                <input type="text" dir="auto" value="${safeProd}" data-rename-prod="${safeProd}" class="bg-slate-800 border border-slate-700 focus:border-blue-400 focus:outline-none rounded-lg px-2.5 py-1 text-sm font-bold text-white w-44">
+              </div>
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="tag" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <input type="text" dir="auto" list="product-category-suggestions" value="${escapeHtml(getProductCategory(prod))}" data-set-cat="${safeProd}" placeholder="Category..." title="Product category" class="bg-slate-800 border border-slate-700 focus:border-indigo-400 focus:outline-none rounded-lg px-2 py-1 text-xs font-semibold text-indigo-200 placeholder:text-slate-400 w-32">
               </div>
               <span class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${parts.length} parts · ${totalCutsPerUnit} cuts / unit</span>
               ${inOrder ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">In Active Order</span>' : '<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-300">Not in Order</span>'}
@@ -1158,6 +1358,7 @@ export function renderPatternLibrary() {
 
   bindCoverHandlers();
   bindPinHandlers();
+  bindCategoryHandlers();
 
   grid.querySelectorAll('[data-rename-prod]').forEach(inp => inp.addEventListener('change', () => {
     const oldName = inp.dataset.renameProd, newName = inp.value.trim();
@@ -1167,6 +1368,10 @@ export function renderPatternLibrary() {
     if (state.productCovers && state.productCovers[oldName]) {
       state.productCovers[newName] = state.productCovers[oldName];
       delete state.productCovers[oldName];
+    }
+    if (state.productCategories && state.productCategories[oldName]) {
+      state.productCategories[newName] = state.productCategories[oldName];
+      delete state.productCategories[oldName];
     }
     if (Array.isArray(state.pinnedProducts)) {
       state.pinnedProducts = state.pinnedProducts.map(p => (p === oldName ? newName : p));
@@ -1214,6 +1419,7 @@ export function renderPatternLibrary() {
     state.patterns = state.patterns.filter(p => p.product !== prodKey);
     state.orderItems = state.orderItems.filter(o => o.product !== prodKey);
     if (state.productCovers) delete state.productCovers[prodKey];
+    if (state.productCategories) delete state.productCategories[prodKey];
     if (Array.isArray(state.pinnedProducts)) {
       state.pinnedProducts = state.pinnedProducts.filter(p => p !== prodKey);
     }
@@ -1465,4 +1671,213 @@ export function renderFullSummary() {
   `;
   state._summaryRows = rows;
   return rows;
+}
+
+let _expandedAssignCategory = null;
+
+export function renderCategoryManagerModal() {
+  const listEl = document.getElementById('category-manager-list');
+  const quickEl = document.getElementById('category-quick-add-row');
+  if (!listEl) return;
+
+  const prods = getUniqueProducts();
+  const categories = getUniqueCategories();
+
+  if (quickEl) {
+    const presets = ['Pillows', 'Seats', 'Supports', 'شنط', 'Covers', 'Accessories'];
+    const missing = presets.filter(p => !categories.includes(p));
+    if (missing.length > 0) {
+      quickEl.innerHTML = `<span class="text-slate-400 font-medium">Quick add:</span>` +
+        missing.map(name => `
+          <button type="button" data-quick-add-cat="${escapeHtml(name)}" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 font-semibold transition flex items-center gap-1">
+            <i data-lucide="plus" class="w-3 h-3"></i>
+            <span dir="auto">${escapeHtml(name)}</span>
+          </button>
+        `).join('');
+      quickEl.querySelectorAll('[data-quick-add-cat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const name = btn.dataset.quickAddCat;
+          if (addCustomCategory(name)) {
+            saveState();
+            renderPatternLibrary();
+            renderCategoryManagerModal();
+            showToast(`Added category "${name}"`);
+          }
+        });
+      });
+    } else {
+      quickEl.innerHTML = '';
+    }
+  }
+
+  if (categories.length === 0) {
+    listEl.innerHTML = `
+      <div class="rounded-xl border border-dashed border-slate-300 p-6 text-center space-y-1.5">
+        <i data-lucide="folder-plus" class="w-7 h-7 text-slate-400 mx-auto"></i>
+        <div class="text-xs font-bold text-slate-700">No categories yet</div>
+        <p class="text-[11px] text-slate-500">Type a name above or click one of the quick-add pills to create your first category.</p>
+      </div>
+    `;
+    window.lucide?.createIcons();
+    return;
+  }
+
+  listEl.innerHTML = categories.map(cat => {
+    const safeCat = escapeHtml(cat);
+    const assigned = prods.filter(p => getProductCategory(p) === cat);
+    const isExpanded = _expandedAssignCategory === cat;
+    const checkboxesHtml = isExpanded
+      ? `
+        <div class="pt-3 mt-3 border-t border-slate-100 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-500">Select products in "${safeCat}" (${assigned.length} / ${prods.length}):</span>
+            ${prods.length > 0 ? `
+              <button type="button" data-cat-clear-assigned="${safeCat}" class="text-[11px] font-semibold text-slate-400 hover:text-rose-600 transition">Clear all</button>
+            ` : ''}
+          </div>
+          ${prods.length === 0
+            ? '<p class="text-xs text-slate-400 italic">No products created yet.</p>'
+            : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                ${prods.map(p => {
+                  const pCat = getProductCategory(p);
+                  const checked = pCat === cat;
+                  const otherNote = !checked && pCat ? ` <span class="text-[10px] text-slate-400">(${escapeHtml(pCat)})</span>` : '';
+                  return `
+                    <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border ${checked ? 'bg-indigo-50 border-indigo-400' : 'bg-white border-slate-200 hover:border-slate-300'} cursor-pointer transition text-xs">
+                      <input type="checkbox" data-cat-assign-cb="${safeCat}" data-prod-name="${escapeHtml(p)}" ${checked ? 'checked' : ''} class="rounded text-indigo-600 focus:ring-indigo-500 shrink-0">
+                      <span dir="auto" class="font-medium text-slate-800 truncate">${escapeHtml(p)}${otherNote}</span>
+                    </label>
+                  `;
+                }).join('')}
+              </div>`}
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-1 min-w-[180px]">
+            <i data-lucide="folder" class="w-4 h-4 text-indigo-500 shrink-0"></i>
+            <input type="text" dir="auto" value="${safeCat}" data-cat-rename-input="${safeCat}" class="flex-1 min-w-0 bg-white border border-slate-200 focus:border-indigo-500 focus:outline-none rounded-lg px-2.5 py-1 text-xs sm:text-sm font-bold text-slate-800">
+            <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold tabular-nums shrink-0">${assigned.length} ${assigned.length === 1 ? 'product' : 'products'}</span>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" data-cat-assign-toggle="${safeCat}" class="px-2.5 py-1 rounded-lg border ${isExpanded ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white hover:bg-indigo-50 text-slate-700 border-slate-200'} text-[11px] font-semibold flex items-center gap-1 transition">
+              <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+              <span>${isExpanded ? 'Hide Products' : 'Assign Products'}</span>
+            </button>
+            <button type="button" data-cat-add-order="${safeCat}" ${assigned.length === 0 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-700 border border-emerald-200 text-[11px] font-semibold flex items-center gap-1 transition" title="Add all products in this category to Production Order">
+              <i data-lucide="package-plus" class="w-3.5 h-3.5"></i>
+              <span>+ Order</span>
+            </button>
+            <button type="button" data-cat-delete="${safeCat}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Delete category (products will not be deleted)">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+        ${checkboxesHtml}
+      </div>
+    `;
+  }).join('');
+
+  window.lucide?.createIcons();
+
+  // Bind rename
+  listEl.querySelectorAll('[data-cat-rename-input]').forEach(inp => {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        inp.blur();
+      }
+    });
+    inp.addEventListener('change', () => {
+      const oldName = inp.dataset.catRenameInput;
+      const newName = inp.value.trim();
+      if (!newName || newName === oldName) {
+        inp.value = oldName;
+        return;
+      }
+      if (renameCategory(oldName, newName)) {
+        if (_expandedAssignCategory === oldName) _expandedAssignCategory = newName;
+        saveState();
+        renderPatternLibrary();
+        renderCategoryManagerModal();
+        showToast(`Renamed category "${oldName}" → "${newName}"`);
+      }
+    });
+  });
+
+  // Bind assign toggle
+  listEl.querySelectorAll('[data-cat-assign-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.catAssignToggle;
+      _expandedAssignCategory = _expandedAssignCategory === cat ? null : cat;
+      renderCategoryManagerModal();
+    });
+  });
+
+  // Bind bulk product checkboxes
+  listEl.querySelectorAll('[data-cat-assign-cb]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const cat = cb.dataset.catAssignCb;
+      const prod = cb.dataset.prodName;
+      setProductCategory(prod, cb.checked ? cat : '');
+      saveState();
+      renderPatternLibrary();
+      renderCategoryManagerModal();
+    });
+  });
+
+  // Bind clear all assigned in category
+  listEl.querySelectorAll('[data-cat-clear-assigned]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.catClearAssigned;
+      for (const p of prods) {
+        if (getProductCategory(p) === cat) setProductCategory(p, '');
+      }
+      saveState();
+      renderPatternLibrary();
+      renderCategoryManagerModal();
+      showToast(`Cleared products from "${cat}"`);
+    });
+  });
+
+  // Bind add all in category to Production Order
+  listEl.querySelectorAll('[data-cat-add-order]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.catAddOrder;
+      const matching = prods.filter(p => getProductCategory(p) === cat);
+      let added = 0;
+      for (const p of matching) {
+        if (!getOrderItem(p)) {
+          state.orderItems.push({ product: p, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+          added++;
+        }
+      }
+      if (added > 0) {
+        saveState();
+        renderOrderInputs();
+        renderGroupPills();
+        renderPatternLibrary();
+        runAndRenderNesting();
+        showToast(`Added ${added} product${added === 1 ? '' : 's'} from "${cat}" to Production Order`);
+      } else {
+        showToast(`All products in "${cat}" are already in the Production Order`);
+      }
+    });
+  });
+
+  // Bind delete category
+  listEl.querySelectorAll('[data-cat-delete]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.catDelete;
+      if (_expandedAssignCategory === cat) _expandedAssignCategory = null;
+      deleteCategory(cat);
+      saveState();
+      renderPatternLibrary();
+      renderCategoryManagerModal();
+      showToast(`Deleted category "${cat}"`);
+    });
+  });
 }

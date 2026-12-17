@@ -1,5 +1,5 @@
-import { state } from './state.js?v=20261217c';
-import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217c';
+import { state } from './state.js?v=20261217e';
+import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217e';
 import { calculateWeightCost } from './cost-calculator.js?v=20261215l';
 
 export function downloadBlob(content, filename, mime) {

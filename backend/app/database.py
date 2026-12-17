@@ -107,6 +107,21 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             PRIMARY KEY (user_id, product),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS product_categories (
+            user_id INTEGER NOT NULL,
+            product TEXT NOT NULL,
+            category TEXT NOT NULL,
+            PRIMARY KEY (user_id, product),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS custom_categories (
+            user_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            PRIMARY KEY (user_id, name),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -420,6 +435,8 @@ def reset_user_state(user_id: int) -> None:
     cur.execute("DELETE FROM order_items WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM product_categories WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM custom_categories WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
@@ -487,6 +504,20 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
             (user_id,),
         )
     ]
+    product_categories = {
+        r["product"]: r["category"]
+        for r in cur.execute(
+            "SELECT product, category FROM product_categories WHERE user_id = ?",
+            (user_id,),
+        )
+    }
+    custom_categories = [
+        r["name"]
+        for r in cur.execute(
+            "SELECT name FROM custom_categories WHERE user_id = ? ORDER BY rowid",
+            (user_id,),
+        )
+    ]
     conn.close()
     return {
         "materials": materials,
@@ -494,6 +525,8 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
         "orderItems": order_items,
         "productCovers": product_covers,
         "pinnedProducts": pinned_products,
+        "productCategories": product_categories,
+        "customCategories": custom_categories,
     }
 
 
@@ -504,6 +537,8 @@ def save_full_state(
     order_items: List[Dict[str, Any]],
     product_covers: Dict[str, str] | None = None,
     pinned_products: List[str] | None = None,
+    product_categories: Dict[str, str] | None = None,
+    custom_categories: List[str] | None = None,
 ) -> None:
     conn = get_conn()
     cur = conn.cursor()
@@ -514,6 +549,10 @@ def save_full_state(
         cur.execute("DELETE FROM product_covers WHERE user_id = ?", (user_id,))
     if pinned_products is not None:
         cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
+    if product_categories is not None:
+        cur.execute("DELETE FROM product_categories WHERE user_id = ?", (user_id,))
+    if custom_categories is not None:
+        cur.execute("DELETE FROM custom_categories WHERE user_id = ?", (user_id,))
 
     for m in materials:
         cur.execute(
@@ -602,6 +641,33 @@ def save_full_state(
                     cur.execute(
                         """
                         INSERT OR REPLACE INTO pinned_products (user_id, product)
+                        VALUES (?, ?)
+                        """,
+                        (user_id, cleaned),
+                    )
+    if product_categories is not None:
+        for prod, cat in product_categories.items():
+            if isinstance(prod, str) and isinstance(cat, str):
+                p_clean = prod.strip()
+                c_clean = cat.strip()[:80]
+                if p_clean and c_clean:
+                    cur.execute(
+                        """
+                        INSERT OR REPLACE INTO product_categories (user_id, product, category)
+                        VALUES (?, ?, ?)
+                        """,
+                        (user_id, p_clean, c_clean),
+                    )
+    if custom_categories is not None:
+        seen_cats = set()
+        for name in custom_categories:
+            if isinstance(name, str):
+                cleaned = name.strip()[:80]
+                if cleaned and cleaned not in seen_cats:
+                    seen_cats.add(cleaned)
+                    cur.execute(
+                        """
+                        INSERT OR REPLACE INTO custom_categories (user_id, name)
                         VALUES (?, ?)
                         """,
                         (user_id, cleaned),
