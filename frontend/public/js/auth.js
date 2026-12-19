@@ -158,6 +158,13 @@ export function getCurrentUser() {
   return apiJson('/api/v1/auth/me', { method: 'GET' });
 }
 
+export function changePassword({ current_password, new_password }) {
+  return apiJson('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password, new_password }),
+  });
+}
+
 export function deleteAccount() {
   return apiJson('/api/v1/auth/account', { method: 'DELETE' });
 }

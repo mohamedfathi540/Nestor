@@ -28,7 +28,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261217f">
+  <link rel="stylesheet" href="css/styles.css?v=20261219b">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
@@ -85,60 +85,235 @@
     </div>
   </header>
 
-  <!-- Account Settings & Danger Zone Modal -->
+  <!-- Account & Settings Modal -->
   <div id="account-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-5">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
         <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
-          <i data-lucide="shield-check" class="w-4 h-4 text-blue-600"></i>
-          <span>Account &amp; Security</span>
+          <i data-lucide="settings" class="w-4 h-4 text-blue-600"></i>
+          <span>Account &amp; Settings</span>
         </h3>
         <button type="button" id="btn-close-account-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <div class="space-y-3">
-        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Signed in as</p>
-            <p id="account-modal-email" class="text-sm font-semibold text-slate-900 truncate"></p>
-          </div>
-          <button type="button" id="btn-modal-sign-out" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0">
-            <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
-            <span>Sign out</span>
-          </button>
-        </div>
+      <!-- Modal Tabs -->
+      <div class="px-5 pt-3 border-b border-slate-100 flex items-center gap-1.5 shrink-0">
+        <button type="button" data-acct-tab="settings" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-blue-600 text-blue-600 flex items-center gap-1.5 transition">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          <span>Settings</span>
+        </button>
+        <button type="button" data-acct-tab="security" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span>Password &amp; Security</span>
+        </button>
+        <button type="button" data-acct-tab="account" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition">
+          <i data-lucide="user-cog" class="w-3.5 h-3.5"></i>
+          <span>Account &amp; Data</span>
+        </button>
+      </div>
 
-        <!-- Danger Zone -->
-        <div class="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-3">
-          <div>
-            <h4 class="text-xs font-bold text-rose-800 uppercase tracking-wide flex items-center gap-1.5">
-              <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
-              <span>Danger Zone — Delete Account</span>
-            </h4>
-            <p class="text-xs text-rose-700 mt-1">
-              Permanently delete your account and all saved materials, patterns, and orders. This action cannot be undone.
-            </p>
-          </div>
-
-          <button type="button" id="btn-delete-account-start" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition">
-            Delete Account
-          </button>
-
-          <div id="delete-account-confirm-box" class="hidden space-y-2.5 pt-2 border-t border-rose-200">
-            <p class="text-xs font-semibold text-rose-900">Are you sure? All your workspace data will be permanently erased.</p>
-            <div class="flex items-center gap-2">
-              <button type="button" id="btn-delete-account-confirm" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-semibold transition">
-                Yes, permanently delete
-              </button>
-              <button type="button" id="btn-delete-account-cancel" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">
-                Cancel
-              </button>
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <!-- TAB 1: WORKSPACE SETTINGS -->
+        <div id="acct-pane-settings" class="space-y-4">
+          <!-- Profile & Appearance -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Profile &amp; Appearance</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="set-workshop-name" class="block text-xs font-medium text-slate-700 mb-1">Workshop / Display Name</label>
+                <input id="set-workshop-name" type="text" dir="auto" maxlength="80" placeholder="e.g., Fathi Cutting Room" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div>
+                <span class="block text-xs font-medium text-slate-700 mb-1">Interface Theme</span>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button type="button" id="btn-set-theme-light" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="sun" class="w-3.5 h-3.5"></i>
+                    <span>Light</span>
+                  </button>
+                  <button type="button" id="btn-set-theme-dark" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="moon" class="w-3.5 h-3.5"></i>
+                    <span>Dark</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
-          <p id="delete-account-error" class="hidden text-xs text-rose-700 font-medium"></p>
+          <!-- Order & Roll Defaults -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Order &amp; Cutting Defaults</h4>
+              <span class="text-[11px] text-slate-400">Used for new products &amp; orders</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="set-def-target" class="block text-xs font-medium text-slate-700 mb-1">Default Target Qty</label>
+                <input id="set-def-target" type="number" min="1" max="100000" step="1" value="60" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
+              </div>
+              <div>
+                <label for="set-def-sets" class="block text-xs font-medium text-slate-700 mb-1">Default Sets / Layer</label>
+                <input id="set-def-sets" type="number" min="1" max="100" step="1" value="3" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
+              </div>
+              <div>
+                <label for="set-def-selvage" class="block text-xs font-medium text-slate-700 mb-1">Default Selvage / Side (cm)</label>
+                <input id="set-def-selvage" type="number" min="0" max="10" step="0.5" value="2" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
+              </div>
+              <div>
+                <label for="set-def-spacing" class="block text-xs font-medium text-slate-700 mb-1">Default Blade Gap (cm)</label>
+                <input id="set-def-spacing" type="number" min="0" max="5" step="0.1" value="0.4" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
+              </div>
+            </div>
+          </div>
+
+          <!-- Engine & Marker Preferences -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Nesting &amp; Marker Preferences</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="set-def-engine" class="block text-xs font-medium text-slate-700 mb-1">Default Nesting Engine</label>
+                <select id="set-def-engine" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
+                  <option value="sparrow-fast">Sparrow Fast (Balanced)</option>
+                  <option value="sparrow-max">Sparrow Max (Deep)</option>
+                  <option value="browser">Browser LNS (Instant)</option>
+                </select>
+              </div>
+              <div>
+                <label for="set-def-ai-mode" class="block text-xs font-medium text-slate-700 mb-1">Default AI Advisor Mode</label>
+                <select id="set-def-ai-mode" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
+                  <option value="controlled">Controlled (Keep Roll Settings)</option>
+                  <option value="full">Full Control (Auto-Tune All)</option>
+                </select>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-1">
+              <input id="set-show-labels" type="checkbox" checked class="rounded text-blue-600 focus:ring-blue-500">
+              <span>Show part names &amp; numbers on the marker layout preview</span>
+            </label>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button type="button" id="btn-apply-settings-now" class="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">
+              Apply to Current Roll
+            </button>
+            <button type="button" id="btn-save-user-settings" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>
+              <span>Save Settings</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 2: PASSWORD & SECURITY -->
+        <div id="acct-pane-security" class="hidden space-y-4">
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Account Email</p>
+              <p id="account-security-email" class="text-sm font-semibold text-slate-900 truncate"></p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold shrink-0">Verified</span>
+          </div>
+
+          <form id="form-change-password" class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i data-lucide="lock" class="w-3.5 h-3.5 text-blue-600"></i>
+                <span>Change Password</span>
+              </h4>
+              <p class="text-[11px] text-slate-500 mt-0.5">Choose a strong password of at least 6 characters.</p>
+            </div>
+
+            <div>
+              <label for="in-current-password" class="block text-xs font-medium text-slate-700 mb-1">Current Password</label>
+              <input id="in-current-password" type="password" required autocomplete="current-password" placeholder="Enter your current password" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="in-new-password" class="block text-xs font-medium text-slate-700 mb-1">New Password</label>
+                <input id="in-new-password" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Min. 6 characters" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div>
+                <label for="in-confirm-new-password" class="block text-xs font-medium text-slate-700 mb-1">Confirm New Password</label>
+                <input id="in-confirm-new-password" type="password" required minlength="6" maxlength="128" autocomplete="new-password" placeholder="Re-enter new password" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+            </div>
+
+            <label class="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+              <input id="chk-show-passwords" type="checkbox" class="rounded text-blue-600 focus:ring-blue-500">
+              <span>Show passwords</span>
+            </label>
+
+            <div id="change-password-feedback" class="hidden rounded-xl px-3 py-2 text-xs font-semibold"></div>
+
+            <div class="flex justify-end pt-1">
+              <button type="submit" id="btn-change-password" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition">
+                <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                <span>Update Password</span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- TAB 3: ACCOUNT & DATA -->
+        <div id="acct-pane-account" class="hidden space-y-4">
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Signed in as</p>
+              <p id="account-modal-email" class="text-sm font-semibold text-slate-900 truncate"></p>
+            </div>
+            <button type="button" id="btn-modal-sign-out" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>Sign out</span>
+            </button>
+          </div>
+
+          <!-- Workspace Data Tools -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Workspace Data Tools</h4>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-modal-export-json" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition">
+                <i data-lucide="download" class="w-3.5 h-3.5 text-blue-600"></i>
+                <span>Export Workspace Backup (.json)</span>
+              </button>
+              <button type="button" id="btn-modal-clear-cache" class="px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-700 flex items-center gap-1.5 transition">
+                <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                <span>Clear Cached Nest &amp; UI Buffer</span>
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500">Clearing the local cache only resets your browser's temporary view buffer—your saved products, materials, and categories remain safe in your account.</p>
+          </div>
+
+          <!-- Danger Zone -->
+          <div class="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-3">
+            <div>
+              <h4 class="text-xs font-bold text-rose-800 uppercase tracking-wide flex items-center gap-1.5">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+                <span>Danger Zone — Delete Account</span>
+              </h4>
+              <p class="text-xs text-rose-700 mt-1">
+                Permanently delete your account and all saved materials, patterns, and orders. This action cannot be undone.
+              </p>
+            </div>
+
+            <button type="button" id="btn-delete-account-start" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition">
+              Delete Account
+            </button>
+
+            <div id="delete-account-confirm-box" class="hidden space-y-2.5 pt-2 border-t border-rose-200">
+              <p class="text-xs font-semibold text-rose-900">Are you sure? All your workspace data will be permanently erased.</p>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-delete-account-confirm" class="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white text-xs font-semibold transition">
+                  Yes, permanently delete
+                </button>
+                <button type="button" id="btn-delete-account-cancel" class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                  Cancel
+                </button>
+              </div>
+            </div>
+
+            <p id="delete-account-error" class="hidden text-xs text-rose-700 font-medium"></p>
+          </div>
         </div>
       </div>
     </div>
@@ -451,7 +626,29 @@
                 <i data-lucide="package" class="w-4 h-4 text-blue-600"></i>
                 Production Order
               </h2>
-              <span class="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">Per-Product Layers</span>
+              <span id="lbl-matched-layers-info" class="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">Per-Product Layers</span>
+            </div>
+
+            <!-- Layer Optimizer Bar -->
+            <div class="rounded-xl bg-blue-50/70 border border-blue-200/80 p-2.5 space-y-2">
+              <div class="flex items-center gap-1.5">
+                <label for="in-target-layers" class="text-[11px] font-semibold text-blue-900 whitespace-nowrap">Layers:</label>
+                <input id="in-target-layers" type="number" min="1" value="100" title="Enter target or maximum number of layers" class="w-16 rounded-lg border border-blue-300 bg-white px-2 py-1 text-xs font-bold tabular-nums text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <select id="sel-layer-opt-mode" title="Find best layers up to this max, or optimize Sets/Lay for this exact number of layers" class="flex-1 min-w-0 rounded-lg border border-blue-300 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  <option value="max">≤ Max Layers</option>
+                  <option value="exact">= Exact Layers</option>
+                </select>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" id="btn-auto-match-layers" title="Optimize Sets/Lay for all products based on Layers and Target Qty" class="flex-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-xs">
+                  <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+                  <span>Optimize Sets</span>
+                </button>
+                <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-900 cursor-pointer select-none whitespace-nowrap" title="Automatically re-optimize Sets/Lay whenever Target Qty or Layers changes">
+                  <input id="chk-auto-match-layers" type="checkbox" class="rounded border-blue-300 text-blue-600 focus:ring-blue-500">
+                  <span>Auto</span>
+                </label>
+              </div>
             </div>
 
             <!-- Active Products in Order (each with own Qty, Sets/Lay, Layers, Remove) -->
@@ -861,7 +1058,7 @@
             </div>
             <div>
               <label for="dig-qty" class="block text-xs font-medium text-slate-700 mb-1">Qty per Product Unit</label>
-              <input id="dig-qty" type="number" min="1" max="20" value="1" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
+              <input id="dig-qty" type="number" min="1" value="1" class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm">
             </div>
             <div>
               <label for="dig-orient" class="block text-xs font-medium text-slate-700 mb-1">Orientation Lock</label>
@@ -1013,6 +1210,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261217f"></script>
+  <script type="module" src="js/app.js?v=20261219a"></script>
 </body>
 </html>

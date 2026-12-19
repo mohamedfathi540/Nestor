@@ -1,18 +1,18 @@
-import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, getMaterialObj, setProductCategory, addCustomCategory } from './state.js?v=20261217e';
-import { requireAuth, getAuth, logout, deleteAccount, apiFetch, getUserStorageKey } from './auth.js?v=20261215i';
-import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261217e';
+import { state, defaults, PALETTE, STORAGE_KEY, loadInitialData, saveState, saveUiSession, loadUiSession, loadLastNestResult, getOrderItem, createDefaultOrderItem, applyBestMatchedLayers, getMaterialObj, setProductCategory, addCustomCategory, normalizeUserSettings } from './state.js?v=20261219a';
+import { requireAuth, getAuth, logout, changePassword, deleteAccount, apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey } from './auth.js?v=20261219a';
+import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
-import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261217e';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261217e';
+import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261219a';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261219a';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261217f';
-import { renderMaterialsView } from './materials-view.js?v=20261217e';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261217e';
+} from './renderer.js?v=20261219a';
+import { renderMaterialsView } from './materials-view.js?v=20261219a';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261219a';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
@@ -247,7 +247,7 @@ function importPatternCutProduct(parsed) {
 
     const wCm = Math.max(0.5, Math.min(1000, Number(part?.wCm ?? part?.widthCm) || 30));
     const hCm = Math.max(0.5, Math.min(1000, Number(part?.hCm ?? part?.heightCm) || 30));
-    const qtyPerUnit = Math.max(1, Math.min(100, parseInt(part?.qty ?? part?.qtyPerUnit ?? 1, 10) || 1));
+    const qtyPerUnit = Math.max(1, parseInt(part?.qty ?? part?.qtyPerUnit ?? 1, 10) || 1);
     const orientation = part?.orientation === 'vertical' ? 'vertical' : 'horizontal';
     const allow180 = allow180Raw !== undefined ? allow180Raw : (matObj.allow180 !== false);
     const poly = normalizeImportedPolygon(part?.polygon ?? part?.poly);
@@ -293,11 +293,70 @@ function bindEvents() {
     renderGroupPills(); runAndRenderNesting();
   }));
 
+  const readLayerOptInputs = () => {
+    const layersEl = document.getElementById('in-target-layers');
+    const modeEl = document.getElementById('sel-layer-opt-mode');
+    if (layersEl) {
+      const parsed = Math.max(1, parseInt(layersEl.value || '100', 10) || 100);
+      state.targetLayersCap = parsed;
+      layersEl.value = String(parsed);
+    }
+    if (modeEl) {
+      state.layerOptMode = modeEl.value === 'exact' ? 'exact' : 'max';
+    }
+  };
+
+  const runAutoMatchOrderLayers = (notify = true) => {
+    readLayerOptInputs();
+    const match = applyBestMatchedLayers(state.targetLayersCap, state.layerOptMode);
+    if (!match) {
+      if (notify) showToast('Add products with Target Qty > 0 to optimize sets');
+      return;
+    }
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+    if (notify) {
+      const setsSummary = match.perProduct.map(p => `${p.product}: ${p.setsPerLayer}/lay`).join(' · ');
+      const extraLabel = match.extra === 0 ? 'exact match' : `+${match.extra} extra units`;
+      showToast(`Optimized to ${match.layers} layers (${extraLabel}) — ${setsSummary}`);
+    }
+  };
+
+  document.getElementById('in-target-layers')?.addEventListener('change', () => {
+    readLayerOptInputs();
+    saveUiSession();
+    if (state.autoMatchLayers) {
+      runAutoMatchOrderLayers(true);
+    } else {
+      renderOrderInputs();
+    }
+  });
+
+  document.getElementById('sel-layer-opt-mode')?.addEventListener('change', () => {
+    readLayerOptInputs();
+    saveUiSession();
+    if (state.autoMatchLayers) {
+      runAutoMatchOrderLayers(true);
+    }
+  });
+
+  document.getElementById('btn-auto-match-layers')?.addEventListener('click', () => {
+    runAutoMatchOrderLayers(true);
+  });
+
+  document.getElementById('chk-auto-match-layers')?.addEventListener('change', e => {
+    state.autoMatchLayers = Boolean(e.target.checked);
+    saveUiSession();
+    if (state.autoMatchLayers) {
+      runAutoMatchOrderLayers(true);
+    }
+  });
+
   document.getElementById('btn-add-order-prod').addEventListener('click', () => {
     const prod = document.getElementById('sel-add-order-prod').value;
     if (!prod || getOrderItem(prod)) return;
     state.orderItems.push({ product: prod, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
     if (state.layoutMode === 'product') state.activeProduct = prod;
+    if (state.autoMatchLayers) applyBestMatchedLayers();
     saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
     showToast(`Added ${prod} to production order`);
   });
@@ -371,7 +430,7 @@ function bindEvents() {
       color: PALETTE[state.patterns.length % PALETTE.length], poly: [[0, 0], [1, 0], [1, 1], [0, 1]]
     });
     if (category) setProductCategory(code, category);
-    if (!getOrderItem(code)) state.orderItems.push({ product: code, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+    if (!getOrderItem(code)) state.orderItems.push(createDefaultOrderItem(code));
     const catInp = document.getElementById('new-prod-category');
     if (catInp) catInp.value = '';
     saveState(); closeProductModal(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
@@ -1050,7 +1109,7 @@ function bindEvents() {
       for (const upd of edits.orderUpdates) {
         const item = tempOrders.find(o => o.product === upd.product);
         if (item && Number.isFinite(Number(upd.setsPerLayer))) {
-          item.setsPerLayer = Math.max(1, Math.min(20, Math.round(Number(upd.setsPerLayer))));
+          item.setsPerLayer = Math.max(1, Math.round(Number(upd.setsPerLayer)));
         }
       }
     }
@@ -1370,7 +1429,7 @@ function bindEvents() {
         for (const upd of edits.orderUpdates) {
           const item = getOrderItem(upd.product);
           if (item && Number.isFinite(Number(upd.setsPerLayer))) {
-            item.setsPerLayer = Math.max(1, Math.min(20, Math.round(Number(upd.setsPerLayer))));
+            item.setsPerLayer = Math.max(1, Math.round(Number(upd.setsPerLayer)));
           }
         }
       }
@@ -1766,9 +1825,20 @@ function setupPatternCutSyncListener() {
 function initAccountUI() {
   const { email } = getAuth();
   const navEmailEl = document.getElementById('nav-user-email');
+  const openAccountBtn = document.getElementById('btn-open-account');
   const modalEmailEl = document.getElementById('account-modal-email');
-  if (navEmailEl && email) navEmailEl.textContent = email;
+  const securityEmailEl = document.getElementById('account-security-email');
+
+  const syncAccountNavLabel = () => {
+    const workshop = state.userSettings?.workshopName?.trim();
+    if (navEmailEl) navEmailEl.textContent = workshop || email || 'Account';
+    if (openAccountBtn) {
+      openAccountBtn.title = workshop && email ? `${workshop} (${email}) — Account & Settings` : 'Account & Settings';
+    }
+  };
+  syncAccountNavLabel();
   if (modalEmailEl && email) modalEmailEl.textContent = email;
+  if (securityEmailEl && email) securityEmailEl.textContent = email;
 
   const modal = document.getElementById('account-modal');
   const deleteStartBtn = document.getElementById('btn-delete-account-start');
@@ -1777,14 +1847,196 @@ function initAccountUI() {
   const deleteCancelBtn = document.getElementById('btn-delete-account-cancel');
   const deleteErrorEl = document.getElementById('delete-account-error');
 
+  // ---- Modal Tabs ----
+  const switchAccountTab = (tabName) => {
+    ['settings', 'security', 'account'].forEach(t => {
+      document.getElementById(`acct-pane-${t}`)?.classList.toggle('hidden', t !== tabName);
+      const btn = modal?.querySelector(`[data-acct-tab="${t}"]`);
+      if (btn) {
+        btn.classList.toggle('border-blue-600', t === tabName);
+        btn.classList.toggle('text-blue-600', t === tabName);
+        btn.classList.toggle('border-transparent', t !== tabName);
+        btn.classList.toggle('text-slate-500', t !== tabName);
+      }
+    });
+    window.lucide?.createIcons();
+  };
+  modal?.querySelectorAll('[data-acct-tab]').forEach(btn => {
+    btn.addEventListener('click', () => switchAccountTab(btn.dataset.acctTab));
+  });
+
+  // ---- Theme Buttons Inside Settings ----
+  const syncModalThemeButtons = () => {
+    const isDark = document.documentElement.classList.contains('dark');
+    const lightBtn = document.getElementById('btn-set-theme-light');
+    const darkBtn = document.getElementById('btn-set-theme-dark');
+    if (lightBtn) {
+      lightBtn.classList.toggle('border-blue-600', !isDark);
+      lightBtn.classList.toggle('bg-blue-50', !isDark);
+      lightBtn.classList.toggle('text-blue-700', !isDark);
+    }
+    if (darkBtn) {
+      darkBtn.classList.toggle('border-blue-600', isDark);
+      darkBtn.classList.toggle('bg-blue-50', isDark);
+      darkBtn.classList.toggle('text-blue-700', isDark);
+    }
+  };
+  const setThemeExplicit = (dark) => {
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('nestor_theme', dark ? 'dark' : 'light'); } catch (_) {}
+    syncThemeToggleUI();
+    syncModalThemeButtons();
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge);
+    }
+  };
+  document.getElementById('btn-set-theme-light')?.addEventListener('click', () => setThemeExplicit(false));
+  document.getElementById('btn-set-theme-dark')?.addEventListener('click', () => setThemeExplicit(true));
+
+  // ---- Populate & Save User Settings ----
+  const populateSettingsForm = () => {
+    const s = normalizeUserSettings(state.userSettings);
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+    setVal('set-workshop-name', s.workshopName);
+    setVal('set-def-target', s.defaultTargetUnits);
+    setVal('set-def-sets', s.defaultSetsPerLayer);
+    setVal('set-def-selvage', s.defaultSelvageCm);
+    setVal('set-def-spacing', s.defaultSpacingCm);
+    setVal('set-def-engine', s.defaultNestEngine);
+    setVal('set-def-ai-mode', s.defaultAiControlMode);
+    const labelsEl = document.getElementById('set-show-labels');
+    if (labelsEl) labelsEl.checked = s.showMarkerLabels;
+    syncModalThemeButtons();
+  };
+
+  const readSettingsForm = () => normalizeUserSettings({
+    workshopName: document.getElementById('set-workshop-name')?.value || '',
+    defaultTargetUnits: document.getElementById('set-def-target')?.value,
+    defaultSetsPerLayer: document.getElementById('set-def-sets')?.value,
+    defaultSelvageCm: document.getElementById('set-def-selvage')?.value,
+    defaultSpacingCm: document.getElementById('set-def-spacing')?.value,
+    defaultNestEngine: document.getElementById('set-def-engine')?.value,
+    defaultAiControlMode: document.getElementById('set-def-ai-mode')?.value,
+    showMarkerLabels: document.getElementById('set-show-labels')?.checked !== false,
+  });
+
+  document.getElementById('btn-save-user-settings')?.addEventListener('click', () => {
+    state.userSettings = readSettingsForm();
+    saveState();
+    syncAccountNavLabel();
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge);
+    }
+    showToast('Settings saved');
+  });
+
+  document.getElementById('btn-apply-settings-now')?.addEventListener('click', () => {
+    const s = readSettingsForm();
+    state.userSettings = s;
+    state.selvageCm = s.defaultSelvageCm;
+    state.spacingCm = s.defaultSpacingCm;
+    state.nestEngineMode = s.defaultNestEngine;
+    state.aiControlMode = s.defaultAiControlMode;
+
+    const selvEl = document.getElementById('in-selvage');
+    const gapEl = document.getElementById('in-spacing');
+    if (selvEl) selvEl.value = String(state.selvageCm);
+    if (gapEl) gapEl.value = String(state.spacingCm);
+    syncNestEngineUI();
+    syncRollLabels();
+    syncAccountNavLabel();
+    saveState();
+    runAndRenderNesting();
+    showToast('Settings saved and applied to current roll');
+  });
+
+  // ---- Change Password Form ----
+  const pwForm = document.getElementById('form-change-password');
+  const pwCur = document.getElementById('in-current-password');
+  const pwNew = document.getElementById('in-new-password');
+  const pwConfirm = document.getElementById('in-confirm-new-password');
+  const pwShowChk = document.getElementById('chk-show-passwords');
+  const pwFeedback = document.getElementById('change-password-feedback');
+  const pwSubmitBtn = document.getElementById('btn-change-password');
+
+  const setPwFeedback = (msg, isError) => {
+    if (!pwFeedback) return;
+    if (!msg) {
+      pwFeedback.classList.add('hidden');
+      return;
+    }
+    pwFeedback.textContent = msg;
+    pwFeedback.classList.remove('hidden', 'bg-rose-50', 'text-rose-700', 'border-rose-200', 'bg-emerald-50', 'text-emerald-700', 'border-emerald-200', 'border');
+    if (isError) {
+      pwFeedback.classList.add('bg-rose-50', 'text-rose-700', 'border', 'border-rose-200');
+    } else {
+      pwFeedback.classList.add('bg-emerald-50', 'text-emerald-700', 'border', 'border-emerald-200');
+    }
+  };
+
+  pwShowChk?.addEventListener('change', () => {
+    const t = pwShowChk.checked ? 'text' : 'password';
+    if (pwCur) pwCur.type = t;
+    if (pwNew) pwNew.type = t;
+    if (pwConfirm) pwConfirm.type = t;
+  });
+
+  pwForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setPwFeedback('', false);
+    const current_password = pwCur?.value || '';
+    const new_password = pwNew?.value || '';
+    const confirm_password = pwConfirm?.value || '';
+
+    if (!current_password) return setPwFeedback('Please enter your current password.', true);
+    if (new_password.length < 6) return setPwFeedback('New password must be at least 6 characters.', true);
+    if (new_password !== confirm_password) return setPwFeedback('New password and confirmation do not match.', true);
+    if (new_password === current_password) return setPwFeedback('New password must be different from your current password.', true);
+
+    if (pwSubmitBtn) pwSubmitBtn.disabled = true;
+    try {
+      const resp = await changePassword({ current_password, new_password });
+      if (pwCur) pwCur.value = '';
+      if (pwNew) pwNew.value = '';
+      if (pwConfirm) pwConfirm.value = '';
+      setPwFeedback(resp?.message || 'Password updated successfully!', false);
+      showToast('Password updated successfully');
+    } catch (err) {
+      setPwFeedback(err?.message || 'Failed to update password', true);
+    } finally {
+      if (pwSubmitBtn) pwSubmitBtn.disabled = false;
+    }
+  });
+
+  // ---- Workspace Data Tools ----
+  document.getElementById('btn-modal-export-json')?.addEventListener('click', () => {
+    document.getElementById('btn-export-json')?.click();
+  });
+
+  document.getElementById('btn-modal-clear-cache')?.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(getUiSessionKey());
+      localStorage.removeItem(getLastNestKey());
+    } catch (_) {}
+    showToast('Cleared local UI & nest cache');
+  });
+
   const closeAccountModal = () => {
     modal?.classList.add('hidden');
     deleteConfirmBox?.classList.add('hidden');
     deleteStartBtn?.classList.remove('hidden');
     deleteErrorEl?.classList.add('hidden');
+    setPwFeedback('', false);
+    if (pwCur) pwCur.value = '';
+    if (pwNew) pwNew.value = '';
+    if (pwConfirm) pwConfirm.value = '';
   };
 
-  document.getElementById('btn-open-account')?.addEventListener('click', () => {
+  openAccountBtn?.addEventListener('click', () => {
+    populateSettingsForm();
+    switchAccountTab('settings');
     modal?.classList.remove('hidden');
     window.lucide?.createIcons();
   });
@@ -1838,8 +2090,18 @@ async function init() {
   setupPatternCutSyncListener();
   syncThemeToggleUI();
   renderMaterialsBar();
-  if (!hadSession && state.activeFabric) {
-    applyMaterialToRollControls(state.activeFabric);
+  if (!hadSession) {
+    const us = normalizeUserSettings(state.userSettings);
+    state.selvageCm = us.defaultSelvageCm;
+    state.spacingCm = us.defaultSpacingCm;
+    state.nestEngineMode = us.defaultNestEngine;
+    state.aiControlMode = us.defaultAiControlMode;
+    const selvEl = document.getElementById('in-selvage');
+    const gapEl = document.getElementById('in-spacing');
+    if (selvEl) selvEl.value = String(state.selvageCm);
+    if (gapEl) gapEl.value = String(state.spacingCm);
+    syncNestEngineUI();
+    if (state.activeFabric) applyMaterialToRollControls(state.activeFabric);
   } else {
     const widthEl = document.getElementById('in-roll-width');
     const selvEl = document.getElementById('in-selvage');
@@ -1852,6 +2114,9 @@ async function init() {
     const allow90El = document.getElementById('chk-allow-90');
     const groupEl = document.getElementById('chk-group-product');
     const largeEdgesEl = document.getElementById('chk-large-edges');
+    const autoMatchEl = document.getElementById('chk-auto-match-layers');
+    const targetLayersEl = document.getElementById('in-target-layers');
+    const layerOptModeEl = document.getElementById('sel-layer-opt-mode');
     if (widthEl) widthEl.value = String(state.rollWidthCm);
     if (selvEl) selvEl.value = String(state.selvageCm);
     if (gapEl) gapEl.value = String(state.spacingCm);
@@ -1869,6 +2134,9 @@ async function init() {
     if (allow90El) allow90El.checked = Boolean(state.allow90Global);
     if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
     if (largeEdgesEl) largeEdgesEl.checked = Boolean(state.largePartsAtEdges);
+    if (autoMatchEl) autoMatchEl.checked = Boolean(state.autoMatchLayers);
+    if (targetLayersEl) targetLayersEl.value = String(state.targetLayersCap || 100);
+    if (layerOptModeEl) layerOptModeEl.value = state.layerOptMode === 'exact' ? 'exact' : 'max';
   }
   syncRollLabels();
   renderOrderInputs();

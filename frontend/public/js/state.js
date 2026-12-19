@@ -1,9 +1,34 @@
-import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthenticated } from './auth.js?v=20261215i';
+import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthenticated } from './auth.js?v=20261219a';
 
 export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
-export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {}, pinnedProducts: [], productCategories: {}, customCategories: [] };
+export const DEFAULT_USER_SETTINGS = {
+  workshopName: '',
+  defaultTargetUnits: 60,
+  defaultSetsPerLayer: 3,
+  defaultSelvageCm: 2.0,
+  defaultSpacingCm: 0.4,
+  defaultNestEngine: 'sparrow-fast',
+  defaultAiControlMode: 'controlled',
+  showMarkerLabels: true,
+};
+
+export function normalizeUserSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    workshopName: typeof src.workshopName === 'string' ? src.workshopName.trim().slice(0, 80) : '',
+    defaultTargetUnits: Math.max(1, Math.min(100000, parseInt(src.defaultTargetUnits, 10) || 60)),
+    defaultSetsPerLayer: Math.max(1, Math.min(100, parseInt(src.defaultSetsPerLayer, 10) || 3)),
+    defaultSelvageCm: Number.isFinite(Number(src.defaultSelvageCm)) ? Math.max(0, Math.min(10, Number(src.defaultSelvageCm))) : 2.0,
+    defaultSpacingCm: Number.isFinite(Number(src.defaultSpacingCm)) ? Math.max(0, Math.min(5, Number(src.defaultSpacingCm))) : 0.4,
+    defaultNestEngine: ['sparrow-fast', 'sparrow-max', 'browser'].includes(src.defaultNestEngine) ? src.defaultNestEngine : 'sparrow-fast',
+    defaultAiControlMode: src.defaultAiControlMode === 'full' ? 'full' : 'controlled',
+    showMarkerLabels: src.showMarkerLabels !== false,
+  };
+}
+
+export const defaults = { materials: [], patterns: [], orderItems: [], productCovers: {}, pinnedProducts: [], productCategories: {}, customCategories: [], userSettings: { ...DEFAULT_USER_SETTINGS } };
 
 export const state = {
   apiAvailable: false,
@@ -17,6 +42,7 @@ export const state = {
   pinnedProducts: [],
   productCategories: {},
   customCategories: [],
+  userSettings: { ...DEFAULT_USER_SETTINGS },
   activeTab: 'nesting',
   selectedLibraryProduct: null,
   librarySearchQuery: '',
@@ -39,6 +65,9 @@ export const state = {
   allow90Global: false,
   groupByProduct: true,
   largePartsAtEdges: false,
+  autoMatchLayers: false,
+  targetLayersCap: 100,
+  layerOptMode: 'max',
   aiControlMode: 'controlled',
   lastResult: null,
   optChart: null,
@@ -68,6 +97,7 @@ export async function loadInitialData() {
       state.pinnedProducts = Array.isArray(db.pinnedProducts) ? db.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
       state.productCategories = db.productCategories && typeof db.productCategories === 'object' ? db.productCategories : {};
       state.customCategories = Array.isArray(db.customCategories) ? db.customCategories.filter(x => typeof x === 'string' && x.trim()) : [];
+      state.userSettings = normalizeUserSettings(db.userSettings);
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       defaults.materials = structuredClone(state.materials);
@@ -77,6 +107,7 @@ export async function loadInitialData() {
       defaults.pinnedProducts = structuredClone(state.pinnedProducts);
       defaults.productCategories = structuredClone(state.productCategories);
       defaults.customCategories = structuredClone(state.customCategories);
+      defaults.userSettings = structuredClone(state.userSettings);
       return;
     }
   } catch (err) {
@@ -95,6 +126,7 @@ export async function loadInitialData() {
       state.pinnedProducts = Array.isArray(saved.pinnedProducts) ? saved.pinnedProducts.filter(x => typeof x === 'string' && x.trim()) : [];
       state.productCategories = saved.productCategories && typeof saved.productCategories === 'object' ? saved.productCategories : {};
       state.customCategories = Array.isArray(saved.customCategories) ? saved.customCategories.filter(x => typeof x === 'string' && x.trim()) : [];
+      state.userSettings = normalizeUserSettings(saved.userSettings);
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       return;
@@ -108,6 +140,7 @@ export async function loadInitialData() {
   state.pinnedProducts = [];
   state.productCategories = {};
   state.customCategories = [];
+  state.userSettings = { ...DEFAULT_USER_SETTINGS };
   state.activeProduct = '';
   state.activeFabric = '';
 }
@@ -134,6 +167,9 @@ export function saveUiSession() {
     allow90Global: Boolean(state.allow90Global),
     groupByProduct: Boolean(state.groupByProduct),
     largePartsAtEdges: Boolean(state.largePartsAtEdges),
+    autoMatchLayers: Boolean(state.autoMatchLayers),
+    targetLayersCap: Math.max(1, parseInt(state.targetLayersCap || 100, 10) || 100),
+    layerOptMode: state.layerOptMode === 'exact' ? 'exact' : 'max',
     aiControlMode: state.aiControlMode === 'full' ? 'full' : 'controlled',
     nestEngineMode: ['sparrow-fast', 'sparrow-max', 'browser'].includes(state.nestEngineMode)
       ? state.nestEngineMode
@@ -219,6 +255,13 @@ export function loadUiSession() {
     if (typeof saved.allow90Global === 'boolean') state.allow90Global = saved.allow90Global;
     if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
     if (typeof saved.largePartsAtEdges === 'boolean') state.largePartsAtEdges = saved.largePartsAtEdges;
+    if (typeof saved.autoMatchLayers === 'boolean') state.autoMatchLayers = saved.autoMatchLayers;
+    if (Number.isFinite(Number(saved.targetLayersCap)) && Number(saved.targetLayersCap) >= 1) {
+      state.targetLayersCap = Math.max(1, Math.round(Number(saved.targetLayersCap)));
+    }
+    if (saved.layerOptMode === 'exact' || saved.layerOptMode === 'max') {
+      state.layerOptMode = saved.layerOptMode;
+    }
     if (saved.aiControlMode === 'full' || saved.aiControlMode === 'controlled') {
       state.aiControlMode = saved.aiControlMode;
     }
@@ -317,6 +360,7 @@ export function saveState() {
     pinnedProducts: Array.isArray(state.pinnedProducts) ? state.pinnedProducts : [],
     productCategories: state.productCategories || {},
     customCategories: Array.isArray(state.customCategories) ? state.customCategories : [],
+    userSettings: normalizeUserSettings(state.userSettings),
   };
   try { localStorage.setItem(getUserStorageKey(), JSON.stringify(payload)); } catch (_) {}
   saveUiSession();
@@ -430,6 +474,14 @@ export function getUniqueCategories() {
 export function getActiveOrderProducts() { return state.orderItems.map(o => o.product); }
 export function getOrderItem(prod) { return state.orderItems.find(o => o.product === prod); }
 
+export function createDefaultOrderItem(product) {
+  const s = normalizeUserSettings(state.userSettings);
+  const targetUnits = s.defaultTargetUnits;
+  const setsPerLayer = s.defaultSetsPerLayer;
+  const manualLayers = Math.max(1, Math.ceil(targetUnits / setsPerLayer));
+  return { product, targetUnits, setsPerLayer, layerMode: 'auto', manualLayers };
+}
+
 export function calcItemLayers(ord) {
   if (!ord) return { layers: 0, unitsCut: 0, setsPerLayer: 1 };
   const sets = Math.max(1, parseInt(ord.setsPerLayer || 1, 10));
@@ -440,6 +492,93 @@ export function calcItemLayers(ord) {
   const target = Math.max(0, parseInt(ord.targetUnits || 0, 10));
   const layers = target > 0 ? Math.ceil(target / sets) : 0;
   return { layers, unitsCut: layers * sets, setsPerLayer: sets };
+}
+
+/**
+ * Find one shared layer count L and matching setsPerLayer for every active product
+ * in the production order so all products share the exact same number of layers.
+ * - mode === 'exact': locks L = targetLayers and computes optimal setsPerLayer = ceil(target / L).
+ * - mode === 'max': searches 1..targetLayers, preferring the largest exact common divisor
+ *   (0 extra units, fewest sets/lay), or minimizing total overcut units otherwise.
+ */
+export function findBestMatchedLayers(orderItems, targetLayers = 100, mode = 'max') {
+  const active = (orderItems || []).filter(o => Math.max(0, parseInt(o.targetUnits || 0, 10)) > 0);
+  if (active.length === 0) return null;
+
+  const cap = Math.max(1, Math.floor(Number(targetLayers) || 100));
+  const targets = active.map(o => Math.max(1, parseInt(o.targetUnits, 10)));
+  const maxTarget = Math.max(...targets);
+  const totalTarget = targets.reduce((sum, t) => sum + t, 0);
+
+  const evaluate = (L) => {
+    let extra = 0;
+    let totalSets = 0;
+    const perProduct = active.map((ord, idx) => {
+      const target = targets[idx];
+      const setsPerLayer = Math.max(1, Math.ceil(target / L));
+      const unitsCut = L * setsPerLayer;
+      const diff = unitsCut - target;
+      extra += diff;
+      totalSets += setsPerLayer;
+      return { product: ord.product, target, setsPerLayer, unitsCut, extra: diff };
+    });
+    return {
+      layers: L,
+      extra,
+      totalSets,
+      extraPct: totalTarget > 0 ? (extra / totalTarget) * 100 : 0,
+      perProduct,
+    };
+  };
+
+  if (mode === 'exact') {
+    return evaluate(cap);
+  }
+
+  const upperL = Math.min(cap, maxTarget);
+
+  // 1. Exact match: largest L <= cap dividing every product's targetUnits cleanly
+  const minExactL = maxTarget <= 1 ? 1 : 2;
+  for (let L = upperL; L >= minExactL; L--) {
+    if (targets.every(t => t % L === 0)) {
+      return evaluate(L);
+    }
+  }
+
+  // 2. Best approximate match: minimize total overcut units, then fewer total sets, then larger L
+  const minSearchL = maxTarget > 10 ? Math.min(2, upperL) : 1;
+  let best = null;
+  for (let L = upperL; L >= minSearchL; L--) {
+    const cand = evaluate(L);
+    if (
+      !best ||
+      cand.extra < best.extra ||
+      (cand.extra === best.extra && cand.totalSets < best.totalSets) ||
+      (cand.extra === best.extra && cand.totalSets === best.totalSets && cand.layers > best.layers)
+    ) {
+      best = cand;
+    }
+  }
+  return best;
+}
+
+/**
+ * Apply the optimized layer count and setsPerLayer to all active products in state.orderItems
+ * using state.targetLayersCap and state.layerOptMode unless overridden.
+ */
+export function applyBestMatchedLayers(targetLayers = state.targetLayersCap, mode = state.layerOptMode) {
+  const match = findBestMatchedLayers(state.orderItems, targetLayers, mode);
+  if (!match) return null;
+  const byProd = new Map(match.perProduct.map(p => [p.product, p]));
+  for (const ord of state.orderItems) {
+    const info = byProd.get(ord.product);
+    if (!info) continue;
+    ord.setsPerLayer = info.setsPerLayer;
+    const autoLayers = Math.ceil(info.target / info.setsPerLayer);
+    ord.layerMode = autoLayers === match.layers ? 'auto' : 'manual';
+    ord.manualLayers = match.layers;
+  }
+  return match;
 }
 
 export function getUniqueFabrics() {

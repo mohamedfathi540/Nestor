@@ -1,9 +1,9 @@
 import {
   state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
-  getOrderItem, calcItemLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
+  getOrderItem, createDefaultOrderItem, calcItemLayers, applyBestMatchedLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
   getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory
-} from './state.js?v=20261217e';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261217e';
+} from './state.js?v=20261219a';
+import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
@@ -12,7 +12,7 @@ import {
   exportSinglePartDXF1to1,
   printSinglePart1to1,
   exportAllProductPartsSVG1to1
-} from './exporters.js?v=20261217e';
+} from './exporters.js?v=20261219a';
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
@@ -188,15 +188,15 @@ export function renderOrderInputs() {
           <div class="grid grid-cols-3 gap-1.5">
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Target Qty</label>
-              <input type="number" min="0" max="5000" value="${ord.targetUnits}" data-p-qty="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums">
+              <input type="number" min="0" value="${ord.targetUnits}" data-p-qty="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums">
             </div>
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Sets / Lay</label>
-              <input type="number" min="1" max="20" value="${ord.setsPerLayer}" data-p-sets="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums text-blue-700">
+              <input type="number" min="1" value="${ord.setsPerLayer}" data-p-sets="${safeProd}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold tabular-nums text-blue-700">
             </div>
             <div>
               <label class="block text-[10px] font-medium text-slate-500 mb-0.5">Layers</label>
-              <input type="number" min="1" max="500" value="${calc.layers}" data-p-layers="${safeProd}" ${isAuto ? 'readonly' : ''} class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold tabular-nums ${isAuto ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-900'}">
+              <input type="number" min="1" value="${calc.layers}" data-p-layers="${safeProd}" ${isAuto ? 'readonly' : ''} class="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold tabular-nums ${isAuto ? 'bg-slate-100 text-slate-600' : 'bg-white text-slate-900'}">
             </div>
           </div>
           <div class="text-[11px] text-slate-500 tabular-nums">${formula}</div>
@@ -220,6 +220,29 @@ export function renderOrderInputs() {
     emptyHint.classList.remove('hidden');
   }
 
+  const matchInfoEl = document.getElementById('lbl-matched-layers-info');
+  if (matchInfoEl) {
+    const cap = Math.max(1, parseInt(state.targetLayersCap || 100, 10) || 100);
+    const activeLayers = state.orderItems.map(o => calcItemLayers(o).layers).filter(l => l > 0);
+    if (activeLayers.length === 0) {
+      matchInfoEl.textContent = 'Per-Product Layers';
+      matchInfoEl.className = 'text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full';
+    } else {
+      const minL = Math.min(...activeLayers);
+      const maxL = Math.max(...activeLayers);
+      if (minL === maxL && maxL <= cap) {
+        matchInfoEl.textContent = `Matched: ${maxL} layers`;
+        matchInfoEl.className = 'text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full';
+      } else if (maxL > cap) {
+        matchInfoEl.textContent = `${minL === maxL ? `${maxL}L` : `${minL}–${maxL}L`} (>${cap}!)`;
+        matchInfoEl.className = 'text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full';
+      } else {
+        matchInfoEl.textContent = `Mixed: ${minL}–${maxL} layers`;
+        matchInfoEl.className = 'text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full';
+      }
+    }
+  }
+
   window.lucide?.createIcons();
 
   container.querySelectorAll('[data-p-lmode]').forEach(btn => btn.addEventListener('click', () => {
@@ -234,24 +257,26 @@ export function renderOrderInputs() {
   container.querySelectorAll('[data-p-qty]').forEach(inp => inp.addEventListener('change', () => {
     const ord = getOrderItem(inp.dataset.pQty);
     if (!ord) return;
-    ord.targetUnits = Math.max(0, Math.min(5000, parseInt(inp.value || '0', 10)));
+    ord.targetUnits = Math.max(0, parseInt(inp.value || '0', 10) || 0);
+    if (state.autoMatchLayers) applyBestMatchedLayers();
     saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
   }));
   container.querySelectorAll('[data-p-sets]').forEach(inp => inp.addEventListener('change', () => {
     const ord = getOrderItem(inp.dataset.pSets);
     if (!ord) return;
-    ord.setsPerLayer = Math.max(1, Math.min(20, parseInt(inp.value || '1', 10)));
+    ord.setsPerLayer = Math.max(1, parseInt(inp.value || '1', 10) || 1);
     saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
   }));
   container.querySelectorAll('[data-p-layers]').forEach(inp => inp.addEventListener('change', () => {
     const ord = getOrderItem(inp.dataset.pLayers);
     if (!ord || ord.layerMode !== 'manual') return;
-    ord.manualLayers = Math.max(1, Math.min(500, parseInt(inp.value || '1', 10)));
+    ord.manualLayers = Math.max(1, parseInt(inp.value || '1', 10) || 1);
     saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
   }));
   container.querySelectorAll('[data-rem-ord]').forEach(btn => btn.addEventListener('click', () => {
     const prod = btn.dataset.remOrd;
     state.orderItems = state.orderItems.filter(o => o.product !== prod);
+    if (state.autoMatchLayers) applyBestMatchedLayers();
     saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
     showToast(`Removed ${prod} from production order`);
   }));
@@ -503,11 +528,12 @@ function renderMarkerSVG(res) {
     html += `<path d="${d}" fill="${p.color}" fill-opacity="${isDark ? '0.32' : '0.22'}" stroke="${p.color}" stroke-width="1.5"/>`;
 
     // Rotate text -90° along tall narrow vertical strips so every piece gets a clear label
+    const showLabels = state.userSettings?.showMarkerLabels !== false;
     const rotateLabel = rotH > rotW * 1.65 && rotH > 32;
     const availW = rotateLabel ? rotH : rotW;
     const availH = rotateLabel ? rotW : rotH;
 
-    if (availW >= 18 && availH >= 10) {
+    if (showLabels && availW >= 18 && availH >= 10) {
       const transformAttr = rotateLabel ? ` transform="rotate(-90 ${cx.toFixed(1)} ${cy.toFixed(1)})"` : '';
       const maxChars = Math.max(4, Math.floor((availW - 8) / 5.2));
       const clipText = (txt, limit) => (txt.length > limit ? txt.slice(0, Math.max(2, limit - 1)) + '…' : txt);
@@ -1149,7 +1175,7 @@ export function renderPatternLibrary() {
         let added = 0;
         for (const p of matching) {
           if (!getOrderItem(p)) {
-            state.orderItems.push({ product: p, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+            state.orderItems.push(createDefaultOrderItem(p));
             added++;
           }
         }
@@ -1254,7 +1280,7 @@ export function renderPatternLibrary() {
         <div class="grid grid-cols-3 gap-1.5 text-xs">
           <div><label class="text-[10px] text-slate-400 block">Len (cm)</label><input type="number" step="0.5" min="1" value="${p.widthCm}" data-edit-w="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
           <div><label class="text-[10px] text-slate-400 block">Wid (cm)</label><input type="number" step="0.5" min="1" value="${p.heightCm}" data-edit-h="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
-          <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" max="20" value="${p.qtyPerUnit}" data-edit-q="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
+          <div><label class="text-[10px] text-slate-400 block">Qty / Unit</label><input type="number" min="1" value="${p.qtyPerUnit}" data-edit-q="${safeId}" class="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-semibold tabular-nums"></div>
         </div>
         <div class="flex items-center justify-between pt-1.5 border-t border-slate-200/70 text-[11px] gap-1.5 flex-wrap">
           <select data-edit-orient="${safeId}" class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] text-slate-600">
@@ -1851,7 +1877,7 @@ export function renderCategoryManagerModal() {
       let added = 0;
       for (const p of matching) {
         if (!getOrderItem(p)) {
-          state.orderItems.push({ product: p, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
+          state.orderItems.push(createDefaultOrderItem(p));
           added++;
         }
       }
