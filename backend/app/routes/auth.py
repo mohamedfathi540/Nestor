@@ -4,6 +4,7 @@ from slowapi.util import get_remote_address
 
 from ..controllers.auth_controller import AuthController, get_current_user
 from ..schemas.auth_schemas import (
+    ChangePasswordRequest,
     MessageResponse,
     ResendVerification,
     TokenResponse,
@@ -44,6 +45,18 @@ async def resend_verification(request: Request, payload: ResendVerification):
 @auth_router.get("/me", response_model=UserMeResponse)
 def get_me(current_user: dict = Depends(get_current_user)):
     return current_user
+
+
+@auth_router.post("/change-password", response_model=MessageResponse)
+@limiter.limit("5/minute")
+def change_password(
+    request: Request,
+    payload: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    return auth_controller.change_password(
+        current_user["email"], payload.current_password, payload.new_password
+    )
 
 
 @auth_router.delete("/account", response_model=MessageResponse)

@@ -65,6 +65,7 @@ class StatePayload(BaseModel):
     pinnedProducts: Optional[List[str]] = None
     productCategories: Optional[Dict[str, str]] = None
     customCategories: Optional[List[str]] = None
+    userSettings: Optional[Dict[str, Any]] = None
 
 
 class ParseOrderRequest(BaseModel):
@@ -113,6 +114,7 @@ def put_state(payload: StatePayload, current_user: dict = Depends(get_current_us
         payload.pinnedProducts,
         payload.productCategories,
         payload.customCategories,
+        payload.userSettings,
     )
     return {"status": "saved"}
 

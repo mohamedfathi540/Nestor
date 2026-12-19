@@ -142,6 +142,22 @@ class UserModel:
         finally:
             conn.close()
 
+    def update_password(self, user_id: int, hashed_password: str) -> None:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                UPDATE users
+                SET hashed_password = ?, update_at = ?
+                WHERE user_id = ?
+                """,
+                (hashed_password, datetime.now(timezone.utc).isoformat(), user_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def delete_user(self, user_id: int) -> bool:
         conn = get_conn()
         try:
@@ -153,6 +169,7 @@ class UserModel:
             cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM product_categories WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM custom_categories WHERE user_id = ?", (user_id,))
+            cur.execute("DELETE FROM user_settings WHERE user_id = ?", (user_id,))
             cur.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
             deleted = cur.rowcount > 0
             conn.commit()

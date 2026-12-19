@@ -122,6 +122,12 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             PRIMARY KEY (user_id, name),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS user_settings (
+            user_id INTEGER PRIMARY KEY,
+            settings_json TEXT NOT NULL DEFAULT '{}',
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -518,6 +524,18 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
             (user_id,),
         )
     ]
+    us_row = cur.execute(
+        "SELECT settings_json FROM user_settings WHERE user_id = ?",
+        (user_id,),
+    ).fetchone()
+    user_settings: Dict[str, Any] = {}
+    if us_row and us_row["settings_json"]:
+        try:
+            parsed = json.loads(us_row["settings_json"])
+            if isinstance(parsed, dict):
+                user_settings = parsed
+        except Exception:
+            user_settings = {}
     conn.close()
     return {
         "materials": materials,
@@ -527,6 +545,7 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
         "pinnedProducts": pinned_products,
         "productCategories": product_categories,
         "customCategories": custom_categories,
+        "userSettings": user_settings,
     }
 
 
@@ -539,6 +558,7 @@ def save_full_state(
     pinned_products: List[str] | None = None,
     product_categories: Dict[str, str] | None = None,
     custom_categories: List[str] | None = None,
+    user_settings: Dict[str, Any] | None = None,
 ) -> None:
     conn = get_conn()
     cur = conn.cursor()
@@ -672,5 +692,23 @@ def save_full_state(
                         """,
                         (user_id, cleaned),
                     )
+    if user_settings is not None and isinstance(user_settings, dict):
+        safe_settings = {
+            "workshopName": str(user_settings.get("workshopName", "")).strip()[:80],
+            "defaultTargetUnits": max(1, min(100000, int(user_settings.get("defaultTargetUnits", 60) or 60))),
+            "defaultSetsPerLayer": max(1, min(100, int(user_settings.get("defaultSetsPerLayer", 3) or 3))),
+            "defaultSelvageCm": max(0.0, min(10.0, float(user_settings.get("defaultSelvageCm", 2.0) if user_settings.get("defaultSelvageCm") is not None else 2.0))),
+            "defaultSpacingCm": max(0.0, min(5.0, float(user_settings.get("defaultSpacingCm", 0.4) if user_settings.get("defaultSpacingCm") is not None else 0.4))),
+            "defaultNestEngine": user_settings.get("defaultNestEngine") if user_settings.get("defaultNestEngine") in ("sparrow-fast", "sparrow-max", "browser") else "sparrow-fast",
+            "defaultAiControlMode": "full" if user_settings.get("defaultAiControlMode") == "full" else "controlled",
+            "showMarkerLabels": bool(user_settings.get("showMarkerLabels", True)),
+        }
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO user_settings (user_id, settings_json)
+            VALUES (?, ?)
+            """,
+            (user_id, json.dumps(safe_settings, ensure_ascii=False)),
+        )
     conn.commit()
     conn.close()

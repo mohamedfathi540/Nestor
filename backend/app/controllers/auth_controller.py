@@ -240,6 +240,30 @@ class AuthController:
         await self.send_verification_email(email_norm, token)
         return {"message": "Verification email resent. Please check your inbox."}
 
+    def change_password(
+        self, email: str, current_password: str, new_password: str
+    ) -> Dict[str, str]:
+        user_model = UserModel.create_instance()
+        user = user_model.get_user_by_email(email)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Account not found",
+            )
+        if not self.verify_password(current_password, user["hashed_password"]):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Current password is incorrect",
+            )
+        if current_password == new_password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be different from your current password",
+            )
+        hashed = self.hash_password(new_password)
+        user_model.update_password(user["user_id"], hashed)
+        return {"message": "Password updated successfully"}
+
     def delete_account(self, email: str) -> Dict[str, str]:
         user_model = UserModel.create_instance()
         user = user_model.get_user_by_email(email)
