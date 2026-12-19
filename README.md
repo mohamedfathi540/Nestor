@@ -5,19 +5,20 @@ Nestor is a full-stack 2D irregular fabric marker-nesting and pattern digitizati
 ## Features
 
 ### Core
-- **Dual-Engine 2D Irregular Polygon Nesting** — Runs server-side **Sparrow (`jagua-rs`)** continuous-geometry async nesting jobs alongside an instant browser bitmask LNS engine, supporting 0°/90°/180°/arbitrary rotation rules, opposite-pair interlocking, same-product grouping, and **Place Large Parts at Roll Edges**.
-- **Dedicated Materials Catalog & Linked GSM ⇄ m/kg Costing** — Gives every fabric its own profile with photo, specifications (composition, GSM, stretch, supplier, notes), color swatches, a live **Quick Layer Weight & Cost Estimator**, and bidirectional **GSM (`g/m²`) ⇄ Meters/kg (`m/kg`)** yield-based weight costing (`1-Layer Weight = Marker Length ÷ m/kg`).
-- **Products Grid, Parts Detail & 1:1 Solo Export** — Organizes pattern parts under parent product cards with compressed cover photos, a dedicated parts editor page, and **1:1 Solo Part** exports (exact cm SVG with a 5 cm calibration bar, AutoCAD R12 mm DXF, direct 1:1 Print/PDF, batch solo SVGs, and PNG sheets).
+- **Dual-Engine 2D Irregular Polygon Nesting & Parallel Sparrow** — Runs server-side **Sparrow (`jagua-rs`)** continuous-geometry async jobs (including **Auto-Best Max-Density `3×45s`** running a 4-combo LNS sweep + up to 3 parallel Sparrow seeds across CPU cores) alongside an instant browser bitmask LNS engine, supporting 0°/90°/180°/arbitrary rotation rules, opposite-pair interlocking, same-product grouping, and **Place Large Parts at Roll Edges**.
+- **Visual Product Picker & Auto-Match Layers** — Adds products to the Production Order through a searchable **Visual Product Picker Modal** (cover thumbnails, category/pin filter pills, multi-select checkboxes, and 1-click **Add Entire Category**), paired with an **Auto-Match Layers** optimizer (`≤ Max Layers` or `= Exact Layers`) and uncapped order quantities.
+- **Dedicated Materials Catalog & Linked GSM ⇄ m/kg Costing** — Gives every fabric its own profile with photo, specifications (composition, GSM, stretch, supplier, notes), color swatches, a live **Quick Layer Weight & Cost Estimator**, bidirectional **GSM (`g/m²`) ⇄ Meters/kg (`m/kg`)** yield-based weight costing (`1-Layer Weight = Marker Length ÷ m/kg`), and full used vs. wasted fabric weight & cost breakdowns.
+- **Products Grid, Categories, Pinning & 1:1 Solo Export** — Organizes pattern parts under parent product cards with live search, **Pin / Unpin** to top, custom **Product Categories** (filter pills, **Group by Category**, and a **Manage Categories** modal with bulk product assignment & `+ Order`), compressed cover photos, a dedicated parts editor page, and **1:1 Solo Part** exports (`1:1 SVG`, `1:1 DXF`, `1:1 Print`, batch solo SVGs, and PNG sheets).
 - **Universal Photo Digitizer & PatternCut Studio** — Automatically detects pattern pieces from any image type (digital/colored-background sewing sheets, black-on-white CAD/PDF line art, transparent PNGs, and camera photos) using border-seeded flood-fill, OpenCV contours, and an interactive ruler calibrator.
 - **Roll Width Optimizer, Labeled Markers & Order Report** — Benchmarks roll widths (130–200 cm) with weight-scaled Chart.js cost/waste comparisons, renders product number + part name labels in both preview and 1:1 SVG exports, and exports CSV consumption reports.
-- **Gemini AI Assistants (Controlled & Full Control)** — Provides AI Vision pattern label reading, Arabic/English order parsing, and **AI Perfect Nest** in two modes: **Controlled** (stacking/interlocking only with Roll Width, Sets/Lay, Layers, Selvage, Blade Gap, and 90° Rotation strictly locked) or **Full Control** (also optimizes Roll Width, Sets/Lay, Selvage, and Blade Gap while keeping 90° Rotation locked).
-- **Multi-User Isolation & Full Session Persistence** — Scopes all materials, patterns, orders, and covers by `user_id` in SQLite, preserves your active tab, product/material selection, roll controls, **final nesting result**, and PatternCut Studio photo across refreshes, and keeps your active nest intact when toggling Dark/Light mode.
+- **Multi-User Isolation, Password Management & Session Persistence** — Scopes all materials, patterns, orders, covers, pins, categories, and user settings by `user_id` in SQLite; provides an **Account** modal for **Change Password**, workspace JSON backup, cache clearing, and account deletion; and preserves active tabs, roll controls, and final nesting results across refreshes and Dark/Light theme toggles.
+- **Optional Gemini AI Backend** — Retains backend endpoints for AI Vision pattern label reading, Arabic/English order parsing, and AI Perfect Nest (`Controlled` / `Full Control`), hidden on the frontend UI by default to keep the workspace focused.
 
 ### Security
 - **JWT Bearer Authentication** — Issues HS256-signed access tokens with explicit UTC expiration (`JWT_EXPIRE_MINUTES`) and server-side user verification on every protected request.
 - **Email Verification Lifecycle** — Generates 24-hour expiring UUID v4 verification tokens delivered via Brevo HTTP API (gracefully skipped with a dev log link when `BREVO_API_KEY` is unset).
-- **Bcrypt Password Hashing** — Hashes user credentials with `passlib[bcrypt]` and `bcrypt==4.0.1`; plaintext passwords are never stored or logged.
-- **IP Rate Limiting** — Throttles `/api/v1/auth/login`, `/register`, and `/resend-verification` to `5/minute` per IP via `slowapi` to mitigate brute-force and email spam.
+- **Bcrypt Password Hashing & Self-Service Password Change** — Hashes user credentials with `passlib[bcrypt]` and `bcrypt==4.0.1` and supports authenticated password updates (`POST /api/v1/auth/change-password`) with current-password verification.
+- **IP Rate Limiting** — Throttles `/api/v1/auth/login`, `/register`, `/resend-verification`, and `/change-password` to `5/minute` per IP via `slowapi` to mitigate brute-force and abuse.
 - **Production Secret Guard & HTTP Headers** — Refuses startup when `APP_ENV=production` and `JWT_SECRET` is unset, enforces explicit CORS origins, and sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`.
 
 ### Operations
@@ -50,7 +51,7 @@ flowchart TB
     end
 
     subgraph Data["Data Layer"]
-        SQLite["SQLite Database (users, materials, patterns, order_items, product_covers)"]
+        SQLite["SQLite Database (users, materials, patterns, order_items, product_covers, pinned_products, product_categories, custom_categories, user_settings)"]
     end
 
     subgraph External["External Services (Optional)"]
@@ -159,11 +160,11 @@ python3 -m http.server 5185 --bind 127.0.0.1
 ### Frontend (Recommended)
 1. **Register & Verify** — Create an account at `/register`, verify your email via `/verify-email?token=...`, and sign in at `/login`.
 2. **Materials Catalog** — Open the **Materials** tab to manage each fabric's photo, specifications (composition, GSM, stretch, supplier, notes), color swatches, **Meters/kg ⇄ GSM** yield, and cost per kg, or preview weights with the **Quick Layer Weight Estimator**.
-3. **Products & Digitizer** — Browse products in the card grid, upload cover photos, click any product to open its dedicated parts page, edit shapes, or extract any part individually at **1:1 scale** (`1:1 SVG`, `1:1 DXF`, `1:1 Print`, `1:1 Solo SVGs`, or PNG).
+3. **Products & Digitizer** — Search products, pin frequently used products to the top, organize products into custom categories (`Manage Categories`, filter pills, and **Group by Category**), upload cover photos, click any product to open its dedicated parts page, edit shapes, or extract any part individually at **1:1 scale** (`1:1 SVG`, `1:1 DXF`, `1:1 Print`, `1:1 Solo SVGs`, or PNG).
 4. **PatternCut Studio** — Open `/pattern-cutter.html` and drop any pattern photo, digital sewing sheet, or line drawing directly onto the upload screen; Auto mode extracts all parts cleanly, lets you calibrate dimensions with a ruler, preserves your session across refreshes, and pushes parts directly into Nestor.
-5. **Marker Nesting** — Choose **Sparrow** (Fast/Max) or **Browser** nesting, configure roll width, linked **m/kg ⇄ GSM**, cost/kg, selvage, spacing, **Keep Same-Product Parts Together**, and **Place Large Parts at Roll Edges**; run **AI Perfect Nest** in **Controlled** or **Full Control** mode, and export labeled 1:1 SVG, DXF, or CSV markers (final nest results persist across refreshes).
-6. **Roll Width Optimizer & Order Report** — Compare utilization, total roll meters, total weight (kg), and weight-based cost across roll widths and export full order consumption reports.
-7. **Account & Security** — Click your email in the top bar to review your session, sign out, or permanently delete your account and all associated workspace data.
+5. **Marker Nesting** — Add one or multiple products (or an entire category) via the **Visual Product Picker**, optimize layer counts with **Auto-Match Layers**, choose **Sparrow High-Density (12s)**, **Sparrow Max-Density (Auto-Best · 3×45s)**, or **Instant Preview (Browser JS)**, configure roll width, linked **m/kg ⇄ GSM**, cost/kg, selvage, spacing, **Keep Same-Product Parts Together**, and **Place Large Parts at Roll Edges**, and export labeled 1:1 SVG, DXF, or CSV markers (final nest results persist across refreshes).
+6. **Roll Width Optimizer & Order Report** — Compare utilization, total roll meters, used/wasted weight (kg), and weight-based cost across roll widths and export full order consumption reports.
+7. **Account & Security** — Click **Account** in the top bar to change your password (`Password & Security`), export a workspace JSON backup, clear the local UI/nest cache, sign out, or permanently delete your account and all associated workspace data (`Account & Data`).
 
 ### API Endpoints
 
@@ -176,15 +177,16 @@ python3 -m http.server 5185 --bind 127.0.0.1
 
 #### Protected Endpoints (`Authorization: Bearer <token>`)
 1. **Current User Profile** via `GET /api/v1/auth/me`
-2. **Delete Account & Data** via `DELETE /api/v1/auth/account`
-3. **Load User Workspace** via `GET /api/state`
-4. **Save User Workspace** via `PUT /api/state`
-5. **Clear User Workspace** via `POST /api/reset`
-6. **Digitize Pattern Photo (OpenCV)** via `POST /api/digitize`
-7. **Run Server-Side Nesting (Shapely / Sparrow)** via `POST /api/nest`
-8. **Async Sparrow Nesting Jobs** via `POST /api/nest/jobs`, `GET /api/nest/jobs/{job_id}`, and `DELETE /api/nest/jobs/{job_id}`
-9. **AI Pattern Vision Reader** via `POST /api/ai/read-pattern`
-10. **AI Waste Advisor / Perfect Nest / Order Parser** via `POST /api/ai/advise-waste`, `POST /api/ai/perfect-nest`, and `POST /api/ai/parse-order`
+2. **Change Password** via `POST /api/v1/auth/change-password`
+3. **Delete Account & Data** via `DELETE /api/v1/auth/account`
+4. **Load User Workspace** via `GET /api/state`
+5. **Save User Workspace** via `PUT /api/state`
+6. **Clear User Workspace** via `POST /api/reset`
+7. **Digitize Pattern Photo (OpenCV)** via `POST /api/digitize`
+8. **Run Server-Side Nesting (Shapely / Sparrow)** via `POST /api/nest`
+9. **Async Sparrow Nesting Jobs (Single or Parallel `parallelRuns`)** via `POST /api/nest/jobs`, `GET /api/nest/jobs/{job_id}`, and `DELETE /api/nest/jobs/{job_id}`
+10. **AI Pattern Vision Reader (Backend)** via `POST /api/ai/read-pattern`
+11. **AI Waste Advisor / Perfect Nest / Order Parser (Backend)** via `POST /api/ai/advise-waste`, `POST /api/ai/perfect-nest`, and `POST /api/ai/parse-order`
 
 ## Project Structure
 
@@ -279,7 +281,7 @@ See [`.env.example`](.env.example) for the complete list of supported variables.
 | Password Storage | `passlib[bcrypt]` + `bcrypt==4.0.1` | Salted bcrypt password hashing with zero plaintext credential storage. |
 | Account Verification | UUID v4 + 24h TTL (`users` table) | Blocks unverified accounts from signing in and expires stale verification links after 24 hours. |
 | Authorization | `get_current_user` + `user_id` scoping | Re-validates active/verified user status on every request and scopes all SQLite queries strictly by `user_id`. |
-| Rate Limiting | `slowapi` (`5/minute` per IP) | Protects `/login`, `/register`, and `/resend-verification` against brute-force and abuse. |
+| Rate Limiting | `slowapi` (`5/minute` per IP) | Protects `/login`, `/register`, `/resend-verification`, and `/change-password` against brute-force and abuse. |
 | Transport & Headers | FastAPI middleware + Nginx | Enforces explicit CORS origins, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and `Permissions-Policy`. |
 | Upload Validation | `main.py` (`MAX_UPLOAD_BYTES`) + `database.py` | Caps uploaded photos at 25 MB and validates cover image data URLs before persistence. |
 
@@ -380,6 +382,14 @@ done
 
 | Date | Change | Details |
 | --- | --- | --- |
+| 2026-12-19 | **Visual Product Picker Modal** | Replaced the native Production Order `<select>` dropdown with a searchable visual picker featuring cover thumbnails, category/pin filter pills, multi-select checkboxes, and 1-click **Add Entire Category**. |
+| 2026-12-19 | **Streamlined Account Modal & UI Cleanup** | Renamed the top-bar account trigger to `Account`, focused the modal on **Password & Security** + **Account & Data**, hid unused AI controls and duplicate material bars on the frontend (keeping backend endpoints intact), and fixed dark-mode styling for the Layer Optimizer bar. |
+| 2026-12-19 | **Parallel Multi-Seed Sparrow (`3×45s`)** | Added `parallelRuns` multi-core execution to `sparrow_engine.py` and upgraded **Server Max-Density** to an Auto-Best workflow (instant 4-combo LNS sweep + 3 concurrent 45s Sparrow workers while keeping 90° Rotation user-controlled). |
+| 2026-12-19 | **Change Password, User Settings & Auto-Match Layers** | Added rate-limited `POST /api/v1/auth/change-password`, per-user `user_settings` SQLite persistence, workspace JSON backup & cache-clear tools, **Auto-Match Layers** (`≤ Max` / `= Exact`), and uncapped order/part quantities. |
+| 2026-12-17 | **Product Categories & Category Manager** | Added per-user `product_categories` and `custom_categories` tables, category filter pills, **Group by Category** view, inline card category assignment, and a **Manage Categories** modal (add, rename, delete, bulk-assign products, `+ Order`) with dark-mode fixes. |
+| 2026-12-17 | **Product Search & Pinning** | Added live product search (by name, category, part, or fabric), **Pinned Only** filter, and per-user `pinned_products` SQLite persistence to keep pinned products at the top of the library. |
+| 2026-12-17 | **90°/270° Rotation Overlap Fix & Full-Width Layout** | Fixed a double dimension swap in `nesting-engine.js` `buildMaskSpans()` that caused 90°/270° rotated pieces to overlap, expanded workspace containers to `max-w-[1920px]` with a wider sidebar, and restructured Production Order card headers so full product names never truncate. |
+| 2026-12-17 | **Used & Wasted Fabric Weight/Cost Breakdown** | Added explicit used vs. wasted fabric weight (kg) and cost breakdown across KPI cards, Roll Width Optimizer, and Order Report tables. |
 | 2026-12-15 | **Materials Catalog & Linked GSM ⇄ m/kg Yield Costing** | Added a dedicated **Materials** tab and profile view (`materials-view.js`) with photos, specs, color swatches, Quick Layer Weight Estimator, bidirectional **GSM ⇄ Meters/kg** conversion (`cost-calculator.js`), and automatic weight-based costing across Nesting, Optimizer, Order Report, AI Advisor, and CSV exports. |
 | 2026-12-15 | **Final Nest Persistence & Theme Preservation** | Persisted the final placed nesting result (Sparrow, AccuNest LNS, or AI) per user across page refreshes and fixed Dark/Light theme switching so it re-renders the current nest without resetting it. |
 | 2026-12-15 | **1:1 Solo Part Exports & Marker Part Labels** | Added `1:1 SVG` (with 5 cm ruler check), `1:1 DXF` (mm), `1:1 Print`, batch solo SVGs, and PNG part sheet exports, plus centered `Product #N` + `Part Name` labels inside both the live preview and 1:1 marker SVG. |
