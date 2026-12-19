@@ -1974,10 +1974,9 @@ function initAccountUI() {
   const securityEmailEl = document.getElementById('account-security-email');
 
   const syncAccountNavLabel = () => {
-    const workshop = state.userSettings?.workshopName?.trim();
-    if (navEmailEl) navEmailEl.textContent = workshop || email || 'Account';
+    if (navEmailEl) navEmailEl.textContent = 'Account';
     if (openAccountBtn) {
-      openAccountBtn.title = workshop && email ? `${workshop} (${email}) — Account & Settings` : 'Account & Settings';
+      openAccountBtn.title = email ? `Account Settings (${email})` : 'Account Settings';
     }
   };
   syncAccountNavLabel();
@@ -1993,7 +1992,7 @@ function initAccountUI() {
 
   // ---- Modal Tabs ----
   const switchAccountTab = (tabName) => {
-    ['settings', 'security', 'account'].forEach(t => {
+    ['security', 'account'].forEach(t => {
       document.getElementById(`acct-pane-${t}`)?.classList.toggle('hidden', t !== tabName);
       const btn = modal?.querySelector(`[data-acct-tab="${t}"]`);
       if (btn) {
@@ -2179,8 +2178,7 @@ function initAccountUI() {
   };
 
   openAccountBtn?.addEventListener('click', () => {
-    populateSettingsForm();
-    switchAccountTab('settings');
+    switchAccountTab('security');
     modal?.classList.remove('hidden');
     window.lucide?.createIcons();
   });

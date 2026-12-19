@@ -100,11 +100,7 @@
 
       <!-- Modal Tabs -->
       <div class="px-5 pt-3 border-b border-slate-100 flex items-center gap-1.5 shrink-0">
-        <button type="button" data-acct-tab="settings" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-blue-600 text-blue-600 flex items-center gap-1.5 transition">
-          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
-          <span>Settings</span>
-        </button>
-        <button type="button" data-acct-tab="security" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 flex items-center gap-1.5 transition">
+        <button type="button" data-acct-tab="security" class="acct-tab-btn px-3 py-2 rounded-t-lg text-xs font-semibold border-b-2 border-blue-600 text-blue-600 flex items-center gap-1.5 transition">
           <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
           <span>Password &amp; Security</span>
         </button>
@@ -115,97 +111,8 @@
       </div>
 
       <div class="p-5 overflow-y-auto flex-1 space-y-4">
-        <!-- TAB 1: WORKSPACE SETTINGS -->
-        <div id="acct-pane-settings" class="space-y-4">
-          <!-- Profile & Appearance -->
-          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Profile &amp; Appearance</h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label for="set-workshop-name" class="block text-xs font-medium text-slate-700 mb-1">Workshop / Display Name</label>
-                <input id="set-workshop-name" type="text" dir="auto" maxlength="80" placeholder="e.g., Fathi Cutting Room" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-              </div>
-              <div>
-                <span class="block text-xs font-medium text-slate-700 mb-1">Interface Theme</span>
-                <div class="grid grid-cols-2 gap-1.5">
-                  <button type="button" id="btn-set-theme-light" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="sun" class="w-3.5 h-3.5"></i>
-                    <span>Light</span>
-                  </button>
-                  <button type="button" id="btn-set-theme-dark" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="moon" class="w-3.5 h-3.5"></i>
-                    <span>Dark</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Order & Roll Defaults -->
-          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Order &amp; Cutting Defaults</h4>
-              <span class="text-[11px] text-slate-400">Used for new products &amp; orders</span>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label for="set-def-target" class="block text-xs font-medium text-slate-700 mb-1">Default Target Qty</label>
-                <input id="set-def-target" type="number" min="1" max="100000" step="1" value="60" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
-              </div>
-              <div>
-                <label for="set-def-sets" class="block text-xs font-medium text-slate-700 mb-1">Default Sets / Layer</label>
-                <input id="set-def-sets" type="number" min="1" max="100" step="1" value="3" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
-              </div>
-              <div>
-                <label for="set-def-selvage" class="block text-xs font-medium text-slate-700 mb-1">Default Selvage / Side (cm)</label>
-                <input id="set-def-selvage" type="number" min="0" max="10" step="0.5" value="2" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
-              </div>
-              <div>
-                <label for="set-def-spacing" class="block text-xs font-medium text-slate-700 mb-1">Default Blade Gap (cm)</label>
-                <input id="set-def-spacing" type="number" min="0" max="5" step="0.1" value="0.4" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm tabular-nums">
-              </div>
-            </div>
-          </div>
-
-          <!-- Engine & Marker Preferences -->
-          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
-            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Nesting &amp; Marker Preferences</h4>
-            <div class="grid grid-cols-1 gap-3">
-              <div>
-                <label for="set-def-engine" class="block text-xs font-medium text-slate-700 mb-1">Default Nesting Engine</label>
-                <select id="set-def-engine" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
-                  <option value="sparrow-fast">Sparrow Fast (Balanced)</option>
-                  <option value="sparrow-max">Sparrow Max (Auto-Best · 3×45s)</option>
-                  <option value="browser">Browser LNS (Instant)</option>
-                </select>
-              </div>
-              <div class="hidden">
-                <label for="set-def-ai-mode" class="block text-xs font-medium text-slate-700 mb-1">Default AI Advisor Mode</label>
-                <select id="set-def-ai-mode" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
-                  <option value="controlled">Controlled (Keep Roll Settings)</option>
-                  <option value="full">Full Control (Auto-Tune All)</option>
-                </select>
-              </div>
-            </div>
-            <label class="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-1">
-              <input id="set-show-labels" type="checkbox" checked class="rounded text-blue-600 focus:ring-blue-500">
-              <span>Show part names &amp; numbers on the marker layout preview</span>
-            </label>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button type="button" id="btn-apply-settings-now" class="px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition">
-              Apply to Current Roll
-            </button>
-            <button type="button" id="btn-save-user-settings" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition">
-              <i data-lucide="save" class="w-3.5 h-3.5"></i>
-              <span>Save Settings</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- TAB 2: PASSWORD & SECURITY -->
-        <div id="acct-pane-security" class="hidden space-y-4">
+        <!-- TAB 1: PASSWORD & SECURITY -->
+        <div id="acct-pane-security" class="space-y-4">
           <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
             <div class="min-w-0">
               <p class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">Account Email</p>
@@ -1216,6 +1123,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261219c"></script>
+  <script type="module" src="js/app.js?v=20261219d"></script>
 </body>
 </html>
