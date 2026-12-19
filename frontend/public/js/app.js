@@ -7,12 +7,12 @@ import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } f
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
-  runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal,
+  runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal, renderOrderPickerModal,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261219a';
-import { renderMaterialsView } from './materials-view.js?v=20261219a';
-import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261219a';
+} from './renderer.js?v=20261219e';
+import { renderMaterialsView } from './materials-view.js?v=20261219e';
+import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261219e';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
 
 let editingMaterialName = null;
@@ -351,14 +351,76 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('btn-add-order-prod').addEventListener('click', () => {
-    const prod = document.getElementById('sel-add-order-prod').value;
-    if (!prod || getOrderItem(prod)) return;
-    state.orderItems.push({ product: prod, targetUnits: 60, setsPerLayer: 3, layerMode: 'auto', manualLayers: 20 });
-    if (state.layoutMode === 'product') state.activeProduct = prod;
+  // Visual Product Picker Modal for Production Order
+  const orderPickerState = { query: '', category: '', selected: new Set(), visibleProducts: [] };
+  const orderPickerModal = document.getElementById('order-picker-modal');
+  const orderPickerSearch = document.getElementById('in-order-picker-search');
+
+  const closeOrderPicker = () => {
+    orderPickerModal?.classList.add('hidden');
+  };
+
+  const commitOrderPickerProducts = (prodsToAdd) => {
+    const unique = [...new Set(prodsToAdd)].filter(p => p && !getOrderItem(p));
+    if (unique.length === 0) return;
+    for (const prod of unique) {
+      state.orderItems.push(createDefaultOrderItem(prod));
+    }
+    if (state.layoutMode === 'product') state.activeProduct = unique[unique.length - 1];
     if (state.autoMatchLayers) applyBestMatchedLayers();
-    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
-    showToast(`Added ${prod} to production order`);
+    saveState();
+    renderOrderInputs();
+    renderGroupPills();
+    renderPatternLibrary();
+    runAndRenderNesting();
+    closeOrderPicker();
+    showToast(
+      unique.length === 1
+        ? `Added ${unique[0]} to production order`
+        : `Added ${unique.length} products to production order`
+    );
+  };
+
+  const openOrderPicker = () => {
+    orderPickerState.query = '';
+    orderPickerState.selected = new Set();
+    if (orderPickerSearch) orderPickerSearch.value = '';
+    renderOrderPickerModal(orderPickerState, commitOrderPickerProducts);
+    orderPickerModal?.classList.remove('hidden');
+    window.lucide?.createIcons();
+    setTimeout(() => orderPickerSearch?.focus(), 40);
+  };
+
+  document.getElementById('btn-open-order-picker')?.addEventListener('click', openOrderPicker);
+  document.getElementById('btn-close-order-picker')?.addEventListener('click', closeOrderPicker);
+  document.getElementById('btn-cancel-order-picker')?.addEventListener('click', closeOrderPicker);
+  orderPickerModal?.addEventListener('click', (e) => {
+    if (e.target === orderPickerModal) closeOrderPicker();
+  });
+  orderPickerSearch?.addEventListener('input', (e) => {
+    orderPickerState.query = e.target.value || '';
+    renderOrderPickerModal(orderPickerState, commitOrderPickerProducts);
+  });
+  document.getElementById('btn-clear-order-picker-search')?.addEventListener('click', () => {
+    orderPickerState.query = '';
+    if (orderPickerSearch) {
+      orderPickerSearch.value = '';
+      orderPickerSearch.focus();
+    }
+    renderOrderPickerModal(orderPickerState, commitOrderPickerProducts);
+  });
+  document.getElementById('btn-order-picker-select-all')?.addEventListener('click', () => {
+    for (const p of orderPickerState.visibleProducts || []) {
+      orderPickerState.selected.add(p);
+    }
+    renderOrderPickerModal(orderPickerState, commitOrderPickerProducts);
+  });
+  document.getElementById('btn-order-picker-clear-sel')?.addEventListener('click', () => {
+    orderPickerState.selected.clear();
+    renderOrderPickerModal(orderPickerState, commitOrderPickerProducts);
+  });
+  document.getElementById('btn-order-picker-confirm')?.addEventListener('click', () => {
+    commitOrderPickerProducts([...orderPickerState.selected]);
   });
 
   setEditMaterialHandler(name => openMaterialModal(name));

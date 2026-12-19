@@ -209,15 +209,15 @@ export function renderOrderInputs() {
   const availableToAdd = allLibraryProds.filter(p => !activeSet.has(p));
   const addRow = document.getElementById('add-order-row');
   const emptyHint = document.getElementById('lbl-order-empty-hint');
-  const sel = document.getElementById('sel-add-order-prod');
+  const availBadge = document.getElementById('lbl-add-order-avail');
 
   if (availableToAdd.length > 0) {
-    addRow.classList.remove('hidden');
-    emptyHint.classList.add('hidden');
-    sel.innerHTML = availableToAdd.map(p => `<option value="${p}">${p} (${state.patterns.filter(x => x.product === p).length} parts)</option>`).join('');
+    addRow?.classList.remove('hidden');
+    emptyHint?.classList.add('hidden');
+    if (availBadge) availBadge.textContent = `${availableToAdd.length} available`;
   } else {
-    addRow.classList.add('hidden');
-    emptyHint.classList.remove('hidden');
+    addRow?.classList.add('hidden');
+    emptyHint?.classList.remove('hidden');
   }
 
   const matchInfoEl = document.getElementById('lbl-matched-layers-info');
@@ -1906,4 +1906,206 @@ export function renderCategoryManagerModal() {
       showToast(`Deleted category "${cat}"`);
     });
   });
+}
+
+export function renderOrderPickerModal(pickerState, onAddProducts) {
+  const pillsEl = document.getElementById('order-picker-pills');
+  const gridEl = document.getElementById('order-picker-grid');
+  const selLbl = document.getElementById('lbl-order-picker-selected');
+  const confirmBtn = document.getElementById('btn-order-picker-confirm');
+  const confirmLbl = document.getElementById('lbl-order-picker-confirm');
+  const clearSearchBtn = document.getElementById('btn-clear-order-picker-search');
+  if (!gridEl) return;
+
+  const activeSet = new Set(getActiveOrderProducts());
+  const allProds = getUniqueProducts().filter(p => !activeSet.has(p));
+  const pinnedSet = new Set(Array.isArray(state.pinnedProducts) ? state.pinnedProducts : []);
+  const pinnedOrder = new Map((state.pinnedProducts || []).map((p, idx) => [p, idx]));
+
+  // Remove any previously selected items that are no longer available
+  for (const p of [...pickerState.selected]) {
+    if (!allProds.includes(p)) pickerState.selected.delete(p);
+  }
+
+  const sortedAvailable = [...allProds].sort((a, b) => {
+    const pa = pinnedSet.has(a);
+    const pb = pinnedSet.has(b);
+    if (pa && pb) return (pinnedOrder.get(a) ?? 0) - (pinnedOrder.get(b) ?? 0);
+    if (pa) return -1;
+    if (pb) return 1;
+    return 0;
+  });
+
+  const availPinnedCount = sortedAvailable.filter(p => pinnedSet.has(p)).length;
+  const catCounts = new Map();
+  let uncatCount = 0;
+  for (const p of sortedAvailable) {
+    const c = getProductCategory(p);
+    if (c) catCounts.set(c, (catCounts.get(c) || 0) + 1);
+    else uncatCount++;
+  }
+  const availCats = [...catCounts.keys()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+
+  // Reset invalid filter
+  if (
+    pickerState.category &&
+    pickerState.category !== '__PINNED__' &&
+    pickerState.category !== '__NONE__' &&
+    !availCats.includes(pickerState.category)
+  ) {
+    pickerState.category = '';
+  }
+
+  const rawQuery = String(pickerState.query || '').trim();
+  const query = rawQuery.toLowerCase();
+  if (clearSearchBtn) clearSearchBtn.classList.toggle('hidden', rawQuery.length === 0);
+
+  if (pillsEl) {
+    const makePill = (val, label, count, extraIcon = '') => {
+      const active = pickerState.category === val;
+      const cls = active
+        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+        : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200 hover:border-blue-300';
+      return `<button type="button" data-op-cat="${escapeHtml(val)}" class="px-2.5 py-1 rounded-full border text-xs font-semibold transition flex items-center gap-1.5 ${cls}">
+        ${extraIcon}
+        <span dir="auto">${escapeHtml(label)}</span>
+        <span class="px-1.5 rounded-full text-[10px] font-bold tabular-nums ${active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-600'}">${count}</span>
+      </button>`;
+    };
+    const pills = [makePill('', 'All', sortedAvailable.length)];
+    if (availPinnedCount > 0) {
+      pills.push(makePill('__PINNED__', 'Pinned', availPinnedCount, '<i data-lucide="pin" class="w-3 h-3"></i>'));
+    }
+    for (const c of availCats) {
+      pills.push(makePill(c, c, catCounts.get(c) || 0));
+    }
+    if (availCats.length > 0 && uncatCount > 0) {
+      pills.push(makePill('__NONE__', 'Uncategorized', uncatCount));
+    }
+    // 1-click "Add Entire Category" shortcut when a category pill is active
+    if (pickerState.category && pickerState.category !== '__PINNED__') {
+      const catLabel = pickerState.category === '__NONE__' ? 'Uncategorized' : pickerState.category;
+      const catProds = sortedAvailable.filter(p =>
+        pickerState.category === '__NONE__' ? !getProductCategory(p) : getProductCategory(p) === pickerState.category
+      );
+      if (catProds.length > 0) {
+        pills.push(`
+          <button type="button" id="btn-op-add-category" class="ml-auto px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+            <span dir="auto">Add All "${escapeHtml(catLabel)}" (${catProds.length})</span>
+          </button>
+        `);
+      }
+    }
+    pillsEl.innerHTML = pills.join('');
+    pillsEl.querySelectorAll('[data-op-cat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pickerState.category = btn.dataset.opCat || '';
+        renderOrderPickerModal(pickerState, onAddProducts);
+      });
+    });
+    document.getElementById('btn-op-add-category')?.addEventListener('click', () => {
+      const catProds = sortedAvailable.filter(p =>
+        pickerState.category === '__NONE__' ? !getProductCategory(p) : getProductCategory(p) === pickerState.category
+      );
+      if (catProds.length > 0 && onAddProducts) onAddProducts(catProds);
+    });
+  }
+
+  const filtered = sortedAvailable.filter(prod => {
+    const cat = getProductCategory(prod);
+    if (pickerState.category === '__PINNED__' && !pinnedSet.has(prod)) return false;
+    if (pickerState.category === '__NONE__' && cat) return false;
+    if (
+      pickerState.category &&
+      pickerState.category !== '__PINNED__' &&
+      pickerState.category !== '__NONE__' &&
+      cat !== pickerState.category
+    ) {
+      return false;
+    }
+    if (!query) return true;
+    if (prod.toLowerCase().includes(query)) return true;
+    if (cat && cat.toLowerCase().includes(query)) return true;
+    const parts = state.patterns.filter(p => p.product === prod);
+    return parts.some(p =>
+      (p.name && p.name.toLowerCase().includes(query)) ||
+      (p.fabric && p.fabric.toLowerCase().includes(query))
+    );
+  });
+
+  pickerState.visibleProducts = filtered;
+
+  if (sortedAvailable.length === 0) {
+    gridEl.innerHTML = `
+      <div class="rounded-xl border border-dashed border-slate-300 p-8 text-center space-y-1.5">
+        <i data-lucide="check-circle-2" class="w-8 h-8 text-emerald-500 mx-auto"></i>
+        <div class="text-sm font-bold text-slate-800">All products are already in the order</div>
+        <p class="text-xs text-slate-500">Create a new product in the Products &amp; Digitizer tab to add more items.</p>
+      </div>
+    `;
+  } else if (filtered.length === 0) {
+    gridEl.innerHTML = `
+      <div class="rounded-xl border border-dashed border-slate-300 p-8 text-center space-y-2">
+        <i data-lucide="search-x" class="w-7 h-7 text-slate-400 mx-auto"></i>
+        <div class="text-sm font-bold text-slate-800">No matching products</div>
+        <p class="text-xs text-slate-500">Try a different search keyword or switch category filter.</p>
+      </div>
+    `;
+  } else {
+    gridEl.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        ${filtered.map(prod => {
+          const parts = state.patterns.filter(p => p.product === prod);
+          const fabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
+          const cat = getProductCategory(prod);
+          const isPinned = pinnedSet.has(prod);
+          const isSelected = pickerState.selected.has(prod);
+          const coverUrl = state.productCovers?.[prod];
+          const hasCover = isSafeImageDataUrl(coverUrl);
+          const safeProd = escapeHtml(prod);
+
+          const thumbHtml = hasCover
+            ? `<img src="${coverUrl}" alt="${safeProd}" class="w-14 h-12 rounded-lg object-cover border border-slate-200 shrink-0">`
+            : `<div class="w-14 h-12 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                 ${parts[0] ? buildPartSvg(parts[0], 48, 38, 3) : '<i data-lucide="box" class="w-4 h-4 text-slate-400"></i>'}
+               </div>`;
+
+          return `
+            <label data-op-card="${safeProd}" class="flex items-center gap-3 p-2.5 rounded-xl border ${isSelected ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500/30' : 'bg-white border-slate-200 hover:border-blue-300'} cursor-pointer transition">
+              <input type="checkbox" data-op-cb="${safeProd}" ${isSelected ? 'checked' : ''} class="rounded text-blue-600 focus:ring-blue-500 shrink-0">
+              ${thumbHtml}
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-start justify-between gap-1.5">
+                  <span dir="auto" class="text-xs sm:text-sm font-bold text-slate-900 leading-snug break-words">${safeProd}</span>
+                  ${isPinned ? '<i data-lucide="pin" class="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5"></i>' : ''}
+                </div>
+                <div class="flex flex-wrap items-center gap-1">
+                  <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">${parts.length} ${parts.length === 1 ? 'part' : 'parts'}</span>
+                  ${cat ? `<span dir="auto" class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-semibold">${escapeHtml(cat)}</span>` : ''}
+                  ${fabrics[0] ? `<span dir="auto" class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] truncate max-w-[120px]">${escapeHtml(fabrics[0])}</span>` : ''}
+                </div>
+              </div>
+            </label>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    gridEl.querySelectorAll('[data-op-cb]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const prod = cb.dataset.opCb;
+        if (cb.checked) pickerState.selected.add(prod);
+        else pickerState.selected.delete(prod);
+        renderOrderPickerModal(pickerState, onAddProducts);
+      });
+    });
+  }
+
+  const selCount = pickerState.selected.size;
+  if (selLbl) selLbl.textContent = `${selCount} product${selCount === 1 ? '' : 's'} selected`;
+  if (confirmBtn) confirmBtn.disabled = selCount === 0;
+  if (confirmLbl) confirmLbl.textContent = selCount > 0 ? `Add Selected (${selCount})` : 'Add Selected';
+
+  window.lucide?.createIcons();
 }
