@@ -170,16 +170,16 @@
           <!-- Engine & Marker Preferences -->
           <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
             <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Nesting &amp; Marker Preferences</h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="grid grid-cols-1 gap-3">
               <div>
                 <label for="set-def-engine" class="block text-xs font-medium text-slate-700 mb-1">Default Nesting Engine</label>
                 <select id="set-def-engine" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
                   <option value="sparrow-fast">Sparrow Fast (Balanced)</option>
-                  <option value="sparrow-max">Sparrow Max (Deep)</option>
+                  <option value="sparrow-max">Sparrow Max (Auto-Best · 3×45s)</option>
                   <option value="browser">Browser LNS (Instant)</option>
                 </select>
               </div>
-              <div>
+              <div class="hidden">
                 <label for="set-def-ai-mode" class="block text-xs font-medium text-slate-700 mb-1">Default AI Advisor Mode</label>
                 <select id="set-def-ai-mode" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm">
                   <option value="controlled">Controlled (Keep Roll Settings)</option>
@@ -654,8 +654,8 @@
             <!-- Active Products in Order (each with own Qty, Sets/Lay, Layers, Remove) -->
             <div id="order-qty-list" class="space-y-3"></div>
 
-            <!-- AI Quick Order (Arabic / English) -->
-            <div class="pt-2.5 border-t border-slate-100 space-y-1.5">
+            <!-- AI Quick Order (Arabic / English) — hidden on frontend, backend intact -->
+            <div class="hidden pt-2.5 border-t border-slate-100 space-y-1.5">
               <label for="in-ai-order" class="block text-[11px] font-semibold text-indigo-700 flex items-center gap-1">
                 <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> AI Quick Order (Arabic / English)
               </label>
@@ -769,7 +769,7 @@
               <label for="sel-nest-engine" class="block text-xs font-medium text-slate-700">Nesting Engine Mode</label>
               <select id="sel-nest-engine" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="sparrow-fast">Server High-Density (Sparrow · 12s)</option>
-                <option value="sparrow-max">Server Max-Density (Sparrow · 45s)</option>
+                <option value="sparrow-max">Server Max-Density (Auto-Best · 3×45s)</option>
                 <option value="browser">Instant Preview (Browser JS)</option>
               </select>
             </div>
@@ -859,13 +859,15 @@
                 <span id="marker-layer-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">1-Layer Marker × 20 layers</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <div class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-0.5 text-[11px] font-semibold" role="group" aria-label="AI Control Mode">
-                  <button type="button" id="btn-ai-mode-controlled" data-ai-mode="controlled" title="Controls nesting options (True Polygon, 180° Flip, Group Same-Product, Large Parts at Edges) — keeps Roll Width, Sets/Lay, Selvage, Blade Gap &amp; 90° Rotation locked" class="px-2 py-1 rounded-md bg-indigo-600 text-white transition">Controlled</button>
-                  <button type="button" id="btn-ai-mode-full" data-ai-mode="full" title="Controls everything (Roll Width, Sets/Lay, Selvage, Blade Gap + all nesting options) — 90° Rotation always stays locked" class="px-2 py-1 rounded-md text-indigo-700 hover:bg-indigo-100 transition">Full Control</button>
+                <div class="hidden">
+                  <div class="inline-flex items-center rounded-lg border border-indigo-200 bg-indigo-50/70 p-0.5 text-[11px] font-semibold" role="group" aria-label="AI Control Mode">
+                    <button type="button" id="btn-ai-mode-controlled" data-ai-mode="controlled" title="Controls nesting options (True Polygon, 180° Flip, Group Same-Product, Large Parts at Edges) — keeps Roll Width, Sets/Lay, Selvage, Blade Gap &amp; 90° Rotation locked" class="px-2 py-1 rounded-md bg-indigo-600 text-white transition">Controlled</button>
+                    <button type="button" id="btn-ai-mode-full" data-ai-mode="full" title="Controls everything (Roll Width, Sets/Lay, Selvage, Blade Gap + all nesting options) — 90° Rotation always stays locked" class="px-2 py-1 rounded-md text-indigo-700 hover:bg-indigo-100 transition">Full Control</button>
+                  </div>
+                  <button type="button" id="btn-ai-advise" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white flex items-center gap-1">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
+                  </button>
                 </div>
-                <button type="button" id="btn-ai-advise" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white flex items-center gap-1">
-                  <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
-                </button>
                 <button type="button" id="btn-export-svg" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i> 1:1 SVG
                 </button>
@@ -968,9 +970,11 @@
           <button type="button" id="btn-open-product-modal" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
             <i data-lucide="package-plus" class="w-4 h-4"></i> New Product
           </button>
-          <button type="button" id="btn-lib-add-material" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
-            <i data-lucide="layers" class="w-4 h-4"></i> Add Fabric Material
-          </button>
+          <div class="hidden">
+            <button type="button" id="btn-lib-add-material" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
+              <i data-lucide="layers" class="w-4 h-4"></i> Add Fabric Material
+            </button>
+          </div>
           <button type="button" id="btn-open-digitizer" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
             <i data-lucide="camera" class="w-4 h-4"></i> Add Part from Photo
           </button>
@@ -991,8 +995,8 @@
         </div>
       </div>
 
-      <!-- Fabric Materials List Bar -->
-      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
+      <!-- Fabric Materials List Bar (hidden now that dedicated Materials tab exists) -->
+      <div class="hidden bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2.5">
         <div class="flex items-center justify-between">
           <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">Registered Fabric Materials</h3>
           <span class="text-xs text-slate-400">Assign any product or part below to any material</span>
@@ -1073,10 +1077,12 @@
                 <span>Allow 180° flip (uncheck for Velvet / directional nap fabrics)</span>
               </label>
             </div>
-            <div class="sm:col-span-2 pt-2 flex flex-wrap justify-between items-center gap-2">
-              <button type="button" id="btn-ai-read-photo" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
-                <i data-lucide="sparkles" class="w-4 h-4"></i> Python OpenCV + AI Read Photo
-              </button>
+            <div class="sm:col-span-2 pt-2 flex flex-wrap justify-end items-center gap-2">
+              <div class="hidden">
+                <button type="button" id="btn-ai-read-photo" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+                  <i data-lucide="sparkles" class="w-4 h-4"></i> Python OpenCV + AI Read Photo
+                </button>
+              </div>
               <button type="button" id="btn-save-pattern" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm">
                 Save Part to Product
               </button>
@@ -1210,6 +1216,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261219a"></script>
+  <script type="module" src="js/app.js?v=20261219c"></script>
 </body>
 </html>

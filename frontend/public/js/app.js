@@ -628,6 +628,67 @@ function bindEvents() {
     }
   });
 
+  async function submitAndPollSparrowJob({ groupKey, truePoly, allow180Global, allow90Global, timeLimitSec, parallelRuns = 1, onTick }) {
+    const createResp = await apiFetch('/api/nest/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: state.layoutMode,
+        groupKey,
+        rollWidthCm: state.rollWidthCm,
+        selvageCm: state.selvageCm,
+        spacingCm: state.spacingCm,
+        truePoly: Boolean(truePoly),
+        allow180Global: Boolean(allow180Global),
+        allow90Global: Boolean(allow90Global),
+        engine: 'sparrow',
+        timeLimitSec,
+        parallelRuns,
+        patterns: state.patterns,
+        orderItems: state.orderItems,
+      }),
+    });
+    if (!createResp.ok) {
+      const errData = await createResp.json().catch(() => ({}));
+      throw new Error(errData.detail || `Server nesting failed (${createResp.status})`);
+    }
+    const created = await createResp.json();
+    activeServerNestJobId = created.jobId;
+
+    if (nestStopRequested && activeServerNestJobId) {
+      await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`, { method: 'DELETE' }).catch(() => {});
+    }
+
+    try {
+      while (true) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        const pollResp = await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`);
+        if (!pollResp.ok) {
+          throw new Error(`Failed to poll nesting job (${pollResp.status})`);
+        }
+        const job = await pollResp.json();
+        const elapsed = Math.max(0, Math.round(Number(job.elapsedSec || 0)));
+        const pct = Math.max(0, Math.min(100, Number(job.progressPct || 0)));
+        if (onTick) onTick(elapsed, pct);
+
+        if (job.status === 'completed' && job.result) {
+          return { result: job.result, cancelled: false };
+        }
+        if (job.status === 'cancelled') {
+          if (job.result && Array.isArray(job.result.placed) && job.result.placed.length > 0) {
+            return { result: job.result, cancelled: true };
+          }
+          return { result: null, cancelled: true };
+        }
+        if (job.status === 'failed') {
+          throw new Error(job.error || 'Server nesting job failed');
+        }
+      }
+    } finally {
+      activeServerNestJobId = null;
+    }
+  }
+
   async function runServerSparrowNest(timeLimitSec, badgeLabel) {
     if (nestRunning) return state.lastResult;
     nestRunning = true;
@@ -648,64 +709,149 @@ function bindEvents() {
 
     const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
     try {
-      const createResp = await apiFetch('/api/nest/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: state.layoutMode,
-          groupKey,
-          rollWidthCm: state.rollWidthCm,
-          selvageCm: state.selvageCm,
-          spacingCm: state.spacingCm,
-          truePoly: Boolean(state.truePoly),
-          allow180Global: Boolean(state.allow180Global),
-          allow90Global: Boolean(state.allow90Global),
-          engine: 'sparrow',
-          timeLimitSec,
-          patterns: state.patterns,
-          orderItems: state.orderItems,
-        }),
+      const { result, cancelled } = await submitAndPollSparrowJob({
+        groupKey,
+        truePoly: Boolean(state.truePoly),
+        allow180Global: Boolean(state.allow180Global),
+        allow90Global: Boolean(state.allow90Global),
+        timeLimitSec,
+        parallelRuns: 1,
+        onTick: (elapsed, pct) => {
+          if (fill) fill.style.width = `${Math.max(5, pct)}%`;
+          if (txt) txt.textContent = `Sparrow continuous nesting… ${elapsed}s / ${timeLimitSec}s`;
+        },
       });
-      if (!createResp.ok) {
-        const errData = await createResp.json().catch(() => ({}));
-        throw new Error(errData.detail || `Server nesting failed (${createResp.status})`);
+      if (result) {
+        const finalBadge = cancelled
+          ? `${badgeLabel || 'Sparrow'} · Stopped`
+          : (result.engine || badgeLabel || 'Sparrow (jagua-rs Continuous)');
+        renderNestingResult(result, finalBadge);
+        return result;
       }
-      const created = await createResp.json();
-      activeServerNestJobId = created.jobId;
+      if (cancelled) showToast('Server nesting cancelled');
+      return state.lastResult;
+    } finally {
+      nestRunning = false;
+      nestStopRequested = false;
+      activeServerNestJobId = null;
+      bar?.classList.add('hidden');
+      if (runBtn) runBtn.disabled = false;
+      if (aiBtn) aiBtn.disabled = false;
+    }
+  }
 
-      if (nestStopRequested && activeServerNestJobId) {
-        await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`, { method: 'DELETE' }).catch(() => {});
-      }
+  async function runAutoBestMaxNest() {
+    if (nestRunning) return state.lastResult;
+    nestRunning = true;
+    nestStopRequested = false;
+    activeServerNestJobId = null;
 
-      while (true) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        const pollResp = await apiFetch(`/api/nest/jobs/${encodeURIComponent(activeServerNestJobId)}`);
-        if (!pollResp.ok) {
-          throw new Error(`Failed to poll nesting job (${pollResp.status})`);
+    const bar = document.getElementById('nest-progress-bar');
+    const txt = document.getElementById('nest-progress-text');
+    const fill = document.getElementById('nest-progress-fill');
+    const runBtn = document.getElementById('btn-run-nest');
+    const aiBtn = document.getElementById('btn-ai-advise');
+
+    if (runBtn) runBtn.disabled = true;
+    if (aiBtn) aiBtn.disabled = true;
+    bar?.classList.remove('hidden');
+    if (fill) fill.style.width = '4%';
+
+    const groupKey = state.layoutMode === 'product' ? state.activeProduct : state.activeFabric;
+    // Auto-optimize safe cutting rules while strictly keeping Allow 90° Rotation as user set it
+    const effectiveTruePoly = true;
+    const activeMat = state.layoutMode === 'fabric' ? getMaterialObj(groupKey) : null;
+    const effectiveAllow180 = activeMat ? activeMat.allow180 !== false : true;
+    const effectiveAllow90 = Boolean(state.allow90Global);
+
+    const isBetterNest = (cand, best) => {
+      if (!cand || !Array.isArray(cand.placed) || cand.placed.length === 0) return false;
+      if (!best || !Array.isArray(best.placed) || best.placed.length === 0) return true;
+      if (cand.placed.length !== best.placed.length) return cand.placed.length > best.placed.length;
+      return cand.markerLengthCm < best.markerLengthCm - 0.05;
+    };
+
+    let bestResult = null;
+    let bestBadge = 'Auto-Best Max';
+
+    try {
+      // Phase 1: Instant 4-combo Browser LNS sweep across Group-by-Product × Large-at-Edges
+      const lnsCombos = [
+        { groupByProduct: false, largePartsAtEdges: false, label: 'LNS Free Pack' },
+        { groupByProduct: true, largePartsAtEdges: false, label: 'LNS Grouped' },
+        { groupByProduct: false, largePartsAtEdges: true, label: 'LNS Large at Edges' },
+        { groupByProduct: true, largePartsAtEdges: true, label: 'LNS Grouped + Edges' },
+      ];
+      for (let i = 0; i < lnsCombos.length; i++) {
+        if (nestStopRequested) break;
+        const c = lnsCombos[i];
+        if (fill) fill.style.width = `${Math.round(((i + 1) / lnsCombos.length) * 12)}%`;
+        if (txt) {
+          txt.textContent = `Auto-Best Max · Testing cutting rule ${i + 1}/${lnsCombos.length} (${c.label})…`;
         }
-        const job = await pollResp.json();
-        const elapsed = Math.max(0, Math.round(Number(job.elapsedSec || 0)));
-        const pct = Math.max(5, Math.min(100, Number(job.progressPct || 5)));
-        if (fill) fill.style.width = `${pct}%`;
-        if (txt) txt.textContent = `Sparrow continuous nesting… ${elapsed}s / ${timeLimitSec}s`;
-
-        if (job.status === 'completed' && job.result) {
-          const finalBadge = job.result.engine || badgeLabel || 'Sparrow (jagua-rs Continuous)';
-          renderNestingResult(job.result, finalBadge);
-          return job.result;
-        }
-        if (job.status === 'cancelled') {
-          if (job.result && Array.isArray(job.result.placed) && job.result.placed.length > 0) {
-            renderNestingResult(job.result, `${badgeLabel || 'Sparrow'} · Stopped`);
-            return job.result;
+        await new Promise(resolve => setTimeout(resolve, 15));
+        const res = nestBatch(
+          state.layoutMode,
+          groupKey,
+          state.rollWidthCm,
+          state.selvageCm,
+          state.spacingCm,
+          effectiveTruePoly,
+          effectiveAllow180,
+          {
+            quality: 'standard',
+            allow90Global: effectiveAllow90,
+            groupByProduct: c.groupByProduct,
+            largePartsAtEdges: c.largePartsAtEdges,
           }
-          showToast('Server nesting cancelled');
-          return state.lastResult;
-        }
-        if (job.status === 'failed') {
-          throw new Error(job.error || 'Server nesting job failed');
+        );
+        if (isBetterNest(res, bestResult)) {
+          bestResult = res;
+          bestBadge = `Auto-Best Max · ${c.label}`;
+          renderNestingResult(bestResult, bestBadge);
         }
       }
+
+      // Phase 2: Parallel Multi-Seed Server Sparrow (3 concurrent 45s workers across CPU cores)
+      if (!nestStopRequested) {
+        const totalSec = 45;
+        const parallelWorkers = 3;
+        try {
+          const { result } = await submitAndPollSparrowJob({
+            groupKey,
+            truePoly: effectiveTruePoly,
+            allow180Global: effectiveAllow180,
+            allow90Global: effectiveAllow90,
+            timeLimitSec: totalSec,
+            parallelRuns: parallelWorkers,
+            onTick: (elapsed, pct) => {
+              const overallPct = Math.min(99, Math.round(12 + (pct / 100) * 88));
+              if (fill) fill.style.width = `${overallPct}%`;
+              const bestInfo = bestResult
+                ? ` · Baseline: ${(bestResult.markerLengthCm / 100).toFixed(2)} m (${bestResult.utilization.toFixed(1)}%)`
+                : '';
+              if (txt) {
+                txt.textContent = `Auto-Best Max · Sparrow Parallel (${parallelWorkers}×${totalSec}s) · ${elapsed}s/${totalSec}s${bestInfo}`;
+              }
+            },
+          });
+          if (result && isBetterNest(result, bestResult)) {
+            bestResult = result;
+            bestBadge = result.engine || `Auto-Best Max · Sparrow Parallel (${parallelWorkers}×${totalSec}s)`;
+            renderNestingResult(bestResult, bestBadge);
+          }
+        } catch (err) {
+          if (!bestResult) throw err;
+        }
+      }
+
+      if (bestResult) {
+        const finalBadge = nestStopRequested ? `${bestBadge} · Stopped` : bestBadge;
+        bestResult._winnerBadge = finalBadge;
+        renderNestingResult(bestResult, finalBadge);
+        return bestResult;
+      }
+      return state.lastResult;
     } finally {
       nestRunning = false;
       nestStopRequested = false;
@@ -780,14 +926,12 @@ function bindEvents() {
       (state.nestEngineMode === 'sparrow-fast' || state.nestEngineMode === 'sparrow-max');
 
     if (useSparrow) {
-      const timeLimitSec = state.nestEngineMode === 'sparrow-max' ? 45 : 12;
-      const badgeLabel = state.nestEngineMode === 'sparrow-max'
-        ? 'Sparrow Max-Density (45s)'
-        : 'Sparrow High-Density (12s)';
       try {
-        const res = await runServerSparrowNest(timeLimitSec, badgeLabel);
+        const res = state.nestEngineMode === 'sparrow-max'
+          ? await runAutoBestMaxNest()
+          : await runServerSparrowNest(12, 'Sparrow High-Density (12s)');
         if (!res) return;
-        const engName = res.engine || 'Sparrow (jagua-rs Continuous)';
+        const engName = res._winnerBadge || res.engine || 'Sparrow (jagua-rs Continuous)';
         const savedCm = prevLen > 0 ? prevLen - res.markerLengthCm : 0;
         if (savedCm >= 0.4) {
           showToast(`${engName}: ${(res.markerLengthCm / 100).toFixed(2)} m · ${res.utilization.toFixed(1)}% util (saved ${savedCm.toFixed(1)} cm/layer!)`);
