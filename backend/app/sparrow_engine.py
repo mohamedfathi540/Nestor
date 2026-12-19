@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -483,6 +484,7 @@ def nest_batch_sparrow(
     allow_180_global: bool = True,
     allow_90_global: bool = False,
     time_limit_sec: int = 15,
+    parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
     """Run continuous-geometry strip packing via Sparrow and return Nestor's result dict."""
@@ -529,22 +531,75 @@ def nest_batch_sparrow(
             "engine": "Sparrow (jagua-rs Continuous)",
         }
 
-    solution_data = run_sparrow_subprocess(
-        instance_dict=instance_dict,
-        time_limit_sec=time_limit_sec,
-        cancel_event=cancel_event,
-    )
-    return parse_sparrow_solution(
-        solution_data=solution_data,
-        item_map=item_map,
-        mode=mode,
-        group_key=group_key,
-        label=ctx["label"],
-        roll_width_cm=roll_width_cm,
-        usable_w=ctx["usable_w"],
-        selvage_cm=selvage_cm,
-        layers=ctx["layers"],
-        sets_summary=ctx["sets_summary"],
-        units_cut=ctx["units_cut"],
-        unfit_count=ctx["unfit_count"],
-    )
+    max_safe_workers = max(1, min(3, (os.cpu_count() or 2) - 1))
+    effective_runs = max(1, min(int(parallel_runs or 1), max_safe_workers))
+
+    def _parse(sol_data: Dict[str, Any]) -> Dict[str, Any]:
+        return parse_sparrow_solution(
+            solution_data=sol_data,
+            item_map=item_map,
+            mode=mode,
+            group_key=group_key,
+            label=ctx["label"],
+            roll_width_cm=roll_width_cm,
+            usable_w=ctx["usable_w"],
+            selvage_cm=selvage_cm,
+            layers=ctx["layers"],
+            sets_summary=ctx["sets_summary"],
+            units_cut=ctx["units_cut"],
+            unfit_count=ctx["unfit_count"],
+        )
+
+    if effective_runs <= 1:
+        solution_data = run_sparrow_subprocess(
+            instance_dict=instance_dict,
+            time_limit_sec=time_limit_sec,
+            cancel_event=cancel_event,
+        )
+        return _parse(solution_data)
+
+    # Run multiple independent Sparrow processes concurrently across CPU cores
+    # and pick the layout with the most placed parts and shortest marker length.
+    best_parsed: Optional[Dict[str, Any]] = None
+    best_worker_idx = 1
+    first_error: Optional[Exception] = None
+
+    def _run_worker(worker_idx: int) -> Tuple[int, Dict[str, Any]]:
+        sol_data = run_sparrow_subprocess(
+            instance_dict=instance_dict,
+            time_limit_sec=time_limit_sec,
+            cancel_event=cancel_event,
+        )
+        return worker_idx, _parse(sol_data)
+
+    with ThreadPoolExecutor(max_workers=effective_runs, thread_name_prefix="sparrow") as pool:
+        futures = [pool.submit(_run_worker, i + 1) for i in range(effective_runs)]
+        for fut in as_completed(futures):
+            try:
+                w_idx, parsed = fut.result()
+                if best_parsed is None:
+                    best_parsed = parsed
+                    best_worker_idx = w_idx
+                else:
+                    c_placed = len(parsed.get("placed") or [])
+                    b_placed = len(best_parsed.get("placed") or [])
+                    if c_placed > b_placed or (
+                        c_placed == b_placed
+                        and c_placed > 0
+                        and float(parsed.get("markerLengthCm") or 1e9)
+                        < float(best_parsed.get("markerLengthCm") or 1e9)
+                    ):
+                        best_parsed = parsed
+                        best_worker_idx = w_idx
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+                logger.warning("Parallel Sparrow worker failed: %s", exc)
+
+    if best_parsed is not None:
+        best_parsed["engine"] = f"Sparrow Parallel ({effective_runs}×{time_limit_sec}s · Seed #{best_worker_idx})"
+        return best_parsed
+
+    if first_error is not None:
+        raise first_error
+    return _parse({"solution": {"layout": {"placed_items": []}}})

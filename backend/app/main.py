@@ -171,6 +171,7 @@ def run_nest(req: NestRequest, current_user: dict = Depends(get_current_user)):
         allow_90_global=req.allow90Global,
         engine=req.engine,
         time_limit_sec=min(req.timeLimitSec, settings.SPARROW_MAX_TIME_SEC),
+        parallel_runs=req.parallelRuns,
     )
 
 
@@ -203,6 +204,7 @@ def create_nest_job(req: NestRequest, current_user: dict = Depends(get_current_u
             "allow_90_global": req.allow90Global,
             "engine": req.engine,
             "time_limit_sec": time_limit,
+            "parallel_runs": req.parallelRuns,
         },
     )
 

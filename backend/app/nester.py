@@ -440,6 +440,7 @@ def nest_batch(
     allow_90_global: bool = False,
     engine: str = "auto",
     time_limit_sec: int = 15,
+    parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
     """Unified nesting dispatcher: runs Sparrow (jagua-rs) when available, with automatic Python fallback."""
@@ -459,6 +460,7 @@ def nest_batch(
                     allow_180_global=allow_180_global,
                     allow_90_global=allow_90_global,
                     time_limit_sec=time_limit_sec,
+                    parallel_runs=parallel_runs,
                     cancel_event=cancel_event,
                 )
             except Exception as exc:
