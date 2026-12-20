@@ -89,6 +89,8 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             sets_per_layer INTEGER NOT NULL DEFAULT 3,
             layer_mode TEXT NOT NULL DEFAULT 'auto',
             manual_layers INTEGER NOT NULL DEFAULT 20,
+            bulk_together INTEGER NOT NULL DEFAULT 0,
+            bulk_blocks INTEGER NOT NULL DEFAULT 2,
             PRIMARY KEY (user_id, product),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
@@ -424,10 +426,18 @@ def init_db() -> None:
             "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_migrated', '1')"
         )
         _migrate_materials_columns(cur)
+        if "bulk_together" not in _table_columns(cur, "order_items"):
+            cur.execute("ALTER TABLE order_items ADD COLUMN bulk_together INTEGER NOT NULL DEFAULT 0")
+        if "bulk_blocks" not in _table_columns(cur, "order_items"):
+            cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
         conn.commit()
     else:
         _create_user_scoped_data_tables(cur)
         _migrate_materials_columns(cur)
+        if "bulk_together" not in _table_columns(cur, "order_items"):
+            cur.execute("ALTER TABLE order_items ADD COLUMN bulk_together INTEGER NOT NULL DEFAULT 0")
+        if "bulk_blocks" not in _table_columns(cur, "order_items"):
+            cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
         conn.commit()
 
     conn.close()
@@ -491,6 +501,8 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
             "setsPerLayer": r["sets_per_layer"],
             "layerMode": r["layer_mode"],
             "manualLayers": r["manual_layers"],
+            "bulkTogether": bool(r["bulk_together"]) if "bulk_together" in r.keys() else False,
+            "bulkBlocks": max(1, int(r["bulk_blocks"])) if "bulk_blocks" in r.keys() else 2,
         }
         for r in cur.execute(
             "SELECT * FROM order_items WHERE user_id = ? ORDER BY rowid", (user_id,)
@@ -622,8 +634,8 @@ def save_full_state(
         cur.execute(
             """
             INSERT OR REPLACE INTO order_items
-                (user_id, product, target_units, sets_per_layer, layer_mode, manual_layers)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (user_id, product, target_units, sets_per_layer, layer_mode, manual_layers, bulk_together, bulk_blocks)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -632,6 +644,8 @@ def save_full_state(
                 int(o.get("setsPerLayer", 3)),
                 o.get("layerMode", "auto"),
                 int(o.get("manualLayers", 20)),
+                1 if o.get("bulkTogether", False) else 0,
+                max(1, int(o.get("bulkBlocks", 2) or 2)),
             ),
         )
     if product_covers is not None:

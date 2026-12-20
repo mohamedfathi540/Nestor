@@ -177,8 +177,15 @@ export function renderOrderInputs() {
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
             </div>
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600 whitespace-nowrap">${count} parts</span>
+            <div class="flex items-center justify-between gap-1.5 flex-wrap">
+              <div class="flex items-center gap-1 flex-wrap">
+                <span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-600 whitespace-nowrap">${count} parts</span>
+                <button type="button" data-p-bulk="${safeProd}" title="Pack all copies of this product into neat blocks instead of scattering them across gaps" class="px-1.5 py-0.5 rounded text-[10px] font-semibold transition flex items-center gap-1 whitespace-nowrap ${ord.bulkTogether ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700'}">
+                  <i data-lucide="layout-grid" class="w-3 h-3"></i>
+                  <span>${ord.bulkTogether ? 'Bulk' : 'Bulk Block'}</span>
+                </button>
+                ${ord.bulkTogether ? `<label class="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700" title="Number of bulk blocks to split this product into (e.g., 2 blocks)"><span>×</span><input type="number" min="1" value="${Math.max(1, parseInt(ord.bulkBlocks || 2, 10) || 2)}" data-p-bulk-blocks="${safeProd}" class="w-10 rounded border border-indigo-300 bg-white px-1 py-0.5 text-[10px] font-bold tabular-nums text-indigo-800 text-center"></label>` : ''}
+              </div>
               <div class="inline-flex bg-white border border-slate-200 p-0.5 rounded-lg text-[10px] shrink-0">
                 <button type="button" data-p-lmode="${safeProd}" data-mode="auto" class="px-1.5 py-0.5 rounded font-semibold ${isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Auto</button>
                 <button type="button" data-p-lmode="${safeProd}" data-mode="manual" class="px-1.5 py-0.5 rounded font-semibold ${!isAuto ? 'bg-slate-900 text-white' : 'text-slate-500'}">Manual</button>
@@ -245,6 +252,27 @@ export function renderOrderInputs() {
 
   window.lucide?.createIcons();
 
+  container.querySelectorAll('[data-p-bulk]').forEach(btn => btn.addEventListener('click', () => {
+    const ord = getOrderItem(btn.dataset.pBulk);
+    if (!ord) return;
+    ord.bulkTogether = !ord.bulkTogether;
+    if (ord.bulkTogether && (!ord.bulkBlocks || ord.bulkBlocks < 1)) {
+      ord.bulkBlocks = 2;
+    }
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+    showToast(
+      ord.bulkTogether
+        ? `Bulk ON for ${ord.product} — split into ${ord.bulkBlocks || 2} compact block(s)`
+        : `Bulk OFF for ${ord.product} — pieces can fill gaps freely`
+    );
+  }));
+  container.querySelectorAll('[data-p-bulk-blocks]').forEach(inp => inp.addEventListener('change', () => {
+    const ord = getOrderItem(inp.dataset.pBulkBlocks);
+    if (!ord) return;
+    ord.bulkBlocks = Math.max(1, parseInt(inp.value || '2', 10) || 2);
+    saveState(); renderOrderInputs(); renderGroupPills(); runAndRenderNesting();
+    showToast(`Bulk ${ord.product} updated to ${ord.bulkBlocks} block(s)`);
+  }));
   container.querySelectorAll('[data-p-lmode]').forEach(btn => btn.addEventListener('click', () => {
     const ord = getOrderItem(btn.dataset.pLmode);
     if (!ord) return;

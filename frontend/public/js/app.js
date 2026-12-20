@@ -893,7 +893,10 @@ function bindEvents() {
                 ? ` · Baseline: ${(bestResult.markerLengthCm / 100).toFixed(2)} m (${bestResult.utilization.toFixed(1)}%)`
                 : '';
               if (txt) {
-                txt.textContent = `Auto-Best Max · Sparrow Parallel (${parallelWorkers}×${totalSec}s) · ${elapsed}s/${totalSec}s${bestInfo}`;
+                const timeLabel = elapsed > totalSec
+                  ? `Finalizing (${elapsed}s)`
+                  : `${elapsed}s/${totalSec}s`;
+                txt.textContent = `Auto-Best Max · Sparrow Parallel (${parallelWorkers}×${totalSec}s) · ${timeLabel}${bestInfo}`;
               }
             },
           });

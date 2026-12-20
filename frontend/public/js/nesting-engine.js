@@ -484,7 +484,46 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
   const fitsRoll = (p) => allow90Global ? Math.min(p.widthCm, p.heightCm) <= usableW : p.heightCm <= usableW;
 
+  function splitBulkCounts(totalCount, requestedBlocks = 2) {
+    if (totalCount < 2) return [totalCount];
+    const maxBlocks = Math.max(1, Math.floor(totalCount / 2));
+    const k = Math.max(1, Math.min(parseInt(requestedBlocks || 1, 10) || 1, maxBlocks));
+    const base = Math.floor(totalCount / k);
+    const rem = totalCount % k;
+    const out = [];
+    for (let i = 0; i < k; i++) out.push(base + (i < rem ? 1 : 0));
+    return out;
+  }
+
+  function buildBulkBlockPattern(p, count, singleArea) {
+    const w = p.widthCm;
+    const h = p.heightCm;
+    const gap = Math.max(0, spacingCm);
+    const maxRows = Math.max(1, Math.floor((usableW + gap + 1e-6) / Math.max(0.1, h + gap)));
+    const cols = Math.max(1, Math.ceil(count / maxRows));
+    const rows = Math.max(1, Math.ceil(count / cols));
+    const blockW = Number((cols * w + (cols - 1) * gap).toFixed(4));
+    const blockH = Number((rows * h + (rows - 1) * gap).toFixed(4));
+    const offsets = [];
+    for (let idx = 0; idx < count; idx++) {
+      const c = Math.floor(idx / rows);
+      const r = idx % rows;
+      offsets.push([c * (w + gap), r * (h + gap)]);
+    }
+    return {
+      ...p,
+      id: `__BULK__${p.id}__${count}`,
+      widthCm: blockW,
+      heightCm: blockH,
+      poly: [[0, 0], [1, 0], [1, 1], [0, 1]],
+      pairOpposite: false,
+      _bulkMeta: { sourcePattern: p, count, singleArea, w, h, rows, cols, blockW, blockH, offsets }
+    };
+  }
+
   const instances = [];
+  const maskPatterns = [];
+  const seenMaskIds = new Set();
   for (const p of matchingPatterns) {
     const ord = getOrderItem(p.product);
     if (!ord) continue;
@@ -492,8 +531,25 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     if (c.layers <= 0 || !fitsRoll(p)) continue;
     const pcsPerLayer = c.setsPerLayer * p.qtyPerUnit;
     const area = p.widthCm * p.heightCm * polygonAreaNorm(p.poly);
-    for (let i = 0; i < pcsPerLayer; i++) {
-      instances.push({ pattern: p, area, idx: i });
+    if (ord.bulkTogether && pcsPerLayer >= 2 && p.heightCm <= usableW + 1e-6) {
+      const reqBlocks = Math.max(1, parseInt(ord.bulkBlocks || 2, 10) || 2);
+      const subCounts = splitBulkCounts(pcsPerLayer, reqBlocks);
+      subCounts.forEach((subCnt, bIdx) => {
+        const bulkPat = buildBulkBlockPattern(p, subCnt, area);
+        if (!seenMaskIds.has(bulkPat.id)) {
+          maskPatterns.push(bulkPat);
+          seenMaskIds.add(bulkPat.id);
+        }
+        instances.push({ pattern: bulkPat, area: area * subCnt, idx: bIdx });
+      });
+    } else {
+      if (!seenMaskIds.has(p.id)) {
+        maskPatterns.push(p);
+        seenMaskIds.add(p.id);
+      }
+      for (let i = 0; i < pcsPerLayer; i++) {
+        instances.push({ pattern: p, area, idx: i });
+      }
     }
   }
 
@@ -523,7 +579,8 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
   const maskCache = new Map();
   const pairCache = new Map();
-  for (const p of matchingPatterns) {
+  for (const p of maskPatterns) {
+    const isBulk = Boolean(p._bulkMeta);
     const canFlip180 = Boolean(p.pairOpposite || (allow180Global && p.allow180));
     const angles = allow90Global
       ? (canFlip180 ? [0, 180, 90, 270] : [0, 90])
@@ -531,11 +588,11 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
 
     const rawVariants = angles.map(ang => ({
       angle: ang,
-      ...buildMaskSpans(p.poly, p.widthCm, p.heightCm, ang, spacingCm, res, truePoly)
+      ...buildMaskSpans(p.poly, p.widthCm, p.heightCm, ang, spacingCm, res, isBulk ? false : truePoly)
     }));
     maskCache.set(p.id, rawVariants.map(compileBitMask));
 
-    if (truePoly && canFlip180 && rawVariants.length >= 2) {
+    if (!isBulk && truePoly && canFlip180 && rawVariants.length >= 2) {
       const pairs = [];
       const v0 = rawVariants.find(v => v.angle === 0);
       const v180 = rawVariants.find(v => v.angle === 180);
@@ -1331,6 +1388,40 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
             yCm,
             angle: ch.angle,
             areaCm2: pl.item.singleArea
+          });
+        }
+      } else if (pl.item.pattern._bulkMeta) {
+        const meta = pl.item.pattern._bulkMeta;
+        const bx = Math.max(0, pl.fx / res + padCm);
+        const by = Math.max(0, pl.fy / res + padCm);
+        const bang = pl.variant.angle;
+        const blockDims = getRotatedDims(meta.blockW, meta.blockH, bang);
+        if (bx + blockDims.w > trueMaxRightCm) trueMaxRightCm = bx + blockDims.w;
+        for (const [lx, ly] of meta.offsets) {
+          let px, py, pAng;
+          if (bang === 180) {
+            px = bx + (meta.blockW - lx - meta.w);
+            py = by + (meta.blockH - ly - meta.h);
+            pAng = 180;
+          } else if (bang === 90) {
+            px = bx + (meta.blockH - ly - meta.h);
+            py = by + lx;
+            pAng = 90;
+          } else if (bang === 270) {
+            px = bx + ly;
+            py = by + (meta.blockW - lx - meta.w);
+            pAng = 270;
+          } else {
+            px = bx + lx;
+            py = by + ly;
+            pAng = 0;
+          }
+          placed.push({
+            pattern: meta.sourcePattern,
+            xCm: Math.max(0, px),
+            yCm: Math.max(0, py),
+            angle: pAng,
+            areaCm2: meta.singleArea
           });
         }
       } else {

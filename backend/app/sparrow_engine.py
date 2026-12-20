@@ -157,6 +157,95 @@ def _allowed_angles_for_pattern(
     return [0.0, 90.0] if allow_90_global else [0.0]
 
 
+def split_bulk_counts(total_count: int, requested_blocks: int = 2) -> List[int]:
+    """Split `total_count` pieces evenly across up to `requested_blocks` blocks (each >= 2 pieces when possible)."""
+    if total_count < 2:
+        return [total_count]
+    max_blocks = max(1, total_count // 2)
+    k = max(1, min(int(requested_blocks or 1), max_blocks))
+    base = total_count // k
+    rem = total_count % k
+    return [base + (1 if i < rem else 0) for i in range(k)]
+
+
+def build_bulk_block_spec(
+    pattern: Dict[str, Any],
+    count: int,
+    single_area: float,
+    usable_w: float,
+    spacing_cm: float,
+) -> Dict[str, Any]:
+    """Pack `count` copies of `pattern` into one tight rectangular grid block fitting `usable_w`."""
+    w = float(pattern["widthCm"])
+    h = float(pattern["heightCm"])
+    gap = max(0.0, float(spacing_cm))
+    safe_usable_w = max(h, usable_w - 0.05)
+    max_rows = max(1, int(math.floor((safe_usable_w + gap + 1e-6) / max(0.1, h + gap))))
+    cols = max(1, int(math.ceil(count / max_rows)))
+    rows = max(1, int(math.ceil(count / cols)))
+    block_w = round(cols * w + (cols - 1) * gap, 4)
+    block_h = round(rows * h + (rows - 1) * gap, 4)
+    offsets: List[Tuple[float, float]] = []
+    for idx in range(count):
+        c = idx // rows
+        r = idx % rows
+        offsets.append((c * (w + gap), r * (h + gap)))
+    return {
+        "source_pattern": pattern,
+        "count": count,
+        "single_area": single_area,
+        "w": w,
+        "h": h,
+        "rows": rows,
+        "cols": cols,
+        "block_w": block_w,
+        "block_h": block_h,
+        "offsets": offsets,
+    }
+
+
+def unpack_bulk_block(
+    spec: Dict[str, Any],
+    bx: float,
+    by: float,
+    angle_deg: float,
+) -> List[Dict[str, Any]]:
+    """Expand a placed bulk macro-block at (bx, by, angle_deg) back into individual pieces."""
+    ang = _normalize_angle_deg(angle_deg)
+    w = spec["w"]
+    h = spec["h"]
+    bw = spec["block_w"]
+    bh = spec["block_h"]
+    src = spec["source_pattern"]
+    single_area = round(float(spec["single_area"]), 2)
+    out: List[Dict[str, Any]] = []
+    for lx, ly in spec["offsets"]:
+        if ang == 180.0:
+            px = bx + (bw - lx - w)
+            py = by + (bh - ly - h)
+            p_ang = 180
+        elif ang == 90.0:
+            px = bx + (bh - ly - h)
+            py = by + lx
+            p_ang = 90
+        elif ang == 270.0:
+            px = bx + ly
+            py = by + (bw - lx - w)
+            p_ang = 270
+        else:
+            px = bx + lx
+            py = by + ly
+            p_ang = 0
+        out.append({
+            "pattern": src,
+            "xCm": round(max(0.0, px), 2),
+            "yCm": round(max(0.0, py), 2),
+            "angle": p_ang,
+            "areaCm2": single_area,
+        })
+    return out
+
+
 def build_sparrow_instance(
     patterns: List[Dict[str, Any]],
     order_items: List[Dict[str, Any]],
@@ -213,6 +302,50 @@ def build_sparrow_instance(
 
         verts, area_cm2 = pattern_to_ccw_polygon(p.get("poly"), w_cm, h_cm, true_poly=true_poly)
         item_id = len(items)
+
+        if bool(o.get("bulkTogether", False)) and demand >= 2 and h_cm <= usable_w + 1e-6:
+            req_blocks = max(1, int(o.get("bulkBlocks", 2) or 2))
+            sub_counts = split_bulk_counts(demand, req_blocks)
+            # Group identical block sizes into one Sparrow item with demand = multiplicity
+            grouped_counts: Dict[int, int] = {}
+            for sc in sub_counts:
+                grouped_counts[sc] = grouped_counts.get(sc, 0) + 1
+            for sub_cnt, block_demand in grouped_counts.items():
+                bulk_spec = build_bulk_block_spec(p, sub_cnt, area_cm2, usable_w, spacing_cm)
+                bw = bulk_spec["block_w"]
+                bh = bulk_spec["block_h"]
+                bulk_angles = []
+                for ang in valid_angles:
+                    eff_h = bw if ang in (90.0, 270.0) else bh
+                    if eff_h <= usable_w + 1e-6:
+                        bulk_angles.append(ang)
+                if not bulk_angles:
+                    bulk_angles = [0.0]
+                block_verts = [[0.0, 0.0], [bw, 0.0], [bw, bh], [0.0, bh]]
+                block_pattern = {**p, "widthCm": bw, "heightCm": bh}
+                sub_item_id = len(items)
+                items.append({
+                    "id": sub_item_id,
+                    "demand": block_demand,
+                    "orientation": {
+                        "rotation": {
+                            "mode": "discrete",
+                            "angles": bulk_angles,
+                        }
+                    },
+                    "shape": {
+                        "type": "simple_polygon",
+                        "data": block_verts,
+                    },
+                })
+                item_map[sub_item_id] = {
+                    "pattern": block_pattern,
+                    "vertices": block_verts,
+                    "area": area_cm2 * sub_cnt,
+                    "bulk_meta": bulk_spec,
+                }
+            continue
+
         items.append({
             "id": item_id,
             "demand": demand,
@@ -233,10 +366,13 @@ def build_sparrow_instance(
             "area": area_cm2,
         }
 
+    min_sep = round(max(0.0, float(spacing_cm)), 4)
+    # jagua-rs enforces min_item_separation against both top and bottom strip walls,
+    # so pad strip_height by 2*min_sep to preserve the exact usable_w interior.
     instance_dict = {
         "name": "nestor",
-        "strip_height": round(usable_w, 4),
-        "min_item_separation": round(max(0.0, float(spacing_cm)), 4),
+        "strip_height": round(usable_w + 2.0 * min_sep, 4),
+        "min_item_separation": min_sep,
         "items": items,
     }
     return instance_dict, item_map
@@ -282,6 +418,7 @@ def parse_sparrow_solution(
     sol = solution_data.get("solution") or {}
     layout = sol.get("layout") or {}
     placed_items = layout.get("placed_items") or []
+    wall_pad_y = float(solution_data.get("min_item_separation") or 0.0)
 
     raw_entries: List[Dict[str, Any]] = []
     min_x_cm = 0.0
@@ -323,14 +460,19 @@ def parse_sparrow_solution(
         else:
             x_cm, y_cm = poly_min_x, poly_min_y
 
-        min_x_cm = min(min_x_cm, x_cm)
-        min_y_cm = min(min_y_cm, y_cm)
+        # Remove the top wall min_item_separation padding added to strip_height
+        y_cm -= wall_pad_y
+        poly_min_y -= wall_pad_y
+
+        min_x_cm = min(min_x_cm, poly_min_x)
+        min_y_cm = min(min_y_cm, poly_min_y)
         raw_entries.append({
             "pattern": pattern,
             "x_cm": x_cm,
             "y_cm": y_cm,
             "angle": angle_deg,
             "area": area_cm2,
+            "bulk_meta": meta.get("bulk_meta"),
         })
 
     # Preserve exact relative spacing if any pattern polygon had non-zero local margin
@@ -339,8 +481,11 @@ def parse_sparrow_solution(
 
     placed: List[Dict[str, Any]] = []
     for ent in raw_entries:
-        x_val = round(max(0.0, ent["x_cm"] + shift_x), 2)
-        y_val = round(max(0.0, ent["y_cm"] + shift_y), 2)
+        x_val = round(ent["x_cm"] + shift_x, 2)
+        y_val = round(ent["y_cm"] + shift_y, 2)
+        if ent.get("bulk_meta"):
+            placed.extend(unpack_bulk_block(ent["bulk_meta"], max(0.0, x_val), max(0.0, y_val), ent["angle"]))
+            continue
         ang_val = round(ent["angle"], 2)
         if ang_val == int(ang_val):
             ang_val = int(ang_val)
@@ -382,6 +527,7 @@ def run_sparrow_subprocess(
     instance_dict: Dict[str, Any],
     time_limit_sec: int,
     cancel_event: Optional[threading.Event] = None,
+    workers: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute the compiled Sparrow binary in an isolated temp directory and return its solution JSON."""
     settings = get_settings()
@@ -400,6 +546,8 @@ def run_sparrow_subprocess(
         stdout_path = os.path.join(tmpdir, "sparrow_stdout.log")
         stderr_path = os.path.join(tmpdir, "sparrow_stderr.log")
         cmd = [sparrow_bin, "-i", in_path, "-t", str(clamped_time)]
+        if workers is not None and int(workers) >= 1:
+            cmd.extend(["--workers", str(int(workers))])
 
         cancelled = False
         deadline = time.monotonic() + clamped_time + 30.0
@@ -531,8 +679,10 @@ def nest_batch_sparrow(
             "engine": "Sparrow (jagua-rs Continuous)",
         }
 
-    max_safe_workers = max(1, min(3, (os.cpu_count() or 2) - 1))
+    cpu_total = os.cpu_count() or 2
+    max_safe_workers = max(1, min(3, cpu_total - 1))
     effective_runs = max(1, min(int(parallel_runs or 1), max_safe_workers))
+    workers_per_proc = max(1, cpu_total // effective_runs)
 
     def _parse(sol_data: Dict[str, Any]) -> Dict[str, Any]:
         return parse_sparrow_solution(
@@ -555,6 +705,7 @@ def nest_batch_sparrow(
             instance_dict=instance_dict,
             time_limit_sec=time_limit_sec,
             cancel_event=cancel_event,
+            workers=workers_per_proc,
         )
         return _parse(solution_data)
 
@@ -569,6 +720,7 @@ def nest_batch_sparrow(
             instance_dict=instance_dict,
             time_limit_sec=time_limit_sec,
             cancel_event=cancel_event,
+            workers=workers_per_proc,
         )
         return worker_idx, _parse(sol_data)
 

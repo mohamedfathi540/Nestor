@@ -91,7 +91,7 @@ def test_build_sparrow_instance_ccw_and_velvet_lock():
         allow_90_global=False,
     )
 
-    assert instance["strip_height"] == 146.0
+    assert instance["strip_height"] == pytest.approx(146.8)
     assert instance["min_item_separation"] == 0.4
     assert len(instance["items"]) > 0
 

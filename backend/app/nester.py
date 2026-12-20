@@ -7,7 +7,13 @@ import cv2
 import numpy as np
 from shapely.geometry import Polygon
 
-from .sparrow_engine import is_sparrow_available, nest_batch_sparrow
+from .sparrow_engine import (
+    build_bulk_block_spec,
+    is_sparrow_available,
+    nest_batch_sparrow,
+    split_bulk_counts,
+    unpack_bulk_block,
+)
 
 logger = logging.getLogger("nestor.nester")
 
@@ -134,6 +140,7 @@ def nest_batch_python(
     true_poly: bool = True,
     allow_180_global: bool = True,
     allow_90_global: bool = False,
+    cancel_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
     usable_w = max(10.0, roll_width_cm - 2.0 * selvage_cm)
 
@@ -184,6 +191,8 @@ def nest_batch_python(
         return p["heightCm"] <= usable_w
 
     instances = []
+    mask_patterns: List[Dict[str, Any]] = []
+    seen_mask_ids = set()
     for p in matching:
         o = ord_map.get(p["product"])
         if not o:
@@ -192,16 +201,48 @@ def nest_batch_python(
         if l <= 0 or not _fits_usable(p):
             continue
         area = poly_area_cm2(p["poly"], p["widthCm"], p["heightCm"])
-        bbox_area = p["widthCm"] * p["heightCm"]
-        aspect = max(p["widthCm"], p["heightCm"]) / max(0.5, min(p["widthCm"], p["heightCm"]))
-        for _ in range(s * int(p.get("qtyPerUnit", 1))):
-            instances.append({
-                "pattern": p,
-                "area": area,
-                "bbox": bbox_area,
-                "concavity": max(0.0, bbox_area - area),
-                "aspect": aspect,
-            })
+        count = s * int(p.get("qtyPerUnit", 1))
+        if bool(o.get("bulkTogether", False)) and count >= 2 and float(p["heightCm"]) <= usable_w + 1e-6:
+            req_blocks = max(1, int(o.get("bulkBlocks", 2) or 2))
+            for sub_cnt in split_bulk_counts(count, req_blocks):
+                spec = build_bulk_block_spec(p, sub_cnt, area, usable_w, spacing_cm)
+                bw, bh = spec["block_w"], spec["block_h"]
+                bulk_id = f"__BULK__{p['id']}__{sub_cnt}"
+                bulk_p = {
+                    **p,
+                    "id": bulk_id,
+                    "widthCm": bw,
+                    "heightCm": bh,
+                    "poly": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                    "pairOpposite": False,
+                    "_bulkSpec": spec,
+                }
+                if bulk_id not in seen_mask_ids:
+                    mask_patterns.append(bulk_p)
+                    seen_mask_ids.add(bulk_id)
+                bbox_area = bw * bh
+                aspect = max(bw, bh) / max(0.5, min(bw, bh))
+                instances.append({
+                    "pattern": bulk_p,
+                    "area": area * sub_cnt,
+                    "bbox": bbox_area,
+                    "concavity": 0.0,
+                    "aspect": aspect,
+                })
+        else:
+            if p["id"] not in seen_mask_ids:
+                mask_patterns.append(p)
+                seen_mask_ids.add(p["id"])
+            bbox_area = p["widthCm"] * p["heightCm"]
+            aspect = max(p["widthCm"], p["heightCm"]) / max(0.5, min(p["widthCm"], p["heightCm"]))
+            for _ in range(count):
+                instances.append({
+                    "pattern": p,
+                    "area": area,
+                    "bbox": bbox_area,
+                    "concavity": max(0.0, bbox_area - area),
+                    "aspect": aspect,
+                })
 
     if not instances or layers <= 0:
         return {
@@ -220,14 +261,15 @@ def nest_batch_python(
     step = max(2, res)
 
     mask_cache = {}
-    for p in matching:
+    for p in mask_patterns:
+        is_bulk = "_bulkSpec" in p
         can_flip = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
         if can_flip:
             angles = [0, 90, 180, 270] if allow_90_global else [0, 180]
         else:
             angles = [0, 90] if allow_90_global else [0]
         mask_cache[p["id"]] = [
-            (ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, true_poly))
+            (ang, *_raster_mask(p["poly"], p["widthCm"], p["heightCm"], ang, spacing_cm, res, False if is_bulk else true_poly))
             for ang in angles
         ]
 
@@ -256,6 +298,8 @@ def nest_batch_python(
     best_max_x = 10**9
 
     for y_mode, ordered in orderings:
+        if cancel_event is not None and cancel_event.is_set():
+            break
         grid = np.zeros((grid_h, max_grid_w), dtype=np.uint8)
         raw_placed = []
         max_used_x = 0
@@ -397,6 +441,10 @@ def nest_batch_python(
         y_cm = max(0.0, pl["fy"] / res + pad_cm)
         w_cm = pl["item"]["pattern"]["heightCm"] if pl["ang"] in (90, 270) else pl["item"]["pattern"]["widthCm"]
         true_max_right_cm = max(true_max_right_cm, x_cm + w_cm)
+        bulk_spec = pl["item"]["pattern"].get("_bulkSpec")
+        if bulk_spec:
+            best_placed.extend(unpack_bulk_block(bulk_spec, x_cm, y_cm, pl["ang"]))
+            continue
         best_placed.append({
             "pattern": pl["item"]["pattern"],
             "xCm": round(x_cm, 2),
@@ -482,6 +530,7 @@ def nest_batch(
         true_poly=true_poly,
         allow_180_global=allow_180_global,
         allow_90_global=allow_90_global,
+        cancel_event=cancel_event,
     )
     if fallback_reason:
         result["fallbackReason"] = fallback_reason
