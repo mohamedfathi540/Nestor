@@ -488,7 +488,7 @@ export function runAndRenderNesting(quality = 'standard') {
 
 function renderMarkerSVG(res) {
   const svg = document.getElementById('marker-svg');
-  const padL = 48, padT = 32, padR = 30, padB = 22, scale = 2.4;
+  const padL = 48, padT = 32, padR = 96, padB = 22, scale = 2.4;
   const displayLenCm = Math.max(120, Math.ceil(res.markerLengthCm + 18));
   const rollWpx = displayLenCm * scale;
   const rollHpx = res.rollWidthCm * scale;
@@ -525,8 +525,15 @@ function renderMarkerSVG(res) {
 
   if (res.markerLengthCm > 0) {
     const cutX = padL + res.markerLengthCm * scale;
+    const cutLabel = `${res.markerLengthCm.toFixed(1)} cm (${(res.markerLengthCm / 100).toFixed(2)} m)`;
+    const badgeW = Math.max(92, cutLabel.length * 6.8 + 12);
+    const badgeX = cutX + 5;
+    const badgeY = padT + 2;
+    const badgeBg = isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)';
+    const badgeText = isDark ? '#fca5a5' : '#dc2626';
     html += `<line x1="${cutX}" y1="${padT - 4}" x2="${cutX}" y2="${padT + rollHpx + 4}" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="5 3"/>`;
-    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#f87171">${res.markerLengthCm.toFixed(1)} cm (${(res.markerLengthCm / 100).toFixed(2)} m)</text>`;
+    html += `<rect x="${badgeX}" y="${badgeY}" width="${badgeW.toFixed(1)}" height="18" rx="4" fill="${badgeBg}" stroke="#ef4444" stroke-width="0.9"/>`;
+    html += `<text x="${badgeX + 6}" y="${badgeY + 12.5}" font-size="11" font-weight="700" fill="${badgeText}">${cutLabel}</text>`;
   }
 
   // Compute 1-based part number within each product
