@@ -3,7 +3,7 @@ import {
   getOrderItem, createDefaultOrderItem, calcItemLayers, applyBestMatchedLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
   getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory
 } from './state.js?v=20261219a';
-import { nestBatch, transformPoly, getRotatedDims } from './nesting-engine.js?v=20261219a';
+import { nestBatch, transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
@@ -546,7 +546,7 @@ function renderMarkerSVG(res) {
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm * scale, p.heightCm * scale, item.angle);
     const ox = padL + item.xCm * scale;
     const oy = padT + selvPx + item.yCm * scale;
-    const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(ox + x).toFixed(1)} ${(oy + y).toFixed(1)}`).join(' ') + ' Z';
+    const d = polyToSmoothSvgPath(pts.map(([x, y]) => [ox + x, oy + y]), 1);
     const cx = ox + rotW / 2;
     const cy = oy + rotH / 2;
     const arrow = p.orientation === 'vertical' ? '↕' : '↔';
@@ -768,11 +768,13 @@ function buildPartSvg(p, svgW = 164, svgH = 116, pad = 12) {
   const boxH = Math.max(12, hCm * scale);
   const ox = (svgW - boxW) / 2;
   const oy = (svgH - boxH) / 2;
-  const d = poly.map(([nx, ny], i) => {
-    const px = ox + ((nx - minX) / spanX) * boxW;
-    const py = oy + ((ny - minY) / spanY) * boxH;
-    return `${i === 0 ? 'M' : 'L'} ${px.toFixed(1)} ${py.toFixed(1)}`;
-  }).join(' ') + ' Z';
+  const d = polyToSmoothSvgPath(
+    poly.map(([nx, ny]) => [
+      ox + ((nx - minX) / spanX) * boxW,
+      oy + ((ny - minY) / spanY) * boxH
+    ]),
+    1
+  );
   const safeColor = escapeHtml(p.color || '#2563eb');
   return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[${svgW}px] h-[${svgH}px] block"><path d="${d}" fill="${safeColor}" fill-opacity="0.22" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }

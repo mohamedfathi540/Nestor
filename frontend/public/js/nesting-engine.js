@@ -10,6 +10,64 @@ export function polygonAreaNorm(poly) {
   return Math.abs(a) / 2;
 }
 
+/**
+ * Convert an array of 2D points [[x, y], ...] into an SVG path string using true
+ * quadratic Bezier curves (Q) on curved vertices while keeping sharp corners (>= cornerDeg) crisp.
+ */
+export function polyToSmoothSvgPath(pts, decimals = 2, cornerDeg = 40) {
+  if (!Array.isArray(pts) || pts.length < 3) return '';
+  const clean = [];
+  for (const pt of pts) {
+    if (!clean.length || Math.hypot(pt[0] - clean[clean.length - 1][0], pt[1] - clean[clean.length - 1][1]) > 1e-4) {
+      clean.push(pt);
+    }
+  }
+  if (clean.length > 1 && Math.hypot(clean[0][0] - clean[clean.length - 1][0], clean[0][1] - clean[clean.length - 1][1]) <= 1e-4) {
+    clean.pop();
+  }
+  const n = clean.length;
+  if (n < 3) return '';
+  const f = v => Number(v).toFixed(decimals);
+  // Pure 3-4 vertex polygons (triangles / rectangles) stay crisp straight lines
+  if (n <= 4) {
+    return clean.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${f(x)} ${f(y)}`).join(' ') + ' Z';
+  }
+
+  const isCorner = new Array(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    const prev = clean[(i - 1 + n) % n];
+    const curr = clean[i];
+    const next = clean[(i + 1) % n];
+    const v1x = curr[0] - prev[0], v1y = curr[1] - prev[1];
+    const v2x = next[0] - curr[0], v2y = next[1] - curr[1];
+    const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+    if (l1 < 1e-5 || l2 < 1e-5) { isCorner[i] = true; continue; }
+    const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+    if (Math.acos(dot) * (180 / Math.PI) >= cornerDeg) isCorner[i] = true;
+  }
+
+  const mid = (a, b) => [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+  const startPt = isCorner[0] ? clean[0] : mid(clean[n - 1], clean[0]);
+  const cmds = [`M ${f(startPt[0])} ${f(startPt[1])}`];
+
+  for (let i = 0; i < n; i++) {
+    const curr = clean[i];
+    const next = clean[(i + 1) % n];
+    const mNext = mid(curr, next);
+    if (isCorner[i]) {
+      if (i > 0) cmds.push(`L ${f(curr[0])} ${f(curr[1])}`);
+      if (!isCorner[(i + 1) % n]) {
+        cmds.push(`L ${f(mNext[0])} ${f(mNext[1])}`);
+      }
+    } else {
+      const target = isCorner[(i + 1) % n] ? next : mNext;
+      cmds.push(`Q ${f(curr[0])} ${f(curr[1])} ${f(target[0])} ${f(target[1])}`);
+    }
+  }
+  cmds.push('Z');
+  return cmds.join(' ');
+}
+
 export function getRotatedDims(w, h, angleDeg) {
   const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
   if (Math.abs(norm) < 1e-6 || Math.abs(norm - 180) < 1e-6 || Math.abs(norm - 360) < 1e-6) {

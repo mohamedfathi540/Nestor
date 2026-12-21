@@ -287,20 +287,63 @@ function simplifyDP(pts, eps) {
   return [pts[0], pts[end]];
 }
 
+function chaikinSmoothCurves(pts, passes = 2, cornerDeg = 42, maxVerts = 160) {
+  if (!Array.isArray(pts) || pts.length < 4 || passes <= 0) return pts;
+  let cur = pts.map(p => [p[0], p[1]]);
+  for (let pass = 0; pass < passes; pass++) {
+    const n = cur.length;
+    if (n * 2 > maxVerts) break;
+    const isCorner = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      const prev = cur[(i - 1 + n) % n];
+      const curr = cur[i];
+      const next = cur[(i + 1) % n];
+      const v1x = curr[0] - prev[0], v1y = curr[1] - prev[1];
+      const v2x = next[0] - curr[0], v2y = next[1] - curr[1];
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 < 1e-4 || l2 < 1e-4) continue;
+      const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+      if (Math.acos(dot) * (180 / Math.PI) >= cornerDeg) isCorner[i] = true;
+    }
+    const nextPts = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = cur[i];
+      const p1 = cur[(i + 1) % n];
+      if (isCorner[i]) {
+        nextPts.push([p0[0], p0[1]]);
+        if (!isCorner[(i + 1) % n]) {
+          nextPts.push([0.3 * p0[0] + 0.7 * p1[0], 0.3 * p0[1] + 0.7 * p1[1]]);
+        }
+      } else if (isCorner[(i + 1) % n]) {
+        nextPts.push([0.7 * p0[0] + 0.3 * p1[0], 0.7 * p0[1] + 0.3 * p1[1]]);
+      } else {
+        nextPts.push([0.75 * p0[0] + 0.25 * p1[0], 0.75 * p0[1] + 0.25 * p1[1]]);
+        nextPts.push([0.25 * p0[0] + 0.75 * p1[0], 0.25 * p0[1] + 0.75 * p1[1]]);
+      }
+    }
+    if (nextPts.length >= 3) cur = nextPts;
+  }
+  return cur;
+}
+
 function extractNormalizedPolyFromBlob(blob, w, h, smoothPasses) {
   const raw = traceContourMoore(blob, w, h);
   if (raw.length < 4) return [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-  const smoothed = smoothClosedContour(raw, smoothPasses * 2);
+  const smoothed = smoothClosedContour(raw, Math.max(1, smoothPasses * 2));
   const perim = smoothed.reduce((acc, pt, i) => {
     const nxt = smoothed[(i + 1) % smoothed.length];
     return acc + Math.hypot(nxt[0] - pt[0], nxt[1] - pt[1]);
   }, 0);
 
-  const eps = Math.max(0.6, (0.0014 + smoothPasses * 0.0005) * perim);
+  const eps = Math.max(0.45, 0.0008 * perim);
   const closed = smoothed.concat([smoothed[0]]);
   let simplified = simplifyDP(closed, eps);
   if (simplified.length > 3) simplified = simplified.slice(0, -1);
+  if (simplified.length >= 4 && smoothPasses > 0) {
+    const subdivPasses = smoothPasses >= 3 ? 2 : 1;
+    simplified = chaikinSmoothCurves(simplified, subdivPasses, 42, 160);
+  }
   if (simplified.length < 3) return [[0, 0], [1, 0], [1, 1], [0, 1]];
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;

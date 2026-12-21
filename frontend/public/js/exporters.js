@@ -1,5 +1,5 @@
 import { state } from './state.js?v=20261219a';
-import { transformPoly, getRotatedDims } from './nesting-engine.js?v=20261219a';
+import { transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost } from './cost-calculator.js?v=20261215l';
 
 export function downloadBlob(content, filename, mime) {
@@ -39,7 +39,7 @@ export function exportSVG(showToast) {
     const p = item.pattern;
     const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
-    const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(item.xCm + x).toFixed(2)} ${(item.yCm + r.selvageCm + y).toFixed(2)}`).join(' ') + ' Z';
+    const d = polyToSmoothSvgPath(pts.map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]), 2);
     const cx = item.xCm + rotW / 2;
     const cy = item.yCm + r.selvageCm + rotH / 2;
     const partNo = partNumInProduct.get(p.id) || 1;

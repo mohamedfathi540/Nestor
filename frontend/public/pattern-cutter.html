@@ -1266,15 +1266,100 @@
     return 0;
   }
 
+  // Corner-preserving Chaikin curve subdivision: keeps sharp corners (>= cornerDeg) crisp
+  // while turning gentle/curved segments into smooth, continuous curves (without seam kinks).
+  function chaikinSmoothCurves(pts, passes = 2, cornerDeg = 45, maxVerts = 260) {
+    if (!Array.isArray(pts) || pts.length < 4 || passes <= 0) return pts;
+    // Deduplicate near-identical consecutive points & closing seam
+    let cur = [];
+    for (const p of pts) {
+      if (!cur.length || Math.hypot(p[0] - cur[cur.length - 1][0], p[1] - cur[cur.length - 1][1]) > 0.75) {
+        cur.push([p[0], p[1]]);
+      }
+    }
+    while (cur.length > 3 && Math.hypot(cur[0][0] - cur[cur.length - 1][0], cur[0][1] - cur[cur.length - 1][1]) <= 1.2) {
+      cur.pop();
+    }
+    if (cur.length < 4) return cur;
+
+    for (let pass = 0; pass < passes; pass++) {
+      const n = cur.length;
+      const isCorner = new Array(n).fill(false);
+      for (let i = 0; i < n; i++) {
+        const prev = cur[(i - 1 + n) % n];
+        const curr = cur[i];
+        const next = cur[(i + 1) % n];
+        const v1x = curr[0] - prev[0], v1y = curr[1] - prev[1];
+        const v2x = next[0] - curr[0], v2y = next[1] - curr[1];
+        const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+        if (l1 < 1e-4 || l2 < 1e-4) continue;
+        const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+        const turnDeg = Math.acos(dot) * (180 / Math.PI);
+        if (turnDeg >= cornerDeg) isCorner[i] = true;
+      }
+
+      if (n * 2 > maxVerts) {
+        // Already dense: apply corner-preserving Laplacian smoothing without increasing vertex count
+        const relaxed = cur.map((p, i) => {
+          if (isCorner[i]) return [p[0], p[1]];
+          const prev = cur[(i - 1 + n) % n];
+          const next = cur[(i + 1) % n];
+          return [
+            0.25 * prev[0] + 0.5 * p[0] + 0.25 * next[0],
+            0.25 * prev[1] + 0.5 * p[1] + 0.25 * next[1]
+          ];
+        });
+        cur = relaxed;
+        continue;
+      }
+
+      const nextPts = [];
+      for (let i = 0; i < n; i++) {
+        const p0 = cur[i];
+        const p1 = cur[(i + 1) % n];
+        if (isCorner[i]) {
+          nextPts.push([p0[0], p0[1]]);
+          if (!isCorner[(i + 1) % n]) {
+            nextPts.push([0.3 * p0[0] + 0.7 * p1[0], 0.3 * p0[1] + 0.7 * p1[1]]);
+          }
+        } else if (isCorner[(i + 1) % n]) {
+          nextPts.push([0.7 * p0[0] + 0.3 * p1[0], 0.7 * p0[1] + 0.3 * p1[1]]);
+        } else {
+          nextPts.push([0.75 * p0[0] + 0.25 * p1[0], 0.75 * p0[1] + 0.25 * p1[1]]);
+          nextPts.push([0.25 * p0[0] + 0.75 * p1[0], 0.25 * p0[1] + 0.75 * p1[1]]);
+        }
+      }
+      if (nextPts.length >= 3) cur = nextPts;
+    }
+    return cur;
+  }
+
   function createPartFromComponent(compMask, minX, minY, maxX, maxY, areaPx, idxNum, isManual = false) {
     const scale = state.procScale;
     const lw = maxX - minX + 1;
     const lh = maxY - minY + 1;
 
     const rawContour = traceOuterContour(compMask, lw, lh);
-    const smoothed = smoothClosedContour(rawContour, state.settings.smoothPasses * 2);
-    const eps = Math.max(0.9, Math.hypot(lw, lh) * (0.004 + state.settings.smoothPasses * 0.0012));
-    let simplified = rdpSimplify(smoothed, eps);
+    const smoothed = smoothClosedContour(rawContour, Math.max(1, state.settings.smoothPasses * 2));
+    // Simplify closed contour cleanly by splitting at the two farthest points (eliminates start/end seam pinch)
+    const eps = Math.max(0.55, Math.hypot(lw, lh) * 0.0022);
+    let simplified = smoothed;
+    if (smoothed.length >= 6) {
+      let farIdx = 1, maxD = -1;
+      for (let i = 1; i < smoothed.length; i++) {
+        const d = Math.hypot(smoothed[i][0] - smoothed[0][0], smoothed[i][1] - smoothed[0][1]);
+        if (d > maxD) { maxD = d; farIdx = i; }
+      }
+      const halfA = rdpSimplify(smoothed.slice(0, farIdx + 1), eps);
+      const halfB = rdpSimplify(smoothed.slice(farIdx).concat([smoothed[0]]), eps);
+      simplified = halfA.slice(0, -1).concat(halfB.slice(0, -1));
+    } else {
+      simplified = rdpSimplify(smoothed, eps);
+    }
+    if (simplified.length >= 4 && state.settings.smoothPasses > 0) {
+      const subdivPasses = state.settings.smoothPasses >= 3 ? 2 : 1;
+      simplified = chaikinSmoothCurves(simplified, subdivPasses, 45, 260);
+    }
     if (simplified.length < 3) {
       simplified = [[0, 0], [lw, 0], [lw, lh], [0, lh]];
     }
