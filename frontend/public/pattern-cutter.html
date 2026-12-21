@@ -122,6 +122,10 @@
                 <i data-lucide="file-check-2" class="w-3.5 h-3.5"></i>
                 <span>A4 Auto-Fix</span>
               </button>
+              <button id="btnTableAutoFix" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition" title="Auto-detect 4 printed corner targets taped to your table (e.g. 100×70 cm) for ±1 mm camera calibration across large patterns">
+                <i data-lucide="grid-2x2-check" class="w-3.5 h-3.5"></i>
+                <span>Table Auto-Fix</span>
+              </button>
               <button id="btnPerspectiveMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition" title="Manually click 4 corners of an A4 sheet, cutting mat, or rectangle to fix camera angle">
                 <i data-lucide="scan" class="w-3.5 h-3.5"></i>
                 <span>4-Corner Fix</span>
@@ -216,6 +220,11 @@
               <span class="text-indigo-700 font-bold">×</span>
               <input id="inputPerspH" type="number" step="0.1" min="1" placeholder="H cm" title="Optional real height (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
               <button id="btnPerspPresetA4" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Set reference to standard A4 paper (auto-detects portrait 21×29.7 or landscape 29.7×21 cm)">A4 Auto</button>
+              <button id="btnPerspPresetTable" type="button" class="px-2 py-1 rounded bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-semibold" title="Use your saved 4-corner table frame dimensions (default 100×70 cm) and keep patterns inside the 4 corners">Table Frame</button>
+              <button id="btnPrintTableTargets" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold" title="Print 4 high-contrast corner targets (1:1 A4) to tape once onto the 4 corners of your cutting table">
+                <i data-lucide="printer" class="w-3 h-3"></i>
+                <span>Print 4 Targets</span>
+              </button>
               <button id="btnPerspPresetAuto" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Keep automatic aspect ratio without forcing W×H">Free Aspect</button>
               <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-900 cursor-pointer select-none px-1" title="Automatically hide the A4 reference sheet after dewarping so only your real patterns are detected">
                 <input id="chkPerspHideRef" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
@@ -642,6 +651,7 @@
     btnCornerMeasureDone: document.getElementById('btnCornerMeasureDone'),
     btnPerspectiveMode: document.getElementById('btnPerspectiveMode'),
     btnA4AutoFix: document.getElementById('btnA4AutoFix'),
+    btnTableAutoFix: document.getElementById('btnTableAutoFix'),
     chkAutoA4OnUpload: document.getElementById('chkAutoA4OnUpload'),
     btnCalibrateAsA4: document.getElementById('btnCalibrateAsA4'),
     chkPerspHideRef: document.getElementById('chkPerspHideRef'),
@@ -650,6 +660,8 @@
     inputPerspW: document.getElementById('inputPerspW'),
     inputPerspH: document.getElementById('inputPerspH'),
     btnPerspPresetA4: document.getElementById('btnPerspPresetA4'),
+    btnPerspPresetTable: document.getElementById('btnPerspPresetTable'),
+    btnPrintTableTargets: document.getElementById('btnPrintTableTargets'),
     btnPerspPresetAuto: document.getElementById('btnPerspPresetAuto'),
     btnApplyPerspective: document.getElementById('btnApplyPerspective'),
     btnUndoPerspective: document.getElementById('btnUndoPerspective'),
@@ -2136,16 +2148,41 @@
     return sane ? orderQuadCorners(refined) : quad;
   }
 
-  function applyPerspectiveDewarp() {
-    if (!state.img || state.perspectivePts.length !== 4) return;
+  const TABLE_FRAME_STORAGE_KEY = 'nestor_table_frame_cm_v1';
+  function loadTableFrameDims() {
+    try {
+      const raw = localStorage.getItem(TABLE_FRAME_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const w = Number(parsed?.w);
+        const h = Number(parsed?.h);
+        if (Number.isFinite(w) && w >= 20 && w <= 500 && Number.isFinite(h) && h >= 20 && h <= 500) {
+          return { w, h };
+        }
+      }
+    } catch (_) {}
+    return { w: 100, h: 70 };
+  }
+  function saveTableFrameDims(w, h) {
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w < 20 || h < 20) return;
+    try {
+      localStorage.setItem(TABLE_FRAME_STORAGE_KEY, JSON.stringify({ w: Number(w.toFixed(1)), h: Number(h.toFixed(1)) }));
+    } catch (_) {}
+  }
+
+  function applyPerspectiveDewarp(opts = {}) {
+    const isTableFrame = Boolean(opts.isTableFrame || state.perspIsTableFrame);
+    if (!state.img || (!opts.srcQuadFull && state.perspectivePts.length !== 4)) return;
     const invS = 1 / Math.max(1e-6, state.procScale || 1);
-    const orderedProc = orderQuadCorners(state.perspectivePts);
-    let srcQuad = orderedProc.map(p => ({ x: p.x * invS, y: p.y * invS }));
+    const orderedProc = state.perspectivePts.length === 4 ? orderQuadCorners(state.perspectivePts) : null;
+    let srcQuad = opts.srcQuadFull
+      ? orderQuadCorners(opts.srcQuadFull)
+      : orderedProc.map(p => ({ x: p.x * invS, y: p.y * invS }));
 
     const imgW = state.img.naturalWidth;
     const imgH = state.img.naturalHeight;
 
-    // Read full-resolution source image pixels first so we can refine the 4 reference edges to sub-pixel accuracy
+    // Read full-resolution source image pixels first
     const srcCanvas = document.createElement('canvas');
     srcCanvas.width = imgW;
     srcCanvas.height = imgH;
@@ -2153,7 +2190,10 @@
     sctx.drawImage(state.img, 0, 0);
     const srcData = sctx.getImageData(0, 0, imgW, imgH).data;
 
-    srcQuad = refineQuadEdgesFullRes(srcData, imgW, imgH, srcQuad);
+    // For A4 / flat sheet refs, refine the 4 sheet edges; for 4-corner table targets, centers are already sub-pixel refined
+    if (!isTableFrame) {
+      srcQuad = refineQuadEdgesFullRes(srcData, imgW, imgH, srcQuad);
+    }
 
     const topW = Math.hypot(srcQuad[1].x - srcQuad[0].x, srcQuad[1].y - srcQuad[0].y);
     const botW = Math.hypot(srcQuad[2].x - srcQuad[3].x, srcQuad[2].y - srcQuad[3].y);
@@ -2162,10 +2202,10 @@
     const avgW = Math.max(10, 0.5 * (topW + botW));
     const avgH = Math.max(10, 0.5 * (leftH + rightH));
 
-    let refWcm = Number(el.inputPerspW?.value || 0);
-    let refHcm = Number(el.inputPerspH?.value || 0);
+    let refWcm = Number(opts.refWcm || el.inputPerspW?.value || 0);
+    let refHcm = Number(opts.refHcm || el.inputPerspH?.value || 0);
     const hasRealRef = Number.isFinite(refWcm) && refWcm > 0 && Number.isFinite(refHcm) && refHcm > 0;
-    // Auto-match orientation of reference dimensions (e.g. A4 29.7×21 landscape vs 21×29.7 portrait)
+    // Auto-match orientation of reference dimensions (e.g. 100×70 landscape vs 70×100 portrait)
     if (hasRealRef) {
       const quadIsLandscape = avgW >= avgH;
       const refIsLandscape = refWcm >= refHcm;
@@ -2174,6 +2214,7 @@
         if (el.inputPerspW) el.inputPerspW.value = String(refWcm);
         if (el.inputPerspH) el.inputPerspH.value = String(refHcm);
       }
+      if (isTableFrame) saveTableFrameDims(Math.max(refWcm, refHcm), Math.min(refWcm, refHcm));
     }
 
     const refWpx = avgW;
@@ -2191,30 +2232,39 @@
       return;
     }
 
-    // Project full image corners so all patterns outside the 4 reference points are preserved
-    const imgCorners = [
-      projectPointH(Hfwd, 0, 0),
-      projectPointH(Hfwd, imgW, 0),
-      projectPointH(Hfwd, imgW, imgH),
-      projectPointH(Hfwd, 0, imgH),
-      ...refDstQuad
-    ];
-    let minU = Math.min(...imgCorners.map(c => c.x));
-    let maxU = Math.max(...imgCorners.map(c => c.x));
-    let minV = Math.min(...imgCorners.map(c => c.y));
-    let maxV = Math.max(...imgCorners.map(c => c.y));
+    let minU, maxU, minV, maxV;
+    if (isTableFrame) {
+      // Crop tightly to the exact 4-corner table interior for maximum px/cm resolution (~0.5 mm/px)
+      minU = 0;
+      maxU = refWpx;
+      minV = 0;
+      maxV = refHpx;
+    } else {
+      // Project full image corners so all patterns outside the 4 reference points (e.g. A4 sheet) are preserved
+      const imgCorners = [
+        projectPointH(Hfwd, 0, 0),
+        projectPointH(Hfwd, imgW, 0),
+        projectPointH(Hfwd, imgW, imgH),
+        projectPointH(Hfwd, 0, imgH),
+        ...refDstQuad
+      ];
+      minU = Math.min(...imgCorners.map(c => c.x));
+      maxU = Math.max(...imgCorners.map(c => c.x));
+      minV = Math.min(...imgCorners.map(c => c.y));
+      maxV = Math.max(...imgCorners.map(c => c.y));
 
-    // Clamp extreme grazing expansions so output stays sharp & fast
-    const maxSpan = Math.max(imgW, imgH) * 2.2;
-    if (maxU - minU > maxSpan) {
-      const mid = (minU + maxU) * 0.5;
-      minU = mid - maxSpan * 0.5;
-      maxU = mid + maxSpan * 0.5;
-    }
-    if (maxV - minV > maxSpan) {
-      const mid = (minV + maxV) * 0.5;
-      minV = mid - maxSpan * 0.5;
-      maxV = mid + maxSpan * 0.5;
+      // Clamp extreme grazing expansions so output stays sharp & fast
+      const maxSpan = Math.max(imgW, imgH) * 2.2;
+      if (maxU - minU > maxSpan) {
+        const mid = (minU + maxU) * 0.5;
+        minU = mid - maxSpan * 0.5;
+        maxU = mid + maxSpan * 0.5;
+      }
+      if (maxV - minV > maxSpan) {
+        const mid = (minV + maxV) * 0.5;
+        minV = mid - maxSpan * 0.5;
+        maxV = mid + maxSpan * 0.5;
+      }
     }
 
     const rawOutW = Math.max(100, maxU - minU);
@@ -2283,8 +2333,18 @@
     }
     octx.putImageData(outImg, 0, 0);
 
-    // Optionally mask out the reference sheet (e.g., A4 paper) so only real pattern parts are extracted
-    if (el.chkPerspHideRef?.checked) {
+    // Mask out reference artifacts so only real pattern parts are extracted
+    if (isTableFrame) {
+      // Mask only the 4 printed corner targets (3.8 cm radius around each corner) so patterns inside remain untouched
+      const pxPerCmNow = hasRealRef ? ((refWpx * outScale) / refWcm) : (Math.min(outW, outH) / 70);
+      const maskR = Math.max(14, (opts.maskCornerRadiusCm || 3.8) * pxPerCmNow);
+      octx.fillStyle = state.settings.invert ? '#ffffff' : '#181c24';
+      for (const corner of finalDstQuad) {
+        octx.beginPath();
+        octx.arc(corner.x, corner.y, maskR, 0, Math.PI * 2);
+        octx.fill();
+      }
+    } else if (el.chkPerspHideRef?.checked) {
       const rx0 = Math.min(...finalDstQuad.map(p => p.x));
       const ry0 = Math.min(...finalDstQuad.map(p => p.y));
       const rx1 = Math.max(...finalDstQuad.map(p => p.x));
@@ -2448,11 +2508,362 @@
   }
 
   function applyA4FromQuad(quad, isLandscape) {
+    state.perspIsTableFrame = false;
     state.perspectivePts = quad;
     if (el.inputPerspW) el.inputPerspW.value = isLandscape ? '29.7' : '21';
     if (el.inputPerspH) el.inputPerspH.value = isLandscape ? '21' : '29.7';
     if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
-    applyPerspectiveDewarp();
+    applyPerspectiveDewarp({ isTableFrame: false });
+  }
+
+  // ---------- 4-Corner Table Calibration Frame (±1 mm Interpolation) ----------
+  function printTableCalibrationTargets() {
+    const dims = loadTableFrameDims();
+    const wCm = Number(el.inputPerspW?.value) >= 20 ? Number(el.inputPerspW.value) : dims.w;
+    const hCm = Number(el.inputPerspH?.value) >= 20 ? Number(el.inputPerspH.value) : dims.h;
+
+    // 4 high-contrast concentric square bullseye targets on a single 1:1 A4 page (21 × 29.7 cm)
+    // Each target: 6.6×6.6 cm white quiet card, 5.0×5.0 cm black outer square, 3.0×3.0 cm white inner square, 1.4×1.4 cm black center square
+    const targets = [
+      { id: 'TL', label: 'TOP-LEFT (0, 0)', x: 2.2, y: 5.0 },
+      { id: 'TR', label: `TOP-RIGHT (${wCm}, 0)`, x: 12.2, y: 5.0 },
+      { id: 'BL', label: `BOTTOM-LEFT (0, ${hCm})`, x: 2.2, y: 14.5 },
+      { id: 'BR', label: `BOTTOM-RIGHT (${wCm}, ${hCm})`, x: 12.2, y: 14.5 },
+    ];
+
+    const targetSvgs = targets.map(t => {
+      const cx = t.x + 3.3;
+      const cy = t.y + 3.3;
+      return `
+        <g>
+          <rect x="${t.x.toFixed(2)}" y="${t.y.toFixed(2)}" width="6.6" height="6.6" fill="#ffffff" stroke="#94a3b8" stroke-width="0.06" stroke-dasharray="0.25 0.2"/>
+          <!-- Alignment crosshairs in quiet border so center aligns exactly to tape-measure corner marks -->
+          <line x1="${cx.toFixed(2)}" y1="${t.y.toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(t.y + 0.72).toFixed(2)}" stroke="#dc2626" stroke-width="0.06"/>
+          <line x1="${cx.toFixed(2)}" y1="${(t.y + 5.88).toFixed(2)}" x2="${cx.toFixed(2)}" y2="${(t.y + 6.6).toFixed(2)}" stroke="#dc2626" stroke-width="0.06"/>
+          <line x1="${t.x.toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(t.x + 0.72).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="#dc2626" stroke-width="0.06"/>
+          <line x1="${(t.x + 5.88).toFixed(2)}" y1="${cy.toFixed(2)}" x2="${(t.x + 6.6).toFixed(2)}" y2="${cy.toFixed(2)}" stroke="#dc2626" stroke-width="0.06"/>
+          <!-- Concentric 3-level bullseye: 5.0 cm black -> 3.0 cm white -> 1.4 cm black -->
+          <rect x="${(cx - 2.5).toFixed(2)}" y="${(cy - 2.5).toFixed(2)}" width="5.0" height="5.0" fill="#000000"/>
+          <rect x="${(cx - 1.5).toFixed(2)}" y="${(cy - 1.5).toFixed(2)}" width="3.0" height="3.0" fill="#ffffff"/>
+          <rect x="${(cx - 0.7).toFixed(2)}" y="${(cy - 0.7).toFixed(2)}" width="1.4" height="1.4" fill="#000000"/>
+          <text x="${cx.toFixed(2)}" y="${(t.y + 7.25).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.42" font-weight="700" fill="#0f172a">${t.id} — ${t.label}</text>
+        </g>`;
+    }).join('\n');
+
+    let ticks = '';
+    for (let cm = 0; cm <= 10; cm++) {
+      const tx = 5.5 + cm;
+      const th = cm % 5 === 0 ? 0.55 : 0.35;
+      ticks += `<line x1="${tx.toFixed(2)}" y1="25.2" x2="${tx.toFixed(2)}" y2="${(25.2 + th).toFixed(2)}" stroke="#0f172a" stroke-width="0.06"/>`;
+    }
+
+    const svgText = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="21cm" height="29.7cm" viewBox="0 0 21 29.7">
+  <rect x="0" y="0" width="21" height="29.7" fill="#ffffff"/>
+  <text x="10.5" y="1.5" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.62" font-weight="700" fill="#0f172a">NESTOR — 4-CORNER TABLE CALIBRATION TARGETS (1:1 A4)</text>
+  <text x="10.5" y="2.25" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.36" fill="#334155">1. Print at 100% (Actual Size). Verify outer black square = 5.0 cm and bottom bar = 10.0 cm.</text>
+  <text x="10.5" y="2.85" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.36" fill="#334155">2. Cut along dashed lines. Mark an exact rectangle on your table (e.g. ${wCm} × ${hCm} cm) with a tape measure.</text>
+  <text x="10.5" y="3.45" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.36" fill="#334155">3. Tape the 4 targets flat so the red crosshairs sit directly on the 4 corner marks (center-to-center = ${wCm} × ${hCm} cm).</text>
+  <text x="10.5" y="4.05" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.36" font-weight="700" fill="#047857">4. Place any pattern INSIDE the 4 targets, snap a photo from above, and click "Table Auto-Fix" for ±1 mm accuracy!</text>
+  ${targetSvgs}
+  <g>
+    <rect x="5.5" y="25.2" width="10" height="0.55" fill="none" stroke="#0f172a" stroke-width="0.06"/>
+    ${ticks}
+    <text x="10.5" y="26.35" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.38" font-weight="700" fill="#0f172a">10.0 cm (100 mm) Print Scale Check</text>
+  </g>
+</svg>`;
+
+    const win = window.open('', '_blank', 'width=860,height=920');
+    if (!win) {
+      showToast('Pop-up blocked — allow pop-ups to print the 4 calibration targets');
+      return;
+    }
+    const doc = win.document;
+    doc.title = 'Nestor — Print 4 Table Calibration Targets (1:1 A4)';
+    const style = doc.createElement('style');
+    style.textContent = `
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: Inter, system-ui, sans-serif; background: #f1f5f9; }
+      .bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #0f172a; color: #f8fafc; font-size: 13px; }
+      .bar button { background: #059669; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; font-size: 13px; }
+      .bar button:hover { background: #047857; }
+      .sheet { display: flex; justify-content: center; padding: 16px; }
+      .sheet svg { background: #fff; box-shadow: 0 6px 24px rgba(15,23,42,0.16); }
+      @page { size: A4 portrait; margin: 0; }
+      @media print {
+        body { background: #fff; }
+        .bar { display: none !important; }
+        .sheet { padding: 0; }
+        .sheet svg { box-shadow: none; }
+      }
+    `;
+    doc.head.appendChild(style);
+    const bar = doc.createElement('div');
+    bar.className = 'bar';
+    const info = doc.createElement('div');
+    info.textContent = `4-Corner Table Calibration Targets (1:1 A4) — Set Print Scale to "100% / Actual Size"`;
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Print Targets (A4 100%)';
+    btn.addEventListener('click', () => win.print());
+    bar.append(info, btn);
+
+    const sheet = doc.createElement('div');
+    sheet.className = 'sheet';
+    const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    if (parsed.documentElement && parsed.documentElement.nodeName.toLowerCase() === 'svg') {
+      sheet.appendChild(doc.importNode(parsed.documentElement, true));
+    }
+    doc.body.replaceChildren(bar, sheet);
+    showToast('Opened printable 4-Corner Table Calibration Targets (A4 1:1)');
+  }
+
+  // Sub-pixel intensity-weighted centroid refinement of a bullseye center dot on full-res pixels
+  function refineTargetCenterFullRes(rgba, imgW, imgH, approxX, approxY, innerRadiusPx) {
+    const rad = Math.max(4, Math.min(60, Math.round(innerRadiusPx * 1.45)));
+    const x0 = Math.max(0, Math.floor(approxX - rad));
+    const y0 = Math.max(0, Math.floor(approxY - rad));
+    const x1 = Math.min(imgW - 1, Math.ceil(approxX + rad));
+    const y1 = Math.min(imgH - 1, Math.ceil(approxY + rad));
+
+    let minL = 255, maxL = 0;
+    for (let y = y0; y <= y1; y++) {
+      let idx = (y * imgW + x0) * 4;
+      for (let x = x0; x <= x1; x++, idx += 4) {
+        const l = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+        if (l < minL) minL = l;
+        if (l > maxL) maxL = l;
+      }
+    }
+    if (maxL - minL < 25) return { x: approxX, y: approxY };
+    const thresh = minL + (maxL - minL) * 0.45;
+    let sumW = 0, sumX = 0, sumY = 0;
+    for (let y = y0; y <= y1; y++) {
+      let idx = (y * imgW + x0) * 4;
+      for (let x = x0; x <= x1; x++, idx += 4) {
+        const l = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+        if (l < thresh) {
+          const w = thresh - l;
+          sumW += w;
+          sumX += x * w;
+          sumY += y * w;
+        }
+      }
+    }
+    if (sumW <= 1e-3) return { x: approxX, y: approxY };
+    const rx = sumX / sumW;
+    const ry = sumY / sumW;
+    if (Math.hypot(rx - approxX, ry - approxY) > rad * 0.8) return { x: approxX, y: approxY };
+    return { x: rx, y: ry };
+  }
+
+  // Detect 4 concentric black-white-black square bullseye targets on the table via adaptive thresholding
+  function detectTableCornerTargets() {
+    if (!state.img) return { procPts: [], fullPts: [] };
+    const imgW = state.img.naturalWidth;
+    const imgH = state.img.naturalHeight;
+    const maxDim = 1100;
+    const detScale = Math.min(1, maxDim / Math.max(imgW, imgH));
+    const dw = Math.max(64, Math.round(imgW * detScale));
+    const dh = Math.max(64, Math.round(imgH * detScale));
+
+    const c = document.createElement('canvas');
+    c.width = dw;
+    c.height = dh;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(state.img, 0, 0, dw, dh);
+    const data = ctx.getImageData(0, 0, dw, dh).data;
+
+    // Grayscale + integral image for fast lighting-invariant adaptive thresholding
+    const gray = new Uint8Array(dw * dh);
+    const integ = new Float64Array((dw + 1) * (dh + 1));
+    const stride = dw + 1;
+    for (let y = 0; y < dh; y++) {
+      let rowSum = 0;
+      const gOff = y * dw;
+      const iOff = (y + 1) * stride;
+      const prevOff = y * stride;
+      for (let x = 0; x < dw; x++) {
+        const p = (gOff + x) * 4;
+        const l = (0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2]) | 0;
+        gray[gOff + x] = l;
+        rowSum += l;
+        integ[iOff + x + 1] = integ[prevOff + x + 1] + rowSum;
+      }
+    }
+
+    const halfWin = Math.max(14, Math.round(Math.min(dw, dh) * 0.032));
+    const binDark = new Uint8Array(dw * dh);
+    for (let y = 0; y < dh; y++) {
+      const y0 = Math.max(0, y - halfWin);
+      const y1 = Math.min(dh, y + halfWin + 1);
+      const r0 = y0 * stride;
+      const r1 = y1 * stride;
+      const gOff = y * dw;
+      for (let x = 0; x < dw; x++) {
+        const x0 = Math.max(0, x - halfWin);
+        const x1 = Math.min(dw, x + halfWin + 1);
+        const area = (x1 - x0) * (y1 - y0);
+        const mean = (integ[r1 + x1] - integ[r0 + x1] - integ[r1 + x0] + integ[r0 + x0]) / area;
+        binDark[gOff + x] = gray[gOff + x] < mean - 12 ? 1 : 0;
+      }
+    }
+
+    // Connected components helper for binary mask (targetVal = 1 for dark, 0 for bright)
+    function extractComponents(targetVal) {
+      const labels = new Int32Array(dw * dh);
+      const comps = [null];
+      const queue = new Int32Array(dw * dh);
+      let nextId = 1;
+      for (let y = 0; y < dh; y++) {
+        const row = y * dw;
+        for (let x = 0; x < dw; x++) {
+          const idx = row + x;
+          if (binDark[idx] !== targetVal || labels[idx] !== 0) continue;
+          const id = nextId++;
+          labels[idx] = id;
+          let head = 0, tail = 0;
+          queue[tail++] = idx;
+          let minX = x, maxX = x, minY = y, maxY = y;
+          let sumX = 0, sumY = 0, count = 0;
+          while (head < tail) {
+            const cur = queue[head++];
+            const cy = (cur / dw) | 0;
+            const cx = cur - cy * dw;
+            count++;
+            sumX += cx;
+            sumY += cy;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+            if (cx > 0 && binDark[cur - 1] === targetVal && labels[cur - 1] === 0) { labels[cur - 1] = id; queue[tail++] = cur - 1; }
+            if (cx + 1 < dw && binDark[cur + 1] === targetVal && labels[cur + 1] === 0) { labels[cur + 1] = id; queue[tail++] = cur + 1; }
+            if (cy > 0 && binDark[cur - dw] === targetVal && labels[cur - dw] === 0) { labels[cur - dw] = id; queue[tail++] = cur - dw; }
+            if (cy + 1 < dh && binDark[cur + dw] === targetVal && labels[cur + dw] === 0) { labels[cur + dw] = id; queue[tail++] = cur + dw; }
+          }
+          comps.push({
+            id, count, minX, maxX, minY, maxY,
+            w: maxX - minX + 1,
+            h: maxY - minY + 1,
+            cx: sumX / count,
+            cy: sumY / count
+          });
+        }
+      }
+      return { labels, comps };
+    }
+
+    const darkCC = extractComponents(1);
+    const brightCC = extractComponents(0);
+    const candidates = [];
+
+    for (let i = 1; i < darkCC.comps.length; i++) {
+      const inner = darkCC.comps[i];
+      // Center dot must be reasonably compact and square-ish (survives steep perspective tilt)
+      if (inner.count < 12 || inner.count > 12000) continue;
+      if (inner.w < 3 || inner.h < 3 || inner.minX <= 2 || inner.minY <= 2 || inner.maxX >= dw - 3 || inner.maxY >= dh - 3) continue;
+      const innerAspect = inner.w / inner.h;
+      if (innerAspect < 0.45 || innerAspect > 2.2) continue;
+      const innerFill = inner.count / (inner.w * inner.h);
+      if (innerFill < 0.42) continue;
+
+      // Step 1: Immediate surrounding bright ring (sample just outside inner bbox on all 4 sides)
+      const ringIds = [
+        brightCC.labels[Math.round(inner.cy) * dw + Math.max(0, inner.minX - 2)],
+        brightCC.labels[Math.round(inner.cy) * dw + Math.min(dw - 1, inner.maxX + 2)],
+        brightCC.labels[Math.max(0, inner.minY - 2) * dw + Math.round(inner.cx)],
+        brightCC.labels[Math.min(dh - 1, inner.maxY + 2) * dw + Math.round(inner.cx)]
+      ];
+      const ringId = ringIds[0];
+      if (!ringId || ringIds.some(id => id !== ringId)) continue;
+      const ring = brightCC.comps[ringId];
+      if (!ring || ring.minX <= 1 || ring.minY <= 1 || ring.maxX >= dw - 2 || ring.maxY >= dh - 2) continue;
+      if (ring.w < inner.w * 1.45 || ring.h < inner.h * 1.45 || ring.w > inner.w * 4.5 || ring.h > inner.h * 4.5) continue;
+      const ringCenterErr = Math.hypot(ring.cx - inner.cx, ring.cy - inner.cy) / Math.max(ring.w, ring.h);
+      if (ringCenterErr > 0.22) continue;
+
+      // Step 2: Immediate surrounding outer dark frame (sample just outside ring bbox on all 4 sides)
+      const outerIds = [
+        darkCC.labels[Math.round(ring.cy) * dw + Math.max(0, ring.minX - 2)],
+        darkCC.labels[Math.round(ring.cy) * dw + Math.min(dw - 1, ring.maxX + 2)],
+        darkCC.labels[Math.max(0, ring.minY - 2) * dw + Math.round(ring.cx)],
+        darkCC.labels[Math.min(dh - 1, ring.maxY + 2) * dw + Math.round(ring.cx)]
+      ];
+      const outerId = outerIds[0];
+      if (!outerId || outerId === inner.id || outerIds.some(id => id !== outerId)) continue;
+      const outer = darkCC.comps[outerId];
+      if (!outer) continue;
+      const outerAspect = outer.w / outer.h;
+      if (outerAspect < 0.45 || outerAspect > 2.2) continue;
+      if (outer.w < ring.w * 1.25 || outer.h < ring.h * 1.25 || outer.w > ring.w * 3.2 || outer.h > ring.h * 3.2) continue;
+      const outerCenterErr = Math.hypot(outer.cx - inner.cx, outer.cy - inner.cy) / Math.max(outer.w, outer.h);
+      if (outerCenterErr > 0.22) continue;
+
+      const score = ringCenterErr + outerCenterErr + Math.abs(1 - innerAspect) * 0.2 + Math.abs(1 - outerAspect) * 0.2;
+      candidates.push({
+        cx: inner.cx,
+        cy: inner.cy,
+        innerR: 0.5 * Math.max(inner.w, inner.h),
+        outerSize: 0.5 * (outer.w + outer.h),
+        score
+      });
+    }
+
+    if (candidates.length === 0) return { procPts: [], fullPts: [] };
+
+    // Deduplicate nearby detections and keep the 4 strongest concentric targets
+    candidates.sort((a, b) => a.score - b.score);
+    const unique = [];
+    for (const cand of candidates) {
+      if (unique.every(u => Math.hypot(u.cx - cand.cx, u.cy - cand.cy) > Math.max(18, cand.outerSize * 0.8))) {
+        unique.push(cand);
+      }
+    }
+
+    let picked = unique.slice(0, 4);
+    if (unique.length > 4) {
+      // Pick the 4 candidates (from top 8) forming the largest quad area
+      const pool = unique.slice(0, Math.min(8, unique.length));
+      let bestArea = -1;
+      for (let a = 0; a < pool.length; a++) {
+        for (let b = a + 1; b < pool.length; b++) {
+          for (let cIdx = b + 1; cIdx < pool.length; cIdx++) {
+            for (let d = cIdx + 1; d < pool.length; d++) {
+              const q = orderQuadCorners([
+                { x: pool[a].cx, y: pool[a].cy },
+                { x: pool[b].cx, y: pool[b].cy },
+                { x: pool[cIdx].cx, y: pool[cIdx].cy },
+                { x: pool[d].cx, y: pool[d].cy }
+              ]);
+              let area2 = 0;
+              for (let k = 0; k < 4; k++) {
+                const p1 = q[k], p2 = q[(k + 1) % 4];
+                area2 += p1.x * p2.y - p2.x * p1.y;
+              }
+              if (Math.abs(area2) > bestArea) {
+                bestArea = Math.abs(area2);
+                picked = [pool[a], pool[b], pool[cIdx], pool[d]];
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Sub-pixel refine each detected target center on the full-resolution image
+    const fullCanvas = document.createElement('canvas');
+    fullCanvas.width = imgW;
+    fullCanvas.height = imgH;
+    const fctx = fullCanvas.getContext('2d');
+    fctx.drawImage(state.img, 0, 0);
+    const fullRgba = fctx.getImageData(0, 0, imgW, imgH).data;
+
+    const invDet = 1 / detScale;
+    const fullPts = picked.map(p => refineTargetCenterFullRes(fullRgba, imgW, imgH, p.cx * invDet, p.cy * invDet, p.innerR * invDet));
+    const orderedFull = fullPts.length === 4 ? orderQuadCorners(fullPts) : fullPts;
+    const procPts = orderedFull.map(p => ({ x: p.x * (state.procScale || 1), y: p.y * (state.procScale || 1) }));
+    return { procPts, fullPts: orderedFull };
   }
 
   // Automatically locate an A4 paper sheet (aspect ~1.414, 4-corner quad) among detected blobs
@@ -4058,13 +4469,67 @@
     applyA4FromQuad(qInfo.quad, qInfo.isLandscape);
   });
 
+  el.btnTableAutoFix?.addEventListener('click', () => {
+    const dims = loadTableFrameDims();
+    if (!state.img) {
+      if (el.inputPerspW) el.inputPerspW.value = String(dims.w);
+      if (el.inputPerspH) el.inputPerspH.value = String(dims.h);
+      state.perspIsTableFrame = true;
+      el.perspectiveBar?.classList.remove('hidden');
+      showToast('Print the 4 Corner Targets first (button in bar below), tape them to your table, then upload a photo');
+      return;
+    }
+
+    // Use current W×H if user entered a table size (>= 35 cm), otherwise load saved table dims (default 100×70 cm)
+    const curW = Number(el.inputPerspW?.value || 0);
+    const curH = Number(el.inputPerspH?.value || 0);
+    const useW = (curW >= 35 && curH >= 35) ? curW : dims.w;
+    const useH = (curW >= 35 && curH >= 35) ? curH : dims.h;
+    if (el.inputPerspW) el.inputPerspW.value = String(useW);
+    if (el.inputPerspH) el.inputPerspH.value = String(useH);
+    state.perspIsTableFrame = true;
+
+    const { procPts, fullPts } = detectTableCornerTargets();
+    if (fullPts.length === 4) {
+      state.perspectivePts = procPts;
+      applyPerspectiveDewarp({ isTableFrame: true, srcQuadFull: fullPts, refWcm: useW, refHcm: useH });
+      el.perspectiveBar?.classList.remove('hidden');
+    } else {
+      state.perspectivePts = procPts;
+      if (state.toolMode !== 'perspective') setToolMode('perspective');
+      updatePerspectiveBar();
+      renderSourceCanvas();
+      showToast(
+        procPts.length > 0
+          ? `Found ${procPts.length}/4 table targets — click the remaining corner(s) and click Apply Fix`
+          : 'No 4-corner targets found — click "Print 4 Targets" to print them, or click the 4 table corners manually'
+      );
+    }
+  });
+
   el.btnPerspPresetA4?.addEventListener('click', () => {
+    state.perspIsTableFrame = false;
     if (el.inputPerspW) el.inputPerspW.value = '29.7';
     if (el.inputPerspH) el.inputPerspH.value = '21';
+    if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
     showToast('Reference set to A4 (29.7 × 21 cm) — will dewarp AND auto-calibrate scale');
   });
 
+  el.btnPerspPresetTable?.addEventListener('click', () => {
+    const dims = loadTableFrameDims();
+    state.perspIsTableFrame = true;
+    if (el.inputPerspW) el.inputPerspW.value = String(dims.w);
+    if (el.inputPerspH) el.inputPerspH.value = String(dims.h);
+    if (el.chkPerspHideRef) el.chkPerspHideRef.checked = false;
+    showToast(`Table Frame mode (${dims.w} × ${dims.h} cm) — click the 4 corner targets (edit W×H to match your table)`);
+  });
+
+  el.btnPrintTableTargets?.addEventListener('click', () => {
+    printTableCalibrationTargets();
+  });
+
   el.btnPerspPresetAuto?.addEventListener('click', () => {
+    state.perspIsTableFrame = false;
     if (el.inputPerspW) el.inputPerspW.value = '';
     if (el.inputPerspH) el.inputPerspH.value = '';
   });
