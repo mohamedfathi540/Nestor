@@ -1,10 +1,11 @@
 import { state, getOrderItem, calcItemLayers } from './state.js?v=20261219a';
 
 export function polygonAreaNorm(poly) {
+  const norm = normalizePolyUnit(poly);
   let a = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const [x1, y1] = poly[i];
-    const [x2, y2] = poly[(i + 1) % poly.length];
+  for (let i = 0; i < norm.length; i++) {
+    const [x1, y1] = norm[i];
+    const [x2, y2] = norm[(i + 1) % norm.length];
     a += x1 * y2 - x2 * y1;
   }
   return Math.abs(a) / 2;
@@ -82,24 +83,51 @@ export function getRotatedDims(w, h, angleDeg) {
   return { w: w * c + h * s, h: w * s + h * c };
 }
 
+export function normalizePolyUnit(poly) {
+  if (!Array.isArray(poly) || poly.length < 3) {
+    return [[0, 0], [1, 0], [1, 1], [0, 1]];
+  }
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const pt of poly) {
+    const x = Number(pt[0]);
+    const y = Number(pt[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const sx = maxX - minX;
+  const sy = maxY - minY;
+  if (!Number.isFinite(sx) || !Number.isFinite(sy) || sx <= 1e-6 || sy <= 1e-6) {
+    return [[0, 0], [1, 0], [1, 1], [0, 1]];
+  }
+  // Fast path if already tightly normalized to [0, 1] x [0, 1]
+  if (Math.abs(minX) < 1e-5 && Math.abs(minY) < 1e-5 && Math.abs(sx - 1) < 1e-5 && Math.abs(sy - 1) < 1e-5) {
+    return poly;
+  }
+  return poly.map(([nx, ny]) => [(nx - minX) / sx, (ny - minY) / sy]);
+}
+
 export function transformPoly(poly, w, h, angleDeg) {
+  const unitPoly = normalizePolyUnit(poly);
   const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
   if (Math.abs(norm) < 1e-6 || Math.abs(norm - 360) < 1e-6) {
-    return poly.map(([nx, ny]) => [nx * w, ny * h]);
+    return unitPoly.map(([nx, ny]) => [nx * w, ny * h]);
   }
   if (Math.abs(norm - 90) < 1e-6) {
-    return poly.map(([nx, ny]) => [(1 - ny) * h, nx * w]);
+    return unitPoly.map(([nx, ny]) => [(1 - ny) * h, nx * w]);
   }
   if (Math.abs(norm - 180) < 1e-6) {
-    return poly.map(([nx, ny]) => [(1 - nx) * w, (1 - ny) * h]);
+    return unitPoly.map(([nx, ny]) => [(1 - nx) * w, (1 - ny) * h]);
   }
   if (Math.abs(norm - 270) < 1e-6) {
-    return poly.map(([nx, ny]) => [ny * h, (1 - nx) * w]);
+    return unitPoly.map(([nx, ny]) => [ny * h, (1 - nx) * w]);
   }
   const rad = (norm * Math.PI) / 180;
   const c = Math.cos(rad);
   const s = Math.sin(rad);
-  const rotated = poly.map(([nx, ny]) => {
+  const rotated = unitPoly.map(([nx, ny]) => {
     const x = nx * w;
     const y = ny * h;
     return [x * c - y * s, x * s + y * c];

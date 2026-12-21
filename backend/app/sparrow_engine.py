@@ -120,12 +120,25 @@ def pattern_to_ccw_polygon(
     h_cm: float,
     true_poly: bool = True,
 ) -> Tuple[List[List[float]], float]:
-    """Convert normalized pattern polygon to valid CCW simple polygon vertices in cm and area."""
+    """Convert normalized pattern polygon to valid CCW simple polygon vertices in cm and area.
+
+    Always re-normalizes the polygon to its exact [0, 1] x [0, 1] bounding box so smoothing
+    or rounding margins can never shrink a piece below its exact widthCm x heightCm.
+    """
     rect = [[0.0, 0.0], [round(w_cm, 4), 0.0], [round(w_cm, 4), round(h_cm, 4)], [0.0, round(h_cm, 4)]]
     if not true_poly or not poly or len(poly) < 3:
         return rect, float(w_cm * h_cm)
 
-    raw_pts = [(float(nx) * w_cm, float(ny) * h_cm) for nx, ny in poly]
+    xs = [float(p[0]) for p in poly]
+    ys = [float(p[1]) for p in poly]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    span_x = max_x - min_x
+    span_y = max_y - min_y
+    if span_x <= 1e-6 or span_y <= 1e-6:
+        return rect, float(w_cm * h_cm)
+
+    raw_pts = [(((float(nx) - min_x) / span_x) * w_cm, ((float(ny) - min_y) / span_y) * h_cm) for nx, ny in poly]
     cleaned = _dedupe_points(raw_pts)
     if len(cleaned) < 3:
         return rect, float(w_cm * h_cm)

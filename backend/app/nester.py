@@ -23,8 +23,22 @@ from .sparrow_engine import (
 logger = logging.getLogger("nestor.nester")
 
 
+def _normalize_unit_poly(poly: List[List[float]]) -> List[List[float]]:
+    if not poly or len(poly) < 3:
+        return [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    xs = [float(p[0]) for p in poly]
+    ys = [float(p[1]) for p in poly]
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    sx, sy = max_x - min_x, max_y - min_y
+    if sx <= 1e-6 or sy <= 1e-6:
+        return [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    return [[(float(x) - min_x) / sx, (float(y) - min_y) / sy] for x, y in poly]
+
+
 def poly_area_cm2(poly: List[List[float]], w_cm: float, h_cm: float) -> float:
-    pts = [(nx * w_cm, ny * h_cm) for nx, ny in poly]
+    norm = _normalize_unit_poly(poly)
+    pts = [(nx * w_cm, ny * h_cm) for nx, ny in norm]
     if len(pts) < 3:
         return w_cm * h_cm
     g = Polygon(pts)
@@ -42,6 +56,7 @@ def _raster_mask(
     res: int,
     true_poly: bool,
 ) -> Tuple[int, int, int, np.ndarray]:
+    poly = _normalize_unit_poly(poly)
     swap = angle in (90, 270)
     eff_w = h_cm if swap else w_cm
     eff_h = w_cm if swap else h_cm

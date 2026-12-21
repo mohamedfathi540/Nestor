@@ -209,12 +209,23 @@ function normalizeImportedPolygon(rawPoly) {
     const x = Number(pt[0]);
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-    pts.push([
-      Math.max(0, Math.min(1, Number(x.toFixed(4)))),
-      Math.max(0, Math.min(1, Number(y.toFixed(4))))
-    ]);
+    pts.push([x, y]);
   }
-  return pts.length >= 3 ? pts : fallback;
+  if (pts.length < 3) return fallback;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const sx = maxX - minX;
+  const sy = maxY - minY;
+  if (sx <= 1e-6 || sy <= 1e-6) return fallback;
+  return pts.map(([x, y]) => [
+    Math.max(0, Math.min(1, Number(((x - minX) / sx).toFixed(4)))),
+    Math.max(0, Math.min(1, Number(((y - minY) / sy).toFixed(4))))
+  ]);
 }
 
 function importPatternCutProduct(parsed, { append = true } = {}) {

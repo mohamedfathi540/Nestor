@@ -1510,9 +1510,20 @@
       simplified = [[0, 0], [lw, 0], [lw, lh], [0, lh]];
     }
 
+    // Normalize sourcePoly to its exact contour bounding box [0..1] x [0..1]
+    // so smoothing/Chaikin subdivision can never shrink the part below its real W x H cm
+    let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
+    for (const [x, y] of simplified) {
+      if (x < sMinX) sMinX = x;
+      if (x > sMaxX) sMaxX = x;
+      if (y < sMinY) sMinY = y;
+      if (y > sMaxY) sMaxY = y;
+    }
+    const sSpanX = Math.max(1e-4, sMaxX - sMinX);
+    const sSpanY = Math.max(1e-4, sMaxY - sMinY);
     const sourcePoly = simplified.map(([x, y]) => [
-      Number(Math.max(0, Math.min(1, x / Math.max(1, lw))).toFixed(4)),
-      Number(Math.max(0, Math.min(1, y / Math.max(1, lh))).toFixed(4))
+      Number(Math.max(0, Math.min(1, (x - sMinX) / sSpanX)).toFixed(4)),
+      Number(Math.max(0, Math.min(1, (y - sMinY) / sSpanY)).toFixed(4))
     ]);
 
     const fullBbox = {
