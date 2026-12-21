@@ -116,30 +116,51 @@
             <span id="detectedCountBadge" class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">0 parts found</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnRulerMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="Draw a line on any ruler, A4 sheet, or known straight span to auto-measure all curved parts">
-              <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
-              <span>Ruler Calibrate</span>
-            </button>
-            <button id="btnEraseMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition" title="Brush over extra glare, table tiles, or unwanted pieces to erase them">
-              <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
-              <span>Erase Noise</span>
-            </button>
-            <button id="btnRestoreMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition" title="Paint back shadowed or cut-off areas of a pattern part">
-              <i data-lucide="paintbrush" class="w-3.5 h-3.5"></i>
-              <span>Restore Part</span>
-            </button>
-            <button id="btnManualBox" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
-              <i data-lucide="crop" class="w-3.5 h-3.5"></i>
-              <span>+ Manual Box</span>
-            </button>
-            <button id="btnToggleMask" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
-              <i data-lucide="eye" class="w-3.5 h-3.5"></i>
-              <span>Show Mask</span>
-            </button>
-            <button id="btnResetSettings" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs font-medium transition">
-              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
-              <span>Reset</span>
-            </button>
+            <!-- Group 1: Scale, Perspective & Measure -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btnA4AutoFix" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-500 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition" title="Auto-detect an A4 paper next to your patterns to fix camera angle, calibrate exact cm scale, and exclude the A4 sheet">
+                <i data-lucide="file-check-2" class="w-3.5 h-3.5"></i>
+                <span>A4 Auto-Fix</span>
+              </button>
+              <button id="btnPerspectiveMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition" title="Manually click 4 corners of an A4 sheet, cutting mat, or rectangle to fix camera angle">
+                <i data-lucide="scan" class="w-3.5 h-3.5"></i>
+                <span>4-Corner Fix</span>
+              </button>
+              <button id="btnRulerMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition" title="Draw a line (auto-snaps to corners) on any ruler or known span to calibrate dimensions">
+                <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+                <span>Ruler</span>
+              </button>
+              <button id="btnCornerMeasure" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition" title="Click any two corners on a part to auto-measure the exact distance between them">
+                <i data-lucide="move-diagonal-2" class="w-3.5 h-3.5"></i>
+                <span>Measure</span>
+              </button>
+            </div>
+
+            <span class="hidden sm:inline-block w-px h-5 bg-slate-200 mx-0.5"></span>
+
+            <!-- Group 2: Cleanup & View -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="btnEraseMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition" title="Brush over extra glare, table tiles, or unwanted pieces to erase them">
+                <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                <span>Erase</span>
+              </button>
+              <button id="btnRestoreMode" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition" title="Paint back shadowed or cut-off areas of a pattern part">
+                <i data-lucide="paintbrush" class="w-3.5 h-3.5"></i>
+                <span>Restore</span>
+              </button>
+              <button id="btnManualBox" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="Drag a manual box around a missed part">
+                <i data-lucide="crop" class="w-3.5 h-3.5"></i>
+                <span>+ Box</span>
+              </button>
+              <button id="btnToggleMask" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition" title="Toggle binary detection mask overlay">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                <span>Mask</span>
+              </button>
+              <button id="btnResetSettings" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 text-xs font-medium transition" title="Reset detection sliders and masks">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Reset</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -166,6 +187,45 @@
               <button id="btnClearMeasurements" type="button" class="px-2 py-0.5 rounded bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-[11px] font-semibold">Clear All Dimensions</button>
             </div>
             <div id="measurementsList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Contextual Corner-to-Corner Auto-Measure Bar -->
+        <div id="cornerMeasureBar" class="hidden rounded-xl bg-blue-50 border border-blue-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="font-bold text-blue-900">📐 Corner Measure:</span>
+            <span id="cornerMeasureReadout" class="font-mono text-blue-800">Click any 2 highlighted corners on a part to auto-measure the distance between them</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnCornerToRuler" type="button" class="hidden px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold">Calibrate From Span</button>
+            <button id="btnClearCornerMeasure" type="button" class="px-2 py-1 rounded-md bg-white border border-blue-300 hover:bg-blue-100 text-blue-900 font-semibold">Clear</button>
+            <button id="btnCornerMeasureDone" type="button" class="px-2 py-1 rounded-md bg-white border border-blue-300 hover:bg-blue-100 text-blue-900 font-semibold">Done</button>
+          </div>
+        </div>
+
+        <!-- Contextual 4-Corner Phone Camera Perspective Fix Bar -->
+        <div id="perspectiveBar" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 p-2.5 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="font-bold text-indigo-900">📷 Camera Perspective Fix:</span>
+              <span id="perspectiveReadout" class="font-mono text-indigo-800">Click 4 corners of any flat rectangle (A4 sheet, table/mat, tile, or rectangular part) — 0/4</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-indigo-900">Ref:</span>
+              <input id="inputPerspW" type="number" step="0.1" min="1" placeholder="W cm" title="Optional real width (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
+              <span class="text-indigo-700 font-bold">×</span>
+              <input id="inputPerspH" type="number" step="0.1" min="1" placeholder="H cm" title="Optional real height (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
+              <button id="btnPerspPresetA4" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Set reference to standard A4 paper (auto-detects portrait 21×29.7 or landscape 29.7×21 cm)">A4 Auto</button>
+              <button id="btnPerspPresetAuto" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Keep automatic aspect ratio without forcing W×H">Free Aspect</button>
+              <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-900 cursor-pointer select-none px-1" title="Automatically hide the A4 reference sheet after dewarping so only your real patterns are detected">
+                <input id="chkPerspHideRef" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
+                <span>Hide Ref Sheet</span>
+              </label>
+              <button id="btnApplyPerspective" type="button" disabled class="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white font-bold">Apply Fix &amp; Calibrate</button>
+              <button id="btnUndoPerspective" type="button" class="hidden px-2 py-1 rounded-md bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 font-semibold">Undo Fix</button>
+              <button id="btnClearPerspective" type="button" class="px-2 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold">Clear</button>
+              <button id="btnPerspectiveDone" type="button" class="px-2 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold">Done</button>
+            </div>
           </div>
         </div>
 
@@ -250,6 +310,10 @@
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700" title="Rigidly straighten slight photo tilt (up to ±18°) with zero distortion and compute exact straightened Width × Height">
               <input id="chkAutoDeskew" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
               <span>Auto-Straighten</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-semibold text-indigo-700" title="Automatically detect an A4 paper (29.7×21 cm) on photo upload to fix camera angle, auto-measure all pattern dimensions, and hide the A4 sheet">
+              <input id="chkAutoA4OnUpload" type="checkbox" class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>Auto A4 Scale &amp; Fix</span>
             </label>
             <label class="inline-flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700">
               <input id="chkInvert" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
@@ -385,6 +449,11 @@
               <span class="text-slate-600 font-medium">Perimeter: <strong id="partPerimeter" class="font-mono text-slate-900">—</strong></span>
             </div>
 
+            <button id="btnCalibrateAsA4" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-xs transition" title="Use this selected piece as an A4 paper (29.7×21 cm) to fix camera angle, auto-measure all other pattern parts, and remove the A4 sheet">
+              <i data-lucide="file-check-2" class="w-3.5 h-3.5"></i>
+              <span>This Piece is A4 Paper → Auto-Measure All Parts</span>
+            </button>
+
             <button id="btnCalibrateFromPart" type="button" class="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-semibold transition">
               <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
               <span>Calibrate All Parts Using This Piece's Width &amp; Height</span>
@@ -513,7 +582,14 @@
     selectedId: null,
     showMaskOverlay: false,
     showPolyOnPreview: true,
-    toolMode: 'select',     // 'select' | 'manualBox' | 'ruler' | 'erase' | 'restore'
+    showCorners: false,
+    hoveredCorner: null,
+    cornerMeasurePts: [],
+    perspectivePts: [],       // 4 clicked corners in proc coords for camera perspective dewarp
+    draggingPerspIdx: -1,
+    originalImgBeforePerspective: null,
+    originalDataUrlBeforePerspective: null,
+    toolMode: 'select',     // 'select' | 'manualBox' | 'ruler' | 'cornerMeasure' | 'perspective' | 'erase' | 'restore'
     dragStart: null,
     dragCurrent: null,
     isErasing: false,
@@ -558,6 +634,27 @@
     themeToggleLabel: document.getElementById('themeToggleLabel'),
     btnContactSheet: document.getElementById('btnContactSheet'),
     btnRulerMode: document.getElementById('btnRulerMode'),
+    btnCornerMeasure: document.getElementById('btnCornerMeasure'),
+    cornerMeasureBar: document.getElementById('cornerMeasureBar'),
+    cornerMeasureReadout: document.getElementById('cornerMeasureReadout'),
+    btnCornerToRuler: document.getElementById('btnCornerToRuler'),
+    btnClearCornerMeasure: document.getElementById('btnClearCornerMeasure'),
+    btnCornerMeasureDone: document.getElementById('btnCornerMeasureDone'),
+    btnPerspectiveMode: document.getElementById('btnPerspectiveMode'),
+    btnA4AutoFix: document.getElementById('btnA4AutoFix'),
+    chkAutoA4OnUpload: document.getElementById('chkAutoA4OnUpload'),
+    btnCalibrateAsA4: document.getElementById('btnCalibrateAsA4'),
+    chkPerspHideRef: document.getElementById('chkPerspHideRef'),
+    perspectiveBar: document.getElementById('perspectiveBar'),
+    perspectiveReadout: document.getElementById('perspectiveReadout'),
+    inputPerspW: document.getElementById('inputPerspW'),
+    inputPerspH: document.getElementById('inputPerspH'),
+    btnPerspPresetA4: document.getElementById('btnPerspPresetA4'),
+    btnPerspPresetAuto: document.getElementById('btnPerspPresetAuto'),
+    btnApplyPerspective: document.getElementById('btnApplyPerspective'),
+    btnUndoPerspective: document.getElementById('btnUndoPerspective'),
+    btnClearPerspective: document.getElementById('btnClearPerspective'),
+    btnPerspectiveDone: document.getElementById('btnPerspectiveDone'),
     btnEraseMode: document.getElementById('btnEraseMode'),
     btnRestoreMode: document.getElementById('btnRestoreMode'),
     btnManualBox: document.getElementById('btnManualBox'),
@@ -1710,6 +1807,681 @@
   }
 
   // ---------- 4. UI Rendering ----------
+  // ---------- Corner Identification & Corner-to-Corner Auto-Measure ----------
+  function extractPartCorners(part) {
+    const drawPoly = (part && Array.isArray(part.sourcePoly) && part.sourcePoly.length >= 3) ? part.sourcePoly : part?.poly;
+    if (!part || !Array.isArray(drawPoly) || drawPoly.length < 3 || !part.procBbox) return [];
+    const { x: bx, y: by, w: bw, h: bh } = part.procBbox;
+    const pts = drawPoly.map(([nx, ny]) => ({ x: bx + nx * bw, y: by + ny * bh }));
+    const n = pts.length;
+    const minDist = Math.max(8, Math.min(16, Math.min(bw, bh) * 0.08));
+    const candidates = [];
+
+    for (let i = 0; i < n; i++) {
+      // Find previous and next points at least 6px away to suppress pixel stair-stepping
+      let pi = (i - 1 + n) % n;
+      for (let step = 1; step < Math.min(n, 6); step++) {
+        const idx = (i - step + n) % n;
+        pi = idx;
+        if (Math.hypot(pts[i].x - pts[idx].x, pts[i].y - pts[idx].y) >= 6) break;
+      }
+      let ni = (i + 1) % n;
+      for (let step = 1; step < Math.min(n, 6); step++) {
+        const idx = (i + step) % n;
+        ni = idx;
+        if (Math.hypot(pts[idx].x - pts[i].x, pts[idx].y - pts[i].y) >= 6) break;
+      }
+      const v1x = pts[i].x - pts[pi].x, v1y = pts[i].y - pts[pi].y;
+      const v2x = pts[ni].x - pts[i].x, v2y = pts[ni].y - pts[i].y;
+      const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+      if (l1 < 1e-3 || l2 < 1e-3) continue;
+      const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+      const turnDeg = Math.acos(dot) * (180 / Math.PI);
+      if (turnDeg >= 24) {
+        candidates.push({ x: pts[i].x, y: pts[i].y, score: turnDeg, sharp: true });
+      }
+    }
+
+    // Non-maximum suppression: keep sharpest corner in each local neighborhood
+    candidates.sort((a, b) => b.score - a.score);
+    const kept = [];
+    for (const c of candidates) {
+      if (!kept.some(k => Math.hypot(k.x - c.x, k.y - c.y) < minDist)) {
+        kept.push(c);
+      }
+    }
+
+    // Always include extreme contour points (top, bottom, left, right) if not already near a corner
+    const extremes = [
+      pts.reduce((a, b) => (b.y < a.y ? b : a), pts[0]),
+      pts.reduce((a, b) => (b.y > a.y ? b : a), pts[0]),
+      pts.reduce((a, b) => (b.x < a.x ? b : a), pts[0]),
+      pts.reduce((a, b) => (b.x > a.x ? b : a), pts[0]),
+    ];
+    for (const ex of extremes) {
+      if (!kept.some(k => Math.hypot(k.x - ex.x, k.y - ex.y) < minDist)) {
+        kept.push({ x: ex.x, y: ex.y, score: 10, sharp: false });
+      }
+    }
+
+    // Sort clockwise around part centroid for stable C1, C2, C3... numbering
+    const cx = bx + bw * 0.5, cy = by + bh * 0.5;
+    kept.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    return kept.map((c, idx) => ({
+      x: c.x,
+      y: c.y,
+      partId: part.id,
+      partNum: part.num,
+      label: `C${idx + 1}`,
+      sharp: c.sharp
+    }));
+  }
+
+  function getAllPartCorners() {
+    const out = [];
+    // Selected part first so its corners take snap priority
+    const ordered = [...state.parts].sort((a, b) => (b.id === state.selectedId ? 1 : 0) - (a.id === state.selectedId ? 1 : 0));
+    for (const p of ordered) {
+      out.push(...extractPartCorners(p));
+    }
+    return out;
+  }
+
+  function findNearestCorner(pt, maxRadius = 20) {
+    if (!pt || state.parts.length === 0) return null;
+    const corners = getAllPartCorners();
+    let best = null;
+    let bestD = maxRadius;
+    for (const c of corners) {
+      const d = Math.hypot(c.x - pt.x, c.y - pt.y);
+      if (d <= bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  function computeCornerDistanceInfo(p1, p2) {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const invS = 1 / Math.max(1e-6, state.procScale || 1);
+    const fullDistPx = Math.hypot(dx, dy) * invS;
+
+    let distCm = null, dxCm = null, dyCm = null, source = '';
+    if (state.pxPerCmX && state.pxPerCmY) {
+      dxCm = (Math.abs(dx) * invS) / state.pxPerCmX;
+      dyCm = (Math.abs(dy) * invS) / state.pxPerCmY;
+      distCm = Math.hypot(dxCm, dyCm);
+      source = 'calibrated';
+    } else if (state.pxPerCm) {
+      dxCm = (Math.abs(dx) * invS) / state.pxPerCm;
+      dyCm = (Math.abs(dy) * invS) / state.pxPerCm;
+      distCm = fullDistPx / state.pxPerCm;
+      source = 'calibrated';
+    } else if (p1.partId && p1.partId === p2.partId) {
+      const part = state.parts.find(x => x.id === p1.partId);
+      if (part && part.wCm > 0 && part.hCm > 0 && part.procBbox.w > 0 && part.procBbox.h > 0) {
+        dxCm = (Math.abs(dx) / part.procBbox.w) * part.wCm;
+        dyCm = (Math.abs(dy) / part.procBbox.h) * part.hCm;
+        distCm = Math.hypot(dxCm, dyCm);
+        source = 'part dims';
+      }
+    }
+    return { fullDistPx, distCm, dxCm, dyCm, source };
+  }
+
+  function updateCornerMeasureBar() {
+    if (!el.cornerMeasureReadout) return;
+    const pts = state.cornerMeasurePts;
+    if (pts.length === 0) {
+      el.cornerMeasureReadout.textContent = 'Click any 2 highlighted corners on a part to auto-measure the distance between them';
+      el.btnCornerToRuler?.classList.add('hidden');
+    } else if (pts.length === 1) {
+      el.cornerMeasureReadout.textContent = `Point A locked (${pts[0].label || 'Point'}) — now click Point B corner to measure distance`;
+      el.btnCornerToRuler?.classList.add('hidden');
+    } else {
+      const [p1, p2] = pts;
+      const info = computeCornerDistanceInfo(p1, p2);
+      const lblA = p1.label || 'A';
+      const lblB = p2.label || 'B';
+      if (info.distCm !== null) {
+        const mm = Math.round(info.distCm * 10);
+        el.cornerMeasureReadout.textContent = `${lblA} → ${lblB}: ${info.distCm.toFixed(2)} cm (${mm} mm) · ΔX ${info.dxCm.toFixed(1)} cm · ΔY ${info.dyCm.toFixed(1)} cm [${info.source}]`;
+      } else {
+        el.cornerMeasureReadout.textContent = `${lblA} → ${lblB}: ${info.fullDistPx.toFixed(0)} px (click "Calibrate From Span" to set real cm)`;
+      }
+      el.btnCornerToRuler?.classList.remove('hidden');
+    }
+  }
+
+  // ---------- 4-Corner Phone Camera Perspective Dewarp (3x3 Homography) ----------
+  function orderQuadCorners(pts) {
+    if (!Array.isArray(pts) || pts.length !== 4) return pts;
+    const cx = pts.reduce((s, p) => s + p.x, 0) / 4;
+    const cy = pts.reduce((s, p) => s + p.y, 0) / 4;
+    const sorted = [...pts].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    // Rotate array so index 0 is Top-Left (smallest x + y)
+    let tlIdx = 0;
+    let bestSum = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const s = sorted[i].x + sorted[i].y;
+      if (s < bestSum) { bestSum = s; tlIdx = i; }
+    }
+    return [0, 1, 2, 3].map(k => sorted[(tlIdx + k) % 4]);
+  }
+
+  function solveHomography(srcPts, dstPts) {
+    // Solve 8x8 linear system A * h = b mapping srcPts[i] -> dstPts[i] (h8 = 1)
+    const A = [];
+    const b = [];
+    for (let i = 0; i < 4; i++) {
+      const x = srcPts[i].x, y = srcPts[i].y;
+      const u = dstPts[i].x, v = dstPts[i].y;
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+      b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+      b.push(v);
+    }
+    // Gaussian elimination with partial pivoting
+    const n = 8;
+    for (let col = 0; col < n; col++) {
+      let maxRow = col;
+      let maxVal = Math.abs(A[col][col]);
+      for (let r = col + 1; r < n; r++) {
+        const v = Math.abs(A[r][col]);
+        if (v > maxVal) { maxVal = v; maxRow = r; }
+      }
+      if (maxVal < 1e-10) return null;
+      if (maxRow !== col) {
+        [A[col], A[maxRow]] = [A[maxRow], A[col]];
+        [b[col], b[maxRow]] = [b[maxRow], b[col]];
+      }
+      const pivot = A[col][col];
+      for (let c = col; c < n; c++) A[col][c] /= pivot;
+      b[col] /= pivot;
+      for (let r = 0; r < n; r++) {
+        if (r === col) continue;
+        const factor = A[r][col];
+        if (Math.abs(factor) < 1e-12) continue;
+        for (let c = col; c < n; c++) A[r][c] -= factor * A[col][c];
+        b[r] -= factor * b[col];
+      }
+    }
+    return [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], 1.0];
+  }
+
+  function projectPointH(H, x, y) {
+    const d = H[6] * x + H[7] * y + H[8];
+    if (Math.abs(d) < 1e-9) return { x: 0, y: 0 };
+    return {
+      x: (H[0] * x + H[1] * y + H[2]) / d,
+      y: (H[3] * x + H[4] * y + H[5]) / d
+    };
+  }
+
+  function updatePerspectiveBar() {
+    const n = state.perspectivePts.length;
+    if (el.perspectiveReadout) {
+      if (n < 4) {
+        el.perspectiveReadout.textContent = `Click 4 corners of any flat rectangle (A4 sheet, mat, tile, or part) — ${n}/4 selected`;
+      } else {
+        el.perspectiveReadout.textContent = `4/4 corners ready (drag any corner to fine-tune) — click Apply Perspective Fix`;
+      }
+    }
+    if (el.btnApplyPerspective) el.btnApplyPerspective.disabled = n !== 4;
+    if (el.btnUndoPerspective) {
+      el.btnUndoPerspective.classList.toggle('hidden', !state.originalImgBeforePerspective);
+    }
+  }
+
+  // Refine 4 A4 reference corners directly on full-resolution image pixels by locating the exact
+  // sub-pixel steepest brightness gradient along the middle 15%..85% of each of the 4 edges.
+  function refineQuadEdgesFullRes(srcData, imgW, imgH, quad) {
+    const sampleLuma = (x, y) => {
+      const ix = Math.max(0, Math.min(imgW - 1, Math.round(x)));
+      const iy = Math.max(0, Math.min(imgH - 1, Math.round(y)));
+      const o = (iy * imgW + ix) * 4;
+      return 0.299 * srcData[o] + 0.587 * srcData[o + 1] + 0.114 * srcData[o + 2];
+    };
+
+    const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
+    const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
+    const searchR = Math.max(14, Math.min(40, Math.round(Math.max(imgW, imgH) * 0.015)));
+    const lines = [];
+
+    for (let e = 0; e < 4; e++) {
+      const a = quad[e];
+      const b = quad[(e + 1) % 4];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 20) return quad;
+
+      // Unit outward normal pointing away from quad centroid
+      let nx = -dy / len;
+      let ny = dx / len;
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      if ((midX - cx) * nx + (midY - cy) * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      const foundPts = [];
+      const samples = 36;
+      for (let s = 0; s < samples; s++) {
+        const t = 0.15 + (0.70 * s) / (samples - 1);
+        const bx = a.x + dx * t;
+        const by = a.y + dy * t;
+
+        // Scan from interior (-searchR) to exterior (+searchR) for strongest brightness drop
+        let bestK = 0;
+        let bestGrad = -Infinity;
+        const prof = new Float32Array(searchR * 2 + 1);
+        for (let k = -searchR; k <= searchR; k++) {
+          prof[k + searchR] = sampleLuma(bx + nx * k, by + ny * k);
+        }
+        const sign = state.settings.invert ? -1 : 1; // white sheet on dark table -> positive drop
+        for (let k = -searchR + 3; k <= searchR - 3; k++) {
+          const idx = k + searchR;
+          const g = sign * ((prof[idx - 2] + prof[idx - 1]) - (prof[idx + 1] + prof[idx + 2])) * 0.5;
+          if (g > bestGrad) {
+            bestGrad = g;
+            bestK = k;
+          }
+        }
+        if (bestGrad > 18) {
+          // Parabolic sub-pixel peak refinement around bestK
+          const idx = bestK + searchR;
+          const gM = sign * ((prof[idx - 3] + prof[idx - 2]) - (prof[idx] + prof[idx + 1])) * 0.5;
+          const gP = sign * ((prof[idx - 1] + prof[idx]) - (prof[idx + 2] + prof[idx + 3])) * 0.5;
+          const denom = (gM - 2 * bestGrad + gP);
+          const sub = Math.abs(denom) > 1e-4 ? Math.max(-0.5, Math.min(0.5, 0.5 * (gM - gP) / denom)) : 0;
+          const offset = bestK + sub;
+          foundPts.push({ x: bx + nx * offset, y: by + ny * offset });
+        }
+      }
+
+      if (foundPts.length < 8) return quad;
+      // Robust 2-pass TLS fit: drop top 25% outlier residuals
+      let L = fitLineTLS(foundPts);
+      if (!L) return quad;
+      const withRes = foundPts.map(pt => ({ pt, d: Math.abs(L.a * pt.x + L.b * pt.y + L.c) }));
+      withRes.sort((u, v) => u.d - v.d);
+      const inliers = withRes.slice(0, Math.max(6, Math.floor(withRes.length * 0.75))).map(w => w.pt);
+      L = fitLineTLS(inliers);
+      if (!L) return quad;
+      lines.push(L);
+    }
+
+    const cTL = intersectLines(lines[3], lines[0]);
+    const cTR = intersectLines(lines[0], lines[1]);
+    const cBR = intersectLines(lines[1], lines[2]);
+    const cBL = intersectLines(lines[2], lines[3]);
+    if (!cTL || !cTR || !cBR || !cBL) return quad;
+    const refined = [cTL, cTR, cBR, cBL];
+    const sane = refined.every((c, i) => Math.hypot(c.x - quad[i].x, c.y - quad[i].y) <= searchR * 1.5);
+    return sane ? orderQuadCorners(refined) : quad;
+  }
+
+  function applyPerspectiveDewarp() {
+    if (!state.img || state.perspectivePts.length !== 4) return;
+    const invS = 1 / Math.max(1e-6, state.procScale || 1);
+    const orderedProc = orderQuadCorners(state.perspectivePts);
+    let srcQuad = orderedProc.map(p => ({ x: p.x * invS, y: p.y * invS }));
+
+    const imgW = state.img.naturalWidth;
+    const imgH = state.img.naturalHeight;
+
+    // Read full-resolution source image pixels first so we can refine the 4 reference edges to sub-pixel accuracy
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = imgW;
+    srcCanvas.height = imgH;
+    const sctx = srcCanvas.getContext('2d');
+    sctx.drawImage(state.img, 0, 0);
+    const srcData = sctx.getImageData(0, 0, imgW, imgH).data;
+
+    srcQuad = refineQuadEdgesFullRes(srcData, imgW, imgH, srcQuad);
+
+    const topW = Math.hypot(srcQuad[1].x - srcQuad[0].x, srcQuad[1].y - srcQuad[0].y);
+    const botW = Math.hypot(srcQuad[2].x - srcQuad[3].x, srcQuad[2].y - srcQuad[3].y);
+    const leftH = Math.hypot(srcQuad[3].x - srcQuad[0].x, srcQuad[3].y - srcQuad[0].y);
+    const rightH = Math.hypot(srcQuad[2].x - srcQuad[1].x, srcQuad[2].y - srcQuad[1].y);
+    const avgW = Math.max(10, 0.5 * (topW + botW));
+    const avgH = Math.max(10, 0.5 * (leftH + rightH));
+
+    let refWcm = Number(el.inputPerspW?.value || 0);
+    let refHcm = Number(el.inputPerspH?.value || 0);
+    const hasRealRef = Number.isFinite(refWcm) && refWcm > 0 && Number.isFinite(refHcm) && refHcm > 0;
+    // Auto-match orientation of reference dimensions (e.g. A4 29.7×21 landscape vs 21×29.7 portrait)
+    if (hasRealRef) {
+      const quadIsLandscape = avgW >= avgH;
+      const refIsLandscape = refWcm >= refHcm;
+      if (quadIsLandscape !== refIsLandscape) {
+        [refWcm, refHcm] = [refHcm, refWcm];
+        if (el.inputPerspW) el.inputPerspW.value = String(refWcm);
+        if (el.inputPerspH) el.inputPerspH.value = String(refHcm);
+      }
+    }
+
+    const refWpx = avgW;
+    const refHpx = hasRealRef ? (avgW * (refHcm / refWcm)) : avgH;
+    const refDstQuad = [
+      { x: 0, y: 0 },
+      { x: refWpx, y: 0 },
+      { x: refWpx, y: refHpx },
+      { x: 0, y: refHpx }
+    ];
+
+    const Hfwd = solveHomography(srcQuad, refDstQuad);
+    if (!Hfwd) {
+      showToast('Could not solve perspective — pick 4 distinct non-collinear corners');
+      return;
+    }
+
+    // Project full image corners so all patterns outside the 4 reference points are preserved
+    const imgCorners = [
+      projectPointH(Hfwd, 0, 0),
+      projectPointH(Hfwd, imgW, 0),
+      projectPointH(Hfwd, imgW, imgH),
+      projectPointH(Hfwd, 0, imgH),
+      ...refDstQuad
+    ];
+    let minU = Math.min(...imgCorners.map(c => c.x));
+    let maxU = Math.max(...imgCorners.map(c => c.x));
+    let minV = Math.min(...imgCorners.map(c => c.y));
+    let maxV = Math.max(...imgCorners.map(c => c.y));
+
+    // Clamp extreme grazing expansions so output stays sharp & fast
+    const maxSpan = Math.max(imgW, imgH) * 2.2;
+    if (maxU - minU > maxSpan) {
+      const mid = (minU + maxU) * 0.5;
+      minU = mid - maxSpan * 0.5;
+      maxU = mid + maxSpan * 0.5;
+    }
+    if (maxV - minV > maxSpan) {
+      const mid = (minV + maxV) * 0.5;
+      minV = mid - maxSpan * 0.5;
+      maxV = mid + maxSpan * 0.5;
+    }
+
+    const rawOutW = Math.max(100, maxU - minU);
+    const rawOutH = Math.max(100, maxV - minV);
+    const maxCanvasDim = 2000;
+    const outScale = Math.min(1, maxCanvasDim / Math.max(rawOutW, rawOutH));
+    const outW = Math.max(64, Math.round(rawOutW * outScale));
+    const outH = Math.max(64, Math.round(rawOutH * outScale));
+
+    const finalDstQuad = refDstQuad.map(p => ({
+      x: (p.x - minU) * outScale,
+      y: (p.y - minV) * outScale
+    }));
+    const Hinv = solveHomography(finalDstQuad, srcQuad);
+    if (!Hinv) {
+      showToast('Perspective transform failed — try adjusting the 4 corners');
+      return;
+    }
+
+    // Bilinear backward warp into flat overhead output canvas
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const octx = outCanvas.getContext('2d');
+    const outImg = octx.createImageData(outW, outH);
+    const dstData = outImg.data;
+    const h0 = Hinv[0], h1 = Hinv[1], h2 = Hinv[2];
+    const h3 = Hinv[3], h4 = Hinv[4], h5 = Hinv[5];
+    const h6 = Hinv[6], h7 = Hinv[7], h8 = Hinv[8];
+
+    for (let y = 0; y < outH; y++) {
+      let rowOff = y * outW * 4;
+      for (let x = 0; x < outW; x++) {
+        const denom = h6 * x + h7 * y + h8;
+        if (Math.abs(denom) < 1e-9) { rowOff += 4; continue; }
+        const sx = (h0 * x + h1 * y + h2) / denom;
+        const sy = (h3 * x + h4 * y + h5) / denom;
+        if (sx >= 0 && sx < imgW - 1 && sy >= 0 && sy < imgH - 1) {
+          const x0 = sx | 0;
+          const y0 = sy | 0;
+          const fx = sx - x0;
+          const fy = sy - y0;
+          const ifx = 1 - fx;
+          const ify = 1 - fy;
+          const w00 = ifx * ify;
+          const w10 = fx * ify;
+          const w01 = ifx * fy;
+          const w11 = fx * fy;
+          const i00 = (y0 * imgW + x0) * 4;
+          const i10 = i00 + 4;
+          const i01 = i00 + imgW * 4;
+          const i11 = i01 + 4;
+          dstData[rowOff]     = (srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11) | 0;
+          dstData[rowOff + 1] = (srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11) | 0;
+          dstData[rowOff + 2] = (srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11) | 0;
+          dstData[rowOff + 3] = 255;
+        } else {
+          // Neutral dark background outside original photo bounds
+          dstData[rowOff] = 24;
+          dstData[rowOff + 1] = 28;
+          dstData[rowOff + 2] = 36;
+          dstData[rowOff + 3] = 255;
+        }
+        rowOff += 4;
+      }
+    }
+    octx.putImageData(outImg, 0, 0);
+
+    // Optionally mask out the reference sheet (e.g., A4 paper) so only real pattern parts are extracted
+    if (el.chkPerspHideRef?.checked) {
+      const rx0 = Math.min(...finalDstQuad.map(p => p.x));
+      const ry0 = Math.min(...finalDstQuad.map(p => p.y));
+      const rx1 = Math.max(...finalDstQuad.map(p => p.x));
+      const ry1 = Math.max(...finalDstQuad.map(p => p.y));
+      const pad = 5;
+      octx.fillStyle = state.settings.invert ? '#ffffff' : '#181c24';
+      octx.fillRect(rx0 - pad, ry0 - pad, (rx1 - rx0) + pad * 2, (ry1 - ry0) + pad * 2);
+    }
+
+    if (!state.originalImgBeforePerspective) {
+      state.originalImgBeforePerspective = state.img;
+      state.originalDataUrlBeforePerspective = state.imgDataUrl;
+    }
+
+    const dataUrl = outCanvas.toDataURL('image/jpeg', 0.94);
+    const warpedImg = new Image();
+    warpedImg.onload = () => {
+      state.img = warpedImg;
+      state.imgDataUrl = dataUrl;
+      state.eraseMask = null;
+      state.keepMask = null;
+      state.brushHistory = [];
+      state.rulerLine = null;
+      state.measurements = [];
+      state.nextMeasureNum = 1;
+      state.cornerMeasurePts = [];
+      state.perspectivePts = [];
+      if (hasRealRef) {
+        const pxPerCm = (refWpx * outScale) / refWcm;
+        state.pxPerCm = pxPerCm;
+        state.pxPerCmX = pxPerCm;
+        state.pxPerCmY = pxPerCm;
+      } else {
+        state.pxPerCm = null;
+        state.pxPerCmX = null;
+        state.pxPerCmY = null;
+      }
+      renderMeasurementsList();
+      updatePerspectiveBar();
+      setToolMode('select');
+      runDetection();
+      showToast(
+        hasRealRef
+          ? `Perspective fixed & calibrated (${refWcm}×${refHcm} cm) — photo is now flat top-down!`
+          : 'Camera perspective fixed! Photo is now flat top-down.'
+      );
+    };
+    warpedImg.src = dataUrl;
+  }
+
+  // Fit an exact line (a*x + b*y + c = 0) through a set of 2D points via total least squares (PCA)
+  function fitLineTLS(pts) {
+    if (!pts || pts.length < 2) return null;
+    let mx = 0, my = 0;
+    for (const p of pts) { mx += p.x; my += p.y; }
+    mx /= pts.length; my /= pts.length;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const p of pts) {
+      const dx = p.x - mx, dy = p.y - my;
+      sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+    }
+    // Direction of largest variance is theta; normal is theta + pi/2
+    const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const nx = -Math.sin(theta);
+    const ny = Math.cos(theta);
+    return { a: nx, b: ny, c: -(nx * mx + ny * my) };
+  }
+
+  function intersectLines(L1, L2) {
+    if (!L1 || !L2) return null;
+    const det = L1.a * L2.b - L2.a * L1.b;
+    if (Math.abs(det) < 1e-8) return null;
+    return {
+      x: (L1.b * L2.c - L2.b * L1.c) / det,
+      y: (L2.a * L1.c - L1.a * L2.c) / det
+    };
+  }
+
+  // Extract sub-pixel-exact 4 corners of a rectangular sheet (e.g. A4 paper) by fitting 4 straight lines
+  // to the raw unsmoothed mask boundary and intersecting them (avoids Laplacian corner-rounding shrinkage).
+  function extractPartQuadCorners(p) {
+    if (!p || !p.procBbox) return null;
+    const { x: bx, y: by, w: bw, h: bh } = p.procBbox;
+    if (bw < 20 || bh < 20) return null;
+
+    let pts = null;
+    if (p.localMask && p.localMask.length === bw * bh) {
+      const raw = traceOuterContour(p.localMask, bw, bh);
+      if (raw && raw.length >= 16) {
+        pts = raw.map(([lx, ly]) => ({ x: bx + lx, y: by + ly }));
+      }
+    }
+    if (!pts) {
+      const poly = (Array.isArray(p.sourcePoly) && p.sourcePoly.length >= 4) ? p.sourcePoly : p.poly;
+      if (!poly || poly.length < 4) return null;
+      pts = poly.map(([nx, ny]) => ({ x: bx + nx * bw, y: by + ny * bh }));
+    }
+
+    // Approximate 4 corner indices via diagonal extremes
+    let iTL = 0, iTR = 0, iBR = 0, iBL = 0;
+    let minSum = Infinity, maxSum = -Infinity, minDiff = Infinity, maxDiff = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const pt = pts[i];
+      const s = pt.x + pt.y;
+      const d = pt.x - pt.y;
+      if (s < minSum) { minSum = s; iTL = i; }
+      if (s > maxSum) { maxSum = s; iBR = i; }
+      if (d > maxDiff) { maxDiff = d; iTR = i; }
+      if (d < minDiff) { minDiff = d; iBL = i; }
+    }
+
+    let quad = orderQuadCorners([pts[iTL], pts[iTR], pts[iBR], pts[iBL]]);
+
+    // Refine corners by fitting 4 lines to the middle 70% of each edge on the raw contour
+    if (pts.length >= 24) {
+      const edgeBuckets = [[], [], [], []];
+      const edges = [
+        [quad[0], quad[1]], // top
+        [quad[1], quad[2]], // right
+        [quad[2], quad[3]], // bottom
+        [quad[3], quad[0]], // left
+      ];
+      for (const pt of pts) {
+        let bestE = -1, bestD = Infinity, bestT = 0;
+        for (let e = 0; e < 4; e++) {
+          const a = edges[e][0], b = edges[e][1];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const len2 = dx * dx + dy * dy;
+          if (len2 < 4) continue;
+          const t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2;
+          const tc = Math.max(0, Math.min(1, t));
+          const dist = Math.hypot(pt.x - (a.x + tc * dx), pt.y - (a.y + tc * dy));
+          if (dist < bestD) { bestD = dist; bestE = e; bestT = t; }
+        }
+        // Keep only interior points (15%..85% along each edge) to exclude rounded corners
+        if (bestE >= 0 && bestT >= 0.15 && bestT <= 0.85 && bestD <= Math.max(8, Math.min(bw, bh) * 0.08)) {
+          edgeBuckets[bestE].push(pt);
+        }
+      }
+      if (edgeBuckets.every(b => b.length >= 4)) {
+        const lines = edgeBuckets.map(fitLineTLS);
+        const cTL = intersectLines(lines[3], lines[0]);
+        const cTR = intersectLines(lines[0], lines[1]);
+        const cBR = intersectLines(lines[1], lines[2]);
+        const cBL = intersectLines(lines[2], lines[3]);
+        if (cTL && cTR && cBR && cBL) {
+          const refined = [cTL, cTR, cBR, cBL];
+          const sane = refined.every((c, idx) => Math.hypot(c.x - quad[idx].x, c.y - quad[idx].y) <= Math.max(20, Math.max(bw, bh) * 0.15));
+          if (sane) quad = orderQuadCorners(refined);
+        }
+      }
+    }
+
+    const topW = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y);
+    const botW = Math.hypot(quad[2].x - quad[3].x, quad[2].y - quad[3].y);
+    const leftH = Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y);
+    const rightH = Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y);
+    const avgW = 0.5 * (topW + botW);
+    const avgH = 0.5 * (leftH + rightH);
+    return { quad, avgW, avgH, isLandscape: avgW >= avgH, pts };
+  }
+
+  function applyA4FromQuad(quad, isLandscape) {
+    state.perspectivePts = quad;
+    if (el.inputPerspW) el.inputPerspW.value = isLandscape ? '29.7' : '21';
+    if (el.inputPerspH) el.inputPerspH.value = isLandscape ? '21' : '29.7';
+    if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
+    applyPerspectiveDewarp();
+  }
+
+  // Automatically locate an A4 paper sheet (aspect ~1.414, 4-corner quad) among detected blobs
+  function detectA4ReferenceQuad() {
+    if (!state.parts || state.parts.length === 0) return null;
+    const A4_RATIO = 29.7 / 21.0; // 1.4143
+    let bestCandidate = null;
+
+    for (const p of state.parts) {
+      const qInfo = extractPartQuadCorners(p);
+      if (!qInfo || qInfo.avgW < 20 || qInfo.avgH < 20) continue;
+      const { quad, avgW, avgH, isLandscape, pts } = qInfo;
+
+      const ratio = Math.max(avgW, avgH) / Math.min(avgW, avgH);
+      if (ratio < 1.15 || ratio > 1.75) continue;
+
+      // Compare actual polygon area vs quad area to confirm it's a true flat rectangle
+      let polyArea2 = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        polyArea2 += a.x * b.y - b.x * a.y;
+      }
+      let quadArea2 = 0;
+      for (let i = 0; i < 4; i++) {
+        const a = quad[i], b = quad[(i + 1) % 4];
+        quadArea2 += a.x * b.y - b.x * a.y;
+      }
+      const fillRatio = Math.abs(polyArea2) / Math.max(1, Math.abs(quadArea2));
+      if (fillRatio < 0.88 || fillRatio > 1.12) continue;
+
+      // Score: closest to 1.414 aspect ratio and highest rectangularity
+      const ratioErr = Math.abs(ratio - A4_RATIO);
+      const score = ratioErr + Math.abs(1 - fillRatio) * 1.5;
+      if (!bestCandidate || score < bestCandidate.score) {
+        bestCandidate = { quad, isLandscape, score, partNum: p.num };
+      }
+    }
+    return bestCandidate;
+  }
+
   function renderSourceCanvas() {
     const canvas = el.sourceCanvas;
     const ctx = canvas.getContext('2d');
@@ -1787,6 +2559,146 @@
       ctx.fillText(tag, bx + 7, by + 15);
       ctx.restore();
     });
+
+    // Draw Identified Part Corners (when Show Corners, Corner Measure, Perspective Fix, or Ruler Calibrate is active)
+    const showCornerDots = state.showCorners || state.toolMode === 'cornerMeasure' || state.toolMode === 'ruler' || state.toolMode === 'perspective';
+    if (showCornerDots && state.parts.length > 0) {
+      const showCornerLabels = state.showCorners || state.toolMode === 'cornerMeasure';
+      state.parts.forEach((p) => {
+        const isSel = p.id === state.selectedId;
+        const corners = extractPartCorners(p);
+        ctx.save();
+        corners.forEach((c) => {
+          const r = isSel ? 5.2 : 3.8;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = c.sharp ? '#06b6d4' : '#38bdf8';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+
+          if (showCornerLabels && isSel) {
+            ctx.font = 'bold 10px Inter, sans-serif';
+            const tw = ctx.measureText(c.label).width + 6;
+            const lx = c.x + 7;
+            const ly = c.y - 7;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+            ctx.beginPath();
+            ctx.roundRect(lx, ly - 10, tw, 14, 4);
+            ctx.fill();
+            ctx.fillStyle = '#67e8f9';
+            ctx.fillText(c.label, lx + 3, ly + 1);
+          }
+        });
+        ctx.restore();
+      });
+    }
+
+    // Highlight hovered snap corner ring
+    if (state.hoveredCorner && showCornerDots) {
+      const hc = state.hoveredCorner;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hc.x, hc.y, 9.5, 0, Math.PI * 2);
+      ctx.strokeStyle = state.toolMode === 'ruler' ? '#f59e0b' : '#14b8a6';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw Corner-to-Corner Auto-Measure Line & Readout
+    if (state.cornerMeasurePts.length > 0) {
+      const p1 = state.cornerMeasurePts[0];
+      const p2 = state.cornerMeasurePts.length >= 2
+        ? state.cornerMeasurePts[1]
+        : (state.toolMode === 'cornerMeasure' ? (state.hoveredCorner || state.hoverPt) : null);
+
+      ctx.save();
+      if (p2 && Math.hypot(p2.x - p1.x, p2.y - p1.y) >= 3) {
+        ctx.strokeStyle = '#0d9488';
+        ctx.lineWidth = 3.2;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const info = computeCornerDistanceInfo(p1, p2);
+        const label = info.distCm !== null
+          ? `📐 ${info.distCm.toFixed(2)} cm (${Math.round(info.distCm * 10)} mm)`
+          : `📐 ${info.fullDistPx.toFixed(0)} px`;
+        const midX = (p1.x + p2.x) / 2;
+        const midY = (p1.y + p2.y) / 2 - 14;
+        ctx.font = 'bold 12px Inter, sans-serif';
+        const lw = ctx.measureText(label).width + 14;
+        ctx.fillStyle = '#0f766e';
+        ctx.beginPath();
+        ctx.roundRect(midX - lw / 2, midY - 12, lw, 22, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(label, midX - lw / 2 + 7, midY + 3);
+      }
+
+      state.cornerMeasurePts.forEach((pt, idx) => {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = '#10b981';
+        ctx.fill();
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(idx === 0 ? 'A' : 'B', pt.x, pt.y + 0.5);
+      });
+      ctx.restore();
+    }
+
+    // Draw 4-Corner Perspective Fix Quadrilateral & Draggable Handles
+    if (state.perspectivePts.length > 0) {
+      const qPts = state.perspectivePts.length === 4
+        ? orderQuadCorners(state.perspectivePts)
+        : state.perspectivePts;
+      const labels = ['TL', 'TR', 'BR', 'BL'];
+      ctx.save();
+      ctx.beginPath();
+      qPts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      if (qPts.length === 4) {
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(124, 58, 237, 0.14)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#7c3aed';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      qPts.forEach((p, idx) => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#7c3aed';
+        ctx.fill();
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        ctx.font = 'bold 9px Inter, sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(qPts.length === 4 ? labels[idx] : String(idx + 1), p.x, p.y + 0.5);
+      });
+      ctx.restore();
+    }
 
     // Draw Saved Multi-Dimension Measurements (M1, M2, M3...)
     state.measurements.forEach((m) => {
@@ -2570,6 +3482,8 @@
   function setToolMode(mode) {
     state.toolMode = (state.toolMode === mode) ? 'select' : mode;
     const isRuler = state.toolMode === 'ruler';
+    const isCornerMeasure = state.toolMode === 'cornerMeasure';
+    const isPerspective = state.toolMode === 'perspective';
     const isErase = state.toolMode === 'erase';
     const isRestore = state.toolMode === 'restore';
     const isBox = state.toolMode === 'manualBox';
@@ -2577,6 +3491,14 @@
     el.btnRulerMode.classList.toggle('bg-amber-600', isRuler);
     el.btnRulerMode.classList.toggle('text-white', isRuler);
     el.btnRulerMode.classList.toggle('border-amber-600', isRuler);
+
+    el.btnCornerMeasure?.classList.toggle('bg-blue-600', isCornerMeasure);
+    el.btnCornerMeasure?.classList.toggle('text-white', isCornerMeasure);
+    el.btnCornerMeasure?.classList.toggle('border-blue-600', isCornerMeasure);
+
+    el.btnPerspectiveMode?.classList.toggle('bg-indigo-600', isPerspective);
+    el.btnPerspectiveMode?.classList.toggle('text-white', isPerspective);
+    el.btnPerspectiveMode?.classList.toggle('border-indigo-600', isPerspective);
 
     el.btnEraseMode.classList.toggle('bg-rose-600', isErase);
     el.btnEraseMode.classList.toggle('text-white', isErase);
@@ -2591,6 +3513,8 @@
     el.btnManualBox.classList.toggle('border-blue-600', isBox);
 
     el.rulerBar.classList.toggle('hidden', !isRuler && !state.rulerLine && state.measurements.length === 0);
+    el.cornerMeasureBar?.classList.toggle('hidden', !isCornerMeasure && state.cornerMeasurePts.length === 0);
+    el.perspectiveBar?.classList.toggle('hidden', !isPerspective && state.perspectivePts.length === 0 && !state.originalImgBeforePerspective);
     el.eraseBar.classList.toggle('hidden', !isErase && !isRestore);
 
     if (isRestore) {
@@ -2607,7 +3531,15 @@
 
     if (isRuler) {
       el.sourceCanvas.style.cursor = 'crosshair';
-      el.canvasHint.textContent = 'Drag a line along your ruler, A4 paper edge, or known straight span, then click Apply Scale';
+      el.canvasHint.textContent = 'Drag between any two corners (auto-snaps to cyan corner dots) or ruler edge, then enter real cm';
+    } else if (isCornerMeasure) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Click Corner A and Corner B on any part to automatically measure the exact distance between them';
+      updateCornerMeasureBar();
+    } else if (isPerspective) {
+      el.sourceCanvas.style.cursor = 'crosshair';
+      el.canvasHint.textContent = 'Click 4 corners of any flat rectangle (A4 sheet, cutting mat, tile, or part), then click Apply Perspective Fix';
+      updatePerspectiveBar();
     } else if (isErase) {
       el.sourceCanvas.style.cursor = 'crosshair';
       el.canvasHint.textContent = 'Brush over bright table tiles or glare spikes to detach them from the pattern edge';
@@ -2952,6 +3884,10 @@
         state.img = img;
         state.imgDataUrl = ev.target.result;
         state.imgName = file.name;
+        state.originalImgBeforePerspective = null;
+        state.originalDataUrlBeforePerspective = null;
+        state.perspectivePts = [];
+        state.cornerMeasurePts = [];
         state.pxPerCm = null;
         state.pxPerCmX = null;
         state.pxPerCmY = null;
@@ -2965,6 +3901,14 @@
         state.parts = [];
         state.selectedId = null;
         autoTuneThreshold(true);
+        if (el.chkAutoA4OnUpload?.checked) {
+          const a4 = detectA4ReferenceQuad();
+          if (a4) {
+            applyA4FromQuad(a4.quad, a4.isLandscape);
+            saveStudioSession();
+            return;
+          }
+        }
         saveStudioSession();
         showToast(`Detected ${state.parts.length} part(s) from ${file.name} (${state.settings.lastResolvedMode} mode)`);
       };
@@ -3058,6 +4002,130 @@
     state.rulerLine = null;
     if (state.toolMode === 'ruler') setToolMode('select');
     renderMeasurementsList();
+    renderSourceCanvas();
+  });
+
+  el.btnCornerMeasure?.addEventListener('click', () => {
+    setToolMode('cornerMeasure');
+  });
+
+  el.btnPerspectiveMode?.addEventListener('click', () => {
+    setToolMode('perspective');
+  });
+
+  el.btnA4AutoFix?.addEventListener('click', () => {
+    if (!state.img) {
+      showToast('Upload a pattern photo with an A4 sheet next to it first');
+      return;
+    }
+    const found = detectA4ReferenceQuad();
+    if (found) {
+      applyA4FromQuad(found.quad, found.isLandscape);
+    } else {
+      state.perspectivePts = [];
+      if (el.inputPerspW) el.inputPerspW.value = '29.7';
+      if (el.inputPerspH) el.inputPerspH.value = '21';
+      if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
+      if (state.toolMode !== 'perspective') setToolMode('perspective');
+      updatePerspectiveBar();
+      renderSourceCanvas();
+      showToast('Could not auto-find A4 sheet — click its 4 corners (or select the A4 piece & click "This Piece is A4 Paper")');
+    }
+  });
+
+  el.btnCalibrateAsA4?.addEventListener('click', () => {
+    const part = state.parts.find(p => p.id === state.selectedId);
+    if (!part) {
+      showToast('Click the A4 paper piece in the photo first');
+      return;
+    }
+    const qInfo = extractPartQuadCorners(part);
+    if (!qInfo) {
+      showToast('Could not extract 4 corners from selected piece — use Perspective Fix manually');
+      return;
+    }
+    applyA4FromQuad(qInfo.quad, qInfo.isLandscape);
+  });
+
+  el.btnPerspPresetA4?.addEventListener('click', () => {
+    if (el.inputPerspW) el.inputPerspW.value = '29.7';
+    if (el.inputPerspH) el.inputPerspH.value = '21';
+    showToast('Reference set to A4 (29.7 × 21 cm) — will dewarp AND auto-calibrate scale');
+  });
+
+  el.btnPerspPresetAuto?.addEventListener('click', () => {
+    if (el.inputPerspW) el.inputPerspW.value = '';
+    if (el.inputPerspH) el.inputPerspH.value = '';
+  });
+
+  el.btnApplyPerspective?.addEventListener('click', () => {
+    applyPerspectiveDewarp();
+  });
+
+  el.btnUndoPerspective?.addEventListener('click', () => {
+    if (!state.originalImgBeforePerspective) return;
+    state.img = state.originalImgBeforePerspective;
+    state.imgDataUrl = state.originalDataUrlBeforePerspective;
+    state.originalImgBeforePerspective = null;
+    state.originalDataUrlBeforePerspective = null;
+    state.perspectivePts = [];
+    state.eraseMask = null;
+    state.keepMask = null;
+    state.brushHistory = [];
+    state.rulerLine = null;
+    state.measurements = [];
+    state.nextMeasureNum = 1;
+    state.pxPerCm = null;
+    state.pxPerCmX = null;
+    state.pxPerCmY = null;
+    renderMeasurementsList();
+    updatePerspectiveBar();
+    runDetection();
+    showToast('Restored original phone photo');
+  });
+
+  el.btnClearPerspective?.addEventListener('click', () => {
+    state.perspectivePts = [];
+    updatePerspectiveBar();
+    renderSourceCanvas();
+  });
+
+  el.btnPerspectiveDone?.addEventListener('click', () => {
+    state.perspectivePts = [];
+    if (state.toolMode === 'perspective') setToolMode('select');
+    if (!state.originalImgBeforePerspective) el.perspectiveBar?.classList.add('hidden');
+    renderSourceCanvas();
+  });
+
+  el.btnClearCornerMeasure?.addEventListener('click', () => {
+    state.cornerMeasurePts = [];
+    updateCornerMeasureBar();
+    renderSourceCanvas();
+  });
+
+  el.btnCornerMeasureDone?.addEventListener('click', () => {
+    state.cornerMeasurePts = [];
+    if (state.toolMode === 'cornerMeasure') setToolMode('select');
+    el.cornerMeasureBar?.classList.add('hidden');
+    renderSourceCanvas();
+  });
+
+  el.btnCornerToRuler?.addEventListener('click', () => {
+    if (state.cornerMeasurePts.length < 2) return;
+    const [p1, p2] = state.cornerMeasurePts;
+    state.rulerLine = { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y };
+    const info = computeCornerDistanceInfo(p1, p2);
+    if (info.distCm !== null && info.distCm >= 0.5) {
+      el.inputRulerCm.value = info.distCm.toFixed(1);
+    }
+    state.cornerMeasurePts = [];
+    el.cornerMeasureBar?.classList.add('hidden');
+    if (state.toolMode !== 'ruler') setToolMode('ruler');
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const axis = classifyAxis(dx, dy);
+    el.rulerPxReadout.textContent = `${axis} · ${info.fullDistPx.toFixed(0)} px (corner-snapped) — enter real cm & click + Add Dimension`;
+    el.inputRulerCm.focus();
+    el.inputRulerCm.select();
     renderSourceCanvas();
   });
 
@@ -3201,8 +4269,47 @@
     if (!state.img) return;
     const pt = getCanvasCoords(e);
 
+    if (state.toolMode === 'perspective') {
+      for (let i = 0; i < state.perspectivePts.length; i++) {
+        if (Math.hypot(state.perspectivePts[i].x - pt.x, state.perspectivePts[i].y - pt.y) <= 14) {
+          state.draggingPerspIdx = i;
+          el.sourceCanvas.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+      if (state.perspectivePts.length < 4) {
+        const snap = findNearestCorner(pt, 18);
+        const chosen = snap ? { x: snap.x, y: snap.y } : { x: pt.x, y: pt.y };
+        state.perspectivePts.push(chosen);
+        if (state.perspectivePts.length === 4) {
+          state.perspectivePts = orderQuadCorners(state.perspectivePts);
+        }
+        updatePerspectiveBar();
+        renderSourceCanvas();
+      }
+      return;
+    }
+
+    if (state.toolMode === 'cornerMeasure') {
+      const snap = findNearestCorner(pt, 22);
+      const chosen = snap
+        ? { x: snap.x, y: snap.y, partId: snap.partId, label: snap.label }
+        : { x: pt.x, y: pt.y, partId: null, label: 'Pt' };
+      if (state.cornerMeasurePts.length >= 2) {
+        state.cornerMeasurePts = [chosen];
+      } else {
+        state.cornerMeasurePts.push(chosen);
+      }
+      updateCornerMeasureBar();
+      renderSourceCanvas();
+      return;
+    }
+
     if (state.toolMode === 'ruler') {
-      state.rulerLine = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      const snap = findNearestCorner(pt, 18);
+      const sx = snap ? snap.x : pt.x;
+      const sy = snap ? snap.y : pt.y;
+      state.rulerLine = { x1: sx, y1: sy, x2: sx, y2: sy };
       el.sourceCanvas.setPointerCapture(e.pointerId);
       renderSourceCanvas();
       return;
@@ -3242,20 +4349,43 @@
     if (!state.img) return;
     const pt = getCanvasCoords(e);
 
-    if (state.toolMode === 'ruler' && state.rulerLine && e.buttons === 1) {
-      state.rulerLine.x2 = pt.x;
-      state.rulerLine.y2 = pt.y;
-      const dx = state.rulerLine.x2 - state.rulerLine.x1;
-      const dy = state.rulerLine.y2 - state.rulerLine.y1;
-      const axis = classifyAxis(dx, dy);
-      const invS = 1 / Math.max(1e-6, state.procScale);
-      const fullDist = Math.hypot(dx, dy) * invS;
-      const estCm = (state.pxPerCmX && state.pxPerCmY)
-        ? Math.hypot((dx * invS) / state.pxPerCmX, (dy * invS) / state.pxPerCmY)
-        : (state.pxPerCm ? fullDist / state.pxPerCm : null);
-      el.rulerPxReadout.textContent = estCm
-        ? `${axis} · ${fullDist.toFixed(0)} px (est. ${estCm.toFixed(1)} cm) — enter real cm & press Enter`
-        : `${axis} · ${fullDist.toFixed(0)} px — enter real cm & click + Add Dimension`;
+    if (state.toolMode === 'perspective') {
+      const snap = findNearestCorner(pt, 18);
+      state.hoveredCorner = snap;
+      if (state.draggingPerspIdx >= 0 && e.buttons === 1) {
+        state.perspectivePts[state.draggingPerspIdx] = snap ? { x: snap.x, y: snap.y } : { x: pt.x, y: pt.y };
+        updatePerspectiveBar();
+      }
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'cornerMeasure') {
+      state.hoverPt = pt;
+      state.hoveredCorner = findNearestCorner(pt, 22);
+      renderSourceCanvas();
+      return;
+    }
+
+    if (state.toolMode === 'ruler') {
+      const snap = findNearestCorner(pt, 18);
+      state.hoveredCorner = snap;
+      if (state.rulerLine && e.buttons === 1) {
+        state.rulerLine.x2 = snap ? snap.x : pt.x;
+        state.rulerLine.y2 = snap ? snap.y : pt.y;
+        const dx = state.rulerLine.x2 - state.rulerLine.x1;
+        const dy = state.rulerLine.y2 - state.rulerLine.y1;
+        const axis = classifyAxis(dx, dy);
+        const invS = 1 / Math.max(1e-6, state.procScale);
+        const fullDist = Math.hypot(dx, dy) * invS;
+        const estCm = (state.pxPerCmX && state.pxPerCmY)
+          ? Math.hypot((dx * invS) / state.pxPerCmX, (dy * invS) / state.pxPerCmY)
+          : (state.pxPerCm ? fullDist / state.pxPerCm : null);
+        const snapHint = snap ? ` [Snapped ${snap.label}]` : '';
+        el.rulerPxReadout.textContent = estCm
+          ? `${axis} · ${fullDist.toFixed(0)} px (est. ${estCm.toFixed(1)} cm)${snapHint} — enter real cm & press Enter`
+          : `${axis} · ${fullDist.toFixed(0)} px${snapHint} — enter real cm & click + Add Dimension`;
+      }
       renderSourceCanvas();
       return;
     }
@@ -3276,13 +4406,26 @@
   });
 
   el.sourceCanvas.addEventListener('pointerleave', () => {
-    if (state.hoverPt) {
+    if (state.hoverPt || state.hoveredCorner) {
       state.hoverPt = null;
-      if (state.toolMode === 'erase' || state.toolMode === 'restore') renderSourceCanvas();
+      state.hoveredCorner = null;
+      if (state.toolMode === 'erase' || state.toolMode === 'restore' || state.toolMode === 'cornerMeasure' || state.toolMode === 'ruler') {
+        renderSourceCanvas();
+      }
     }
   });
 
   el.sourceCanvas.addEventListener('pointerup', () => {
+    if (state.draggingPerspIdx >= 0) {
+      state.draggingPerspIdx = -1;
+      if (state.perspectivePts.length === 4) {
+        state.perspectivePts = orderQuadCorners(state.perspectivePts);
+      }
+      updatePerspectiveBar();
+      renderSourceCanvas();
+      return;
+    }
+
     if (state.toolMode === 'ruler' && state.rulerLine) {
       const dist = Math.hypot(state.rulerLine.x2 - state.rulerLine.x1, state.rulerLine.y2 - state.rulerLine.y1);
       if (dist >= 5) {
