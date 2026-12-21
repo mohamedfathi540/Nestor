@@ -14,10 +14,7 @@ export function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function exportSVG(showToast) {
-  const r = state.lastResult;
-  if (!r || r.placed.length === 0) return showToast('Nothing to export');
-
+function buildMarkerSVG1to1(r) {
   // Compute 1-based part number within each product
   const partNumInProduct = new Map();
   const prodCounters = new Map();
@@ -27,25 +24,114 @@ export function exportSVG(showToast) {
     partNumInProduct.set(pat.id, nextNum);
   }
 
-  const w = Math.ceil(r.markerLengthCm + 2);
-  const h = r.rollWidthCm;
-  let body = `<rect x="0" y="0" width="${w}" height="${h}" fill="#ffffff" stroke="#000" stroke-width="0.2"/>\n`;
-  if (r.selvageCm > 0) {
-    body += `<line x1="0" y1="${r.selvageCm.toFixed(2)}" x2="${w}" y2="${r.selvageCm.toFixed(2)}" stroke="#94a3b8" stroke-width="0.1" stroke-dasharray="1 0.8"/>\n`;
-    body += `<line x1="0" y1="${(h - r.selvageCm).toFixed(2)}" x2="${w}" y2="${(h - r.selvageCm).toFixed(2)}" stroke="#94a3b8" stroke-width="0.1" stroke-dasharray="1 0.8"/>\n`;
+  const cutLenCm = Math.max(1, Number(r.markerLengthCm) || 0);
+  const cutLenM = cutLenCm / 100;
+  const rollWCm = Math.max(1, Number(r.rollWidthCm) || 150);
+  const selvCm = Math.max(0, Number(r.selvageCm) || 0);
+  const usableWCm = Math.max(0, rollWCm - 2 * selvCm);
+
+  // Outer margins (in exact cm) so dimension lines, ruler & 10x10cm 1:1 check never overlap cut pieces
+  const padL = 6.5;
+  const padT = 7.0;
+  const padR = 13.5;
+  const padB = 2.0;
+  const ox = padL;
+  const oy = padT;
+  const totalW = padL + cutLenCm + padR;
+  const totalH = padT + Math.max(rollWCm, 14) + padB;
+
+  const titleLine = escapeXml(
+    `FINAL CUT: ${cutLenCm.toFixed(1)} cm (${cutLenM.toFixed(2)} m) × ${rollWCm.toFixed(1)} cm` +
+    (selvCm > 0 ? `  |  Usable: ${usableWCm.toFixed(1)} cm (Selvage ${selvCm.toFixed(1)} cm)` : '') +
+    `  |  ${r.label || r.groupKey || 'Marker'}  |  ${r.layers || 1} layers  |  ${r.placed.length} pcs  |  SCALE 1:1 (Print 100% / Actual Size)`
+  );
+
+  let body = `<rect x="0" y="0" width="${totalW.toFixed(2)}" height="${totalH.toFixed(2)}" fill="#ffffff"/>\n`;
+
+  // Top specification header
+  body += `<text x="${ox.toFixed(2)}" y="1.75" font-family="Inter, Arial, sans-serif" font-size="1.25" font-weight="700" fill="#0f172a">${titleLine}</text>\n`;
+
+  // Horizontal Final Cut Length dimension line (exact 0 -> cutLenCm)
+  const dimY = oy - 3.3;
+  const dimMidX = ox + cutLenCm / 2;
+  const lenDimLabel = escapeXml(`FINAL CUT LENGTH: ${cutLenCm.toFixed(1)} cm (${cutLenM.toFixed(2)} m)`);
+  body += `<g stroke="#0f172a" stroke-width="0.12" fill="none">\n`;
+  body += `  <line x1="${ox.toFixed(2)}" y1="${(dimY - 0.8).toFixed(2)}" x2="${ox.toFixed(2)}" y2="${(oy - 0.2).toFixed(2)}"/>\n`;
+  body += `  <line x1="${(ox + cutLenCm).toFixed(2)}" y1="${(dimY - 0.8).toFixed(2)}" x2="${(ox + cutLenCm).toFixed(2)}" y2="${(oy - 0.2).toFixed(2)}"/>\n`;
+  body += `  <line x1="${ox.toFixed(2)}" y1="${dimY.toFixed(2)}" x2="${(ox + cutLenCm).toFixed(2)}" y2="${dimY.toFixed(2)}"/>\n`;
+  body += `  <path d="M ${(ox + 0.9).toFixed(2)} ${(dimY - 0.35).toFixed(2)} L ${ox.toFixed(2)} ${dimY.toFixed(2)} L ${(ox + 0.9).toFixed(2)} ${(dimY + 0.35).toFixed(2)}"/>\n`;
+  body += `  <path d="M ${(ox + cutLenCm - 0.9).toFixed(2)} ${(dimY - 0.35).toFixed(2)} L ${(ox + cutLenCm).toFixed(2)} ${dimY.toFixed(2)} L ${(ox + cutLenCm - 0.9).toFixed(2)} ${(dimY + 0.35).toFixed(2)}"/>\n`;
+  body += `</g>\n`;
+  body += `<text x="${dimMidX.toFixed(2)}" y="${(dimY - 0.45).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.15" font-weight="700" fill="#0f172a">${lenDimLabel}</text>\n`;
+
+  // Top edge physical ruler ticks (every 10 cm minor, every 50 cm major)
+  body += `<g stroke="#64748b" stroke-width="0.08" font-family="Inter, Arial, sans-serif" font-size="0.85" fill="#475569">\n`;
+  for (let cm = 0; cm <= Math.floor(cutLenCm); cm += 10) {
+    const tx = ox + cm;
+    const isMajor = cm % 50 === 0;
+    const tickH = isMajor ? 0.9 : 0.45;
+    body += `  <line x1="${tx.toFixed(2)}" y1="${(oy - tickH).toFixed(2)}" x2="${tx.toFixed(2)}" y2="${oy.toFixed(2)}"/>\n`;
+    if (isMajor && (cutLenCm - cm >= 8 || cm === 0)) {
+      body += `  <text x="${tx.toFixed(2)}" y="${(oy - 1.15).toFixed(2)}" text-anchor="middle">${cm}cm</text>\n`;
+    }
   }
+  body += `</g>\n`;
+
+  // Left Vertical Roll Width dimension line (exact 0 -> rollWCm)
+  const dimX = ox - 2.6;
+  const dimMidY = oy + rollWCm / 2;
+  const widthDimLabel = escapeXml(
+    `ROLL WIDTH: ${rollWCm.toFixed(1)} cm` + (selvCm > 0 ? ` (Usable ${usableWCm.toFixed(1)} cm)` : '')
+  );
+  body += `<g stroke="#0f172a" stroke-width="0.12" fill="none">\n`;
+  body += `  <line x1="${(dimX - 0.8).toFixed(2)}" y1="${oy.toFixed(2)}" x2="${(ox - 0.2).toFixed(2)}" y2="${oy.toFixed(2)}"/>\n`;
+  body += `  <line x1="${(dimX - 0.8).toFixed(2)}" y1="${(oy + rollWCm).toFixed(2)}" x2="${(ox - 0.2).toFixed(2)}" y2="${(oy + rollWCm).toFixed(2)}"/>\n`;
+  body += `  <line x1="${dimX.toFixed(2)}" y1="${oy.toFixed(2)}" x2="${dimX.toFixed(2)}" y2="${(oy + rollWCm).toFixed(2)}"/>\n`;
+  body += `  <path d="M ${(dimX - 0.35).toFixed(2)} ${(oy + 0.9).toFixed(2)} L ${dimX.toFixed(2)} ${oy.toFixed(2)} L ${(dimX + 0.35).toFixed(2)} ${(oy + 0.9).toFixed(2)}"/>\n`;
+  body += `  <path d="M ${(dimX - 0.35).toFixed(2)} ${(oy + rollWCm - 0.9).toFixed(2)} L ${dimX.toFixed(2)} ${(oy + rollWCm).toFixed(2)} L ${(dimX + 0.35).toFixed(2)} ${(oy + rollWCm - 0.9).toFixed(2)}"/>\n`;
+  body += `</g>\n`;
+  body += `<text x="${(dimX - 0.65).toFixed(2)}" y="${dimMidY.toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.15" font-weight="700" fill="#0f172a" transform="rotate(-90 ${(dimX - 0.65).toFixed(2)} ${dimMidY.toFixed(2)})">${widthDimLabel}</text>\n`;
+
+  // Exact Fabric Roll Boundary rectangle (cutLenCm × rollWCm)
+  body += `<rect x="${ox.toFixed(2)}" y="${oy.toFixed(2)}" width="${cutLenCm.toFixed(2)}" height="${rollWCm.toFixed(2)}" fill="#ffffff" stroke="#0f172a" stroke-width="0.2"/>\n`;
+  if (selvCm > 0) {
+    body += `<line x1="${ox.toFixed(2)}" y1="${(oy + selvCm).toFixed(2)}" x2="${(ox + cutLenCm).toFixed(2)}" y2="${(oy + selvCm).toFixed(2)}" stroke="#94a3b8" stroke-width="0.1" stroke-dasharray="1 0.8"/>\n`;
+    body += `<line x1="${ox.toFixed(2)}" y1="${(oy + rollWCm - selvCm).toFixed(2)}" x2="${(ox + cutLenCm).toFixed(2)}" y2="${(oy + rollWCm - selvCm).toFixed(2)}" stroke="#94a3b8" stroke-width="0.1" stroke-dasharray="1 0.8"/>\n`;
+  }
+
+  // Red dashed Final Cut Line at exact cutLenCm
+  body += `<line x1="${(ox + cutLenCm).toFixed(2)}" y1="${(oy - 0.8).toFixed(2)}" x2="${(ox + cutLenCm).toFixed(2)}" y2="${(oy + rollWCm + 0.8).toFixed(2)}" stroke="#dc2626" stroke-width="0.22" stroke-dasharray="1.2 0.8"/>\n`;
+
+  // 1:1 Scale Verification Reference Box (exact 10 cm × 10 cm = 100 × 100 mm) in right margin
+  const boxX = ox + cutLenCm + 2.0;
+  const boxY = oy;
+  body += `<g id="scale-check-10cm">\n`;
+  body += `  <rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="10" height="10" fill="#f8fafc" stroke="#0f172a" stroke-width="0.16"/>\n`;
+  body += `  <line x1="${(boxX + 5).toFixed(2)}" y1="${boxY.toFixed(2)}" x2="${(boxX + 5).toFixed(2)}" y2="${(boxY + 10).toFixed(2)}" stroke="#cbd5e1" stroke-width="0.08" stroke-dasharray="0.4 0.4"/>\n`;
+  body += `  <line x1="${boxX.toFixed(2)}" y1="${(boxY + 5).toFixed(2)}" x2="${(boxX + 10).toFixed(2)}" y2="${(boxY + 5).toFixed(2)}" stroke="#cbd5e1" stroke-width="0.08" stroke-dasharray="0.4 0.4"/>\n`;
+  for (let cm = 1; cm < 10; cm++) {
+    const tLen = cm === 5 ? 0.8 : 0.45;
+    body += `  <line x1="${(boxX + cm).toFixed(2)}" y1="${boxY.toFixed(2)}" x2="${(boxX + cm).toFixed(2)}" y2="${(boxY + tLen).toFixed(2)}" stroke="#0f172a" stroke-width="0.08"/>\n`;
+    body += `  <line x1="${boxX.toFixed(2)}" y1="${(boxY + cm).toFixed(2)}" x2="${(boxX + tLen).toFixed(2)}" y2="${(boxY + cm).toFixed(2)}" stroke="#0f172a" stroke-width="0.08"/>\n`;
+  }
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 3.8).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.0" font-weight="700" fill="#0f172a">1:1 SCALE</text>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 5.6).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.1" font-weight="700" fill="#dc2626">10 × 10 cm</text>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 7.2).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.82" fill="#475569">100 × 100 mm</text>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 11.4).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.85" font-weight="600" fill="#0f172a">Verify 1:1 with ruler</text>\n`;
+  body += `</g>\n`;
 
   for (const item of r.placed) {
     const p = item.pattern;
     const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
-    const d = polyToSmoothSvgPath(pts.map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]), 2);
-    const cx = item.xCm + rotW / 2;
-    const cy = item.yCm + r.selvageCm + rotH / 2;
+    const d = polyToSmoothSvgPath(pts.map(([x, y]) => [ox + item.xCm + x, oy + item.yCm + selvCm + y]), 2);
+    const cx = ox + item.xCm + rotW / 2;
+    const cy = oy + item.yCm + selvCm + rotH / 2;
     const partNo = partNumInProduct.get(p.id) || 1;
     const codeLabel = `${p.product} #${partNo}`;
     const rawName = String(p.name || p.id || '').trim();
     const arrow = p.orientation === 'vertical' ? '↕' : '↔';
+    const dimText = `${rotW.toFixed(1)}×${rotH.toFixed(1)}cm`;
 
     body += `<g>\n`;
     body += `  <path d="${d}" fill="none" stroke="#2563eb" stroke-width="0.15" stroke-linejoin="round"/>\n`;
@@ -63,23 +149,24 @@ export function exportSVG(showToast) {
       if (availH >= 8 && availW >= 9) {
         const fs1 = Math.max(0.9, Math.min(2.2, availW / 10, availH / 4.2));
         const fs2 = Math.max(0.8, Math.min(1.8, fs1 * 0.82));
-        const fs3 = Math.max(0.7, Math.min(1.4, fs1 * 0.72));
+        const fs3 = Math.max(0.7, Math.min(1.35, fs1 * 0.68));
         const l1 = escapeXml(clipText(codeLabel, Math.max(5, Math.floor((availW - 1.5) / (fs1 * 0.62)))));
         const l2 = escapeXml(clipText(rawName, Math.max(5, Math.floor((availW - 1.5) / (fs2 * 0.58)))));
+        const l3 = escapeXml(clipText(`${dimText} · ${arrow} ${item.angle}°`, Math.max(6, Math.floor((availW - 1.5) / (fs3 * 0.56)))));
         body += `    <text x="${cx.toFixed(2)}" y="${(cy - fs2 * 0.8).toFixed(2)}" text-anchor="middle" font-size="${fs1.toFixed(2)}" font-weight="700" fill="#0f172a">${l1}</text>\n`;
         body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.35).toFixed(2)}" text-anchor="middle" font-size="${fs2.toFixed(2)}" font-weight="500" fill="#1e293b">${l2}</text>\n`;
-        body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(2)}" text-anchor="middle" font-size="${fs3.toFixed(2)}" fill="#475569">${arrow} ${item.angle}°</text>\n`;
+        body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(2)}" text-anchor="middle" font-size="${fs3.toFixed(2)}" fill="#475569">${l3}</text>\n`;
       } else if (availH >= 4.5 && availW >= 6) {
         const fs1 = Math.max(0.8, Math.min(1.7, availH * 0.36));
-        const fs2 = Math.max(0.7, Math.min(1.4, availH * 0.30));
+        const fs2 = Math.max(0.7, Math.min(1.35, availH * 0.28));
         const l1 = escapeXml(clipText(codeLabel, Math.max(4, Math.floor((availW - 1) / (fs1 * 0.6)))));
-        const l2 = escapeXml(clipText(rawName, Math.max(4, Math.floor((availW - 1) / (fs2 * 0.58)))));
+        const l2 = escapeXml(clipText(`${rawName} (${dimText})`, Math.max(4, Math.floor((availW - 1) / (fs2 * 0.56)))));
         body += `    <text x="${cx.toFixed(2)}" y="${(cy - fs2 * 0.25).toFixed(2)}" text-anchor="middle" font-size="${fs1.toFixed(2)}" font-weight="700" fill="#0f172a">${l1}</text>\n`;
         body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.95).toFixed(2)}" text-anchor="middle" font-size="${fs2.toFixed(2)}" fill="#334155">${l2}</text>\n`;
       } else {
         const fs = Math.max(0.65, Math.min(1.4, availH * 0.58));
         const maxChars = Math.max(4, Math.floor((availW - 1) / (fs * 0.58)));
-        const combined = escapeXml(clipText(`${codeLabel} · ${rawName}`, maxChars));
+        const combined = escapeXml(clipText(`${codeLabel} · ${dimText}`, maxChars));
         body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs * 0.34).toFixed(2)}" text-anchor="middle" font-size="${fs.toFixed(2)}" font-weight="700" fill="#0f172a">${combined}</text>\n`;
       }
       body += `  </g>\n`;
@@ -87,9 +174,89 @@ export function exportSVG(showToast) {
     body += `</g>\n`;
   }
 
-  const svgText = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${w}cm" height="${h}cm" viewBox="0 0 ${w} ${h}">\n${body}</svg>`;
-  downloadBlob(svgText, `marker_${r.groupKey.replace(/\W+/g, '_')}_${r.rollWidthCm}cm_${r.layers}layers.svg`, 'image/svg+xml');
-  showToast('Exported 1:1 scale SVG marker with part labels');
+  const svgText = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${totalW.toFixed(2)}cm" height="${totalH.toFixed(2)}cm" viewBox="0 0 ${totalW.toFixed(2)} ${totalH.toFixed(2)}">\n${body}</svg>`;
+  return { svgText, cutLenCm, rollWCm, totalW, totalH };
+}
+
+export function exportSVG(showToast) {
+  const r = state.lastResult;
+  if (!r || r.placed.length === 0) return showToast('Nothing to export');
+
+  const { svgText, cutLenCm, rollWCm } = buildMarkerSVG1to1(r);
+  downloadBlob(
+    svgText,
+    `marker_${r.groupKey.replace(/\W+/g, '_')}_${cutLenCm.toFixed(1)}x${rollWCm}cm_${r.layers}layers_1to1.svg`,
+    'image/svg+xml'
+  );
+  showToast(`Exported 1:1 SVG (${cutLenCm.toFixed(1)} × ${rollWCm} cm + 10×10 cm scale check)`);
+}
+
+export function printMarker1to1(showToast) {
+  const r = state.lastResult;
+  if (!r || r.placed.length === 0) {
+    window.print();
+    return;
+  }
+
+  const { svgText, cutLenCm, rollWCm } = buildMarkerSVG1to1(r);
+  const win = window.open('', '_blank', 'width=1100,height=780');
+  if (!win) {
+    if (showToast) showToast('Pop-up blocked — allow pop-ups or use 1:1 SVG download');
+    window.print();
+    return;
+  }
+
+  const doc = win.document;
+  doc.title = `1:1 Marker Print — ${r.label || r.groupKey} (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: #f1f5f9; }
+    .toolbar {
+      position: sticky; top: 0; left: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 16px; background: #0f172a; color: #f8fafc; font-size: 13px;
+    }
+    .toolbar .dims { font-weight: 700; color: #93c5fd; }
+    .toolbar button {
+      background: #2563eb; color: #fff; border: 0; border-radius: 8px;
+      padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
+    }
+    .toolbar button:hover { background: #1d4ed8; }
+    .stage { padding: 16px; display: inline-block; background: #fff; margin: 16px; box-shadow: 0 4px 16px rgba(15,23,42,0.12); }
+    @page { margin: 0; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .stage { margin: 0; padding: 0; box-shadow: none; }
+    }
+  `;
+  doc.head.appendChild(style);
+
+  const toolbar = doc.createElement('div');
+  toolbar.className = 'toolbar';
+  const info = doc.createElement('div');
+  const dimsSpan = doc.createElement('span');
+  dimsSpan.className = 'dims';
+  dimsSpan.textContent = `Final Cut: ${cutLenCm.toFixed(1)} cm (${(cutLenCm / 100).toFixed(2)} m) × ${rollWCm} cm`;
+  info.append(dimsSpan, doc.createTextNode('  ·  Includes 10 × 10 cm (100 × 100 mm) 1:1 Ruler Check  ·  Set Print Scale to "100% / Actual Size"'));
+
+  const printBtn = doc.createElement('button');
+  printBtn.type = 'button';
+  printBtn.textContent = 'Print / Save 1:1 PDF';
+  printBtn.addEventListener('click', () => win.print());
+  toolbar.append(info, printBtn);
+
+  const stage = doc.createElement('div');
+  stage.className = 'stage';
+  const parsedSvg = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  if (parsedSvg.documentElement && parsedSvg.documentElement.nodeName.toLowerCase() === 'svg') {
+    stage.appendChild(doc.importNode(parsedSvg.documentElement, true));
+  }
+
+  doc.body.replaceChildren(toolbar, stage);
+  if (showToast) showToast(`Opened 1:1 Print preview (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`);
 }
 
 export function exportDXF(showToast) {
@@ -103,15 +270,35 @@ export function exportDXF(showToast) {
     }
     lines.push('0', 'SEQEND');
   };
+  const addText = (xCm, yCm, heightMm, text, layer) => {
+    lines.push(
+      '0', 'TEXT', '8', layer,
+      '10', (xCm * 10).toFixed(2),
+      '20', ((r.rollWidthCm - yCm) * 10).toFixed(2),
+      '40', heightMm.toFixed(2),
+      '1', String(text).replace(/[\r\n]+/g, ' ')
+    );
+  };
+
   addPoly([[0, 0], [r.markerLengthCm, 0], [r.markerLengthCm, r.rollWidthCm], [0, r.rollWidthCm]], 'ROLL_BOUNDARY');
+  // 100 × 100 mm (10 × 10 cm) 1:1 scale verification square right outside the cut line
+  const checkX = r.markerLengthCm + 3;
+  addPoly([[checkX, 0], [checkX + 10, 0], [checkX + 10, 10], [checkX, 10]], 'SCALE_CHECK_100MM');
+  addText(0, -3, 18, `FINAL CUT: ${r.markerLengthCm.toFixed(1)} cm x ${r.rollWidthCm} cm (SCALE 1:1 mm)`, 'DIMENSIONS');
+  addText(checkX, 12.5, 12, '1:1 SCALE CHECK 100x100mm (10x10cm)', 'DIMENSIONS');
+
   for (const item of r.placed) {
     const pts = transformPoly(item.pattern.poly, item.pattern.widthCm, item.pattern.heightCm, item.angle)
       .map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]);
     addPoly(pts, item.pattern.id);
   }
   lines.push('0', 'ENDSEC', '0', 'EOF');
-  downloadBlob(lines.join('\n'), `marker_${r.groupKey.replace(/\W+/g, '_')}_${r.rollWidthCm}cm_${r.layers}layers.dxf`, 'application/dxf');
-  showToast('Exported 1:1 AutoCAD R12 DXF (mm)');
+  downloadBlob(
+    lines.join('\n'),
+    `marker_${r.groupKey.replace(/\W+/g, '_')}_${r.markerLengthCm.toFixed(1)}x${r.rollWidthCm}cm_${r.layers}layers_1to1.dxf`,
+    'application/dxf'
+  );
+  showToast(`Exported 1:1 DXF (${r.markerLengthCm.toFixed(1)} × ${r.rollWidthCm} cm + 100×100 mm check)`);
 }
 
 export function exportCSV(showToast) {
@@ -616,9 +803,7 @@ function buildSinglePartSVG1to1(part) {
   const totalW = contentW + padX * 2;
   const totalH = hCm + padTop + padBottom;
 
-  const d = pts
-    .map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${(offsetX + x).toFixed(3)} ${(padTop + y).toFixed(3)}`)
-    .join(' ') + ' Z';
+  const d = polyToSmoothSvgPath(pts.map(([x, y]) => [offsetX + x, padTop + y]), 3);
 
   const titleText = escapeXml(`${part.product || 'Product'} — ${part.name || part.id} (${wCm} × ${hCm} cm · Qty ×${Number(part.qtyPerUnit) || 1})`);
   const fabricText = escapeXml(`${part.fabric || ''} · ${part.allow180 ? '0°/180°' : '0° Lock'} · Scale 1:1`);

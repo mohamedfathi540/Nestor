@@ -458,7 +458,7 @@ export function renderNestingResult(res, badgeOverride = null) {
   );
   document.getElementById('marker-title').textContent = `${res.label} — ${res.rollWidthCm} cm Roll`;
   document.getElementById('marker-engine-badge').textContent = resolvedBadge;
-  document.getElementById('marker-layer-badge').textContent = `1-Layer Marker (${markerMeters.toFixed(2)} m) × ${res.layers} layers`;
+  document.getElementById('marker-layer-badge').textContent = `Final Cut: ${res.markerLengthCm.toFixed(1)} × ${res.rollWidthCm} cm (${markerMeters.toFixed(2)} m) · ×${res.layers} layers`;
 
   renderMarkerSVG(res);
   saveLastNestResult(res, resolvedBadge);
@@ -526,7 +526,7 @@ function renderMarkerSVG(res) {
   if (res.markerLengthCm > 0) {
     const cutX = padL + res.markerLengthCm * scale;
     html += `<line x1="${cutX}" y1="${padT - 4}" x2="${cutX}" y2="${padT + rollHpx + 4}" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="5 3"/>`;
-    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#f87171">${(res.markerLengthCm / 100).toFixed(2)}m</text>`;
+    html += `<text x="${cutX + 4}" y="${padT + 14}" font-size="11" font-weight="700" fill="#f87171">${res.markerLengthCm.toFixed(1)} cm (${(res.markerLengthCm / 100).toFixed(2)} m)</text>`;
   }
 
   // Compute 1-based part number within each product
