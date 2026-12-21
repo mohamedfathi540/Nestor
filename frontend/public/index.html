@@ -948,6 +948,10 @@
             <i data-lucide="file-up" class="w-4 h-4"></i> Import PatternCut JSON
             <input id="in-import-patterncut" type="file" accept=".json,application/json" class="hidden">
           </label>
+          <label class="px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50/70 text-xs font-semibold text-indigo-900 flex items-center gap-1.5 cursor-pointer select-none" title="When importing a PatternCut JSON for an existing product, add the new parts without overwriting existing ones">
+            <input id="chk-import-append" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500">
+            <span>Append Parts</span>
+          </label>
           <button type="button" id="btn-export-json" class="px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1.5">
             <i data-lucide="download" class="w-4 h-4"></i> Backup JSON
           </button>

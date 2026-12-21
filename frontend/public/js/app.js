@@ -217,7 +217,7 @@ function normalizeImportedPolygon(rawPoly) {
   return pts.length >= 3 ? pts : fallback;
 }
 
-function importPatternCutProduct(parsed) {
+function importPatternCutProduct(parsed, { append = true } = {}) {
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.parts) || parsed.parts.length === 0) {
     return false;
   }
@@ -226,13 +226,17 @@ function importPatternCutProduct(parsed) {
   const existingForProd = state.patterns.filter(p => p.product === prodCode);
   const existingColorById = new Map(existingForProd.map(p => [p.id, p.color]));
   const isUpdate = existingForProd.length > 0;
+  const shouldAppend = Boolean(isUpdate && append);
 
-  // Keep patterns belonging to other products
-  const keptPatterns = state.patterns.filter(p => p.product !== prodCode);
+  // Keep existing product parts when append=true; otherwise replace only this product's parts
+  const keptPatterns = shouldAppend
+    ? [...state.patterns]
+    : state.patterns.filter(p => p.product !== prodCode);
   const usedIds = new Set(keptPatterns.map(p => p.id));
+  const numOffset = shouldAppend ? existingForProd.length : 0;
 
   const newParts = parsed.parts.map((part, idx) => {
-    const rawId = String(part?.id || `${prodCode}-${idx + 1}`).trim().slice(0, 80) || `${prodCode}-${idx + 1}`;
+    const rawId = String(part?.id || `${prodCode}-${numOffset + idx + 1}`).trim().slice(0, 80) || `${prodCode}-${numOffset + idx + 1}`;
     let partId = rawId;
     let suffix = 2;
     while (usedIds.has(partId)) {
@@ -240,7 +244,7 @@ function importPatternCutProduct(parsed) {
     }
     usedIds.add(partId);
 
-    const partName = String(part?.name || `Part ${idx + 1}`).trim().slice(0, 120) || `Part ${idx + 1}`;
+    const partName = String(part?.name || `Part ${numOffset + idx + 1}`).trim().slice(0, 120) || `Part ${numOffset + idx + 1}`;
     const allow180Raw = typeof part?.allow180 === 'boolean' ? part.allow180 : undefined;
     const fabricName = resolveOrCreateMaterial(part?.fabric, allow180Raw ?? true);
     const matObj = getMaterialObj(fabricName);
@@ -282,7 +286,10 @@ function importPatternCutProduct(parsed) {
   renderGroupPills();
   renderPatternLibrary();
   runAndRenderNesting();
-  showToast(`${isUpdate ? 'Updated' : 'Imported'} ${prodCode} (${newParts.length} parts) from PatternCut JSON`);
+  const totalForProd = state.patterns.filter(p => p.product === prodCode).length;
+  const verb = shouldAppend ? 'Appended to' : (isUpdate ? 'Replaced' : 'Imported');
+  const countLabel = shouldAppend ? `+${newParts.length} parts · ${totalForProd} total` : `${newParts.length} parts`;
+  showToast(`${verb} ${prodCode} (${countLabel}) from PatternCut JSON`);
   return true;
 }
 
@@ -1084,7 +1091,9 @@ function bindEvents() {
     reader.onload = ev => {
       try {
         const parsed = JSON.parse(ev.target.result);
-        if (!importPatternCutProduct(parsed)) {
+        const appendEl = document.getElementById('chk-import-append');
+        const append = appendEl ? Boolean(appendEl.checked) : true;
+        if (!importPatternCutProduct(parsed, { append })) {
           showToast('Invalid PatternCut JSON (expected { id, name, parts: [...] })');
         }
       } catch (_) {
@@ -1112,7 +1121,7 @@ function bindEvents() {
           }
           saveState(); renderMaterialsBar(); renderOrderInputs(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
           showToast('Library imported successfully');
-        } else if (importPatternCutProduct(parsed)) {
+        } else if (importPatternCutProduct(parsed, { append: document.getElementById('chk-import-append')?.checked !== false })) {
           // Handled PatternCut product JSON cleanly if uploaded here too
         } else {
           showToast('Unrecognized JSON format');

@@ -456,6 +456,10 @@
               </div>
             </div>
           </div>
+          <label class="flex items-center gap-2 text-[11px] font-semibold text-indigo-950 cursor-pointer select-none" title="When this product name already exists in Nestor, add these new parts alongside existing ones instead of overwriting them">
+            <input id="chkNestorAppendParts" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
+            <span>Append to existing product (keep existing parts, don't overwrite)</span>
+          </label>
           <button id="btnSendToNestor" type="button" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm transition flex items-center justify-center gap-1.5">
             <i data-lucide="send" class="w-4 h-4"></i>
             <span id="btnSendToNestorLabel">Add All Parts to Nestor (Products &amp; Digitizer)</span>
@@ -543,6 +547,7 @@
     btnHeaderSendToNestor: document.getElementById('btnHeaderSendToNestor'),
     btnSendToNestor: document.getElementById('btnSendToNestor'),
     btnSendToNestorLabel: document.getElementById('btnSendToNestorLabel'),
+    chkNestorAppendParts: document.getElementById('chkNestorAppendParts'),
     nestorProductName: document.getElementById('nestorProductName'),
     nestorBulkFabric: document.getElementById('nestorBulkFabric'),
     btnApplyFabricAll: document.getElementById('btnApplyFabricAll'),
@@ -2269,11 +2274,15 @@
 
       const existingForProd = existingPatterns.filter(p => p.product === prodName);
       const isUpdate = existingForProd.length > 0;
-      const keptPatterns = existingPatterns.filter(p => p.product !== prodName);
+      const appendMode = el.chkNestorAppendParts ? Boolean(el.chkNestorAppendParts.checked) : true;
+      const keptPatterns = (isUpdate && appendMode)
+        ? existingPatterns
+        : existingPatterns.filter(p => p.product !== prodName);
       const usedIds = new Set(keptPatterns.map(p => p.id));
+      const numOffset = (isUpdate && appendMode) ? existingForProd.length : 0;
 
       const newParts = state.parts.map((p, idx) => {
-        const baseId = (p.code && p.code.trim()) ? p.code.trim().slice(0, 80) : `${prodName}-${idx + 1}`;
+        const baseId = (p.code && p.code.trim()) ? p.code.trim().slice(0, 80) : `${prodName}-${numOffset + idx + 1}`;
         let partId = baseId;
         let suffix = 2;
         while (usedIds.has(partId)) {
@@ -2292,7 +2301,7 @@
 
         return {
           id: partId,
-          name: String(p.label || `Part ${idx + 1}`).trim().slice(0, 120),
+          name: String(p.label || `Part ${numOffset + idx + 1}`).trim().slice(0, 120),
           product: prodName,
           fabric: fabricName,
           widthCm: Math.max(0.5, Number(p.wCm) || 30),
@@ -2378,10 +2387,12 @@
 
       populateFabricDropdowns(materials);
 
-      const actionWord = isUpdate ? 'Updated' : 'Added';
-      el.nestorSyncStatus.textContent = `${actionWord} "${prodName}" (${newParts.length} part${newParts.length === 1 ? '' : 's'}) in Nestor Products & Digitizer`;
+      const actionWord = isUpdate ? (appendMode ? 'Appended to' : 'Replaced') : 'Added';
+      const totalForProd = updatedPatterns.filter(p => p.product === prodName).length;
+      const extraInfo = (isUpdate && appendMode) ? ` · ${totalForProd} total` : '';
+      el.nestorSyncStatus.textContent = `${actionWord} "${prodName}" (+${newParts.length} part${newParts.length === 1 ? '' : 's'}${extraInfo}) in Nestor Products & Digitizer`;
       el.nestorSyncStatus.classList.remove('hidden');
-      showToast(`${actionWord} "${prodName}" (${newParts.length} parts) to Nestor automatically!`);
+      showToast(`${actionWord} "${prodName}" (${newParts.length} part${newParts.length === 1 ? '' : 's'}${extraInfo}) in Nestor!`);
     } catch (_) {
       showToast('Could not save to Nestor — try Export JSON instead');
     } finally {
