@@ -346,17 +346,34 @@
       <!-- Interactive Source Canvas -->
       <div id="dropZone" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 shadow-sm overflow-hidden flex flex-col">
         <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex items-center gap-2 text-slate-600">
-            <i data-lucide="image" class="w-4 h-4 text-slate-400"></i>
-            <span id="photoMeta" class="font-medium">No photo loaded</span>
+          <div class="flex items-center gap-2 text-slate-600 min-w-0">
+            <i data-lucide="image" class="w-4 h-4 text-slate-400 shrink-0"></i>
+            <span id="photoMeta" class="font-medium truncate">No photo loaded</span>
           </div>
-          <div id="canvasHint" class="text-slate-500">
-            Click any highlighted part to inspect &amp; edit, or drop a new photo here
+          <div class="flex flex-wrap items-center gap-2">
+            <div id="canvasHint" class="text-slate-500 hidden md:block">
+              Click any highlighted part to inspect &amp; edit, or drop a new photo here
+            </div>
+            <!-- Canvas Zoom & Pan Controls -->
+            <div class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-1 py-0.5 shadow-2xs" title="Scroll wheel to zoom toward cursor · Right-drag or Space+drag to pan">
+              <button id="btnZoomOut" type="button" class="p-1 rounded hover:bg-slate-100 text-slate-700 transition" title="Zoom Out (-)">
+                <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
+              </button>
+              <button id="btnZoomReset" type="button" class="px-1.5 py-0.5 rounded hover:bg-slate-100 font-mono font-bold text-[11px] text-slate-700 min-w-[44px] text-center transition" title="Reset Zoom to 100% (Fit)">100%</button>
+              <button id="btnZoomIn" type="button" class="p-1 rounded hover:bg-slate-100 text-slate-700 transition" title="Zoom In (+)">
+                <i data-lucide="zoom-in" class="w-3.5 h-3.5"></i>
+              </button>
+              <span class="w-px h-3.5 bg-slate-200 mx-0.5"></span>
+              <button id="btnPanMode" type="button" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 text-slate-700 text-[11px] font-semibold transition" title="Pan zoomed photo (or hold Space / right-click drag anytime)">
+                <i data-lucide="hand" class="w-3.5 h-3.5"></i>
+                <span>Pan</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="relative bg-slate-900 flex items-center justify-center min-h-[340px] max-h-[62vh] overflow-hidden select-none">
-          <canvas id="sourceCanvas" class="max-w-full max-h-[62vh] w-auto h-auto block cursor-pointer touch-none"></canvas>
+        <div id="canvasViewport" class="relative bg-slate-900 flex items-center justify-center min-h-[340px] max-h-[62vh] overflow-hidden select-none">
+          <canvas id="sourceCanvas" class="max-w-full max-h-[62vh] w-auto h-auto block cursor-pointer touch-none origin-center will-change-transform"></canvas>
           <div id="emptyOverlay" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 p-6 text-center gap-3">
             <div class="w-14 h-14 rounded-2xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
               <i data-lucide="upload-cloud" class="w-8 h-8"></i>
@@ -705,7 +722,12 @@
     selectDetectMode: document.getElementById('selectDetectMode'),
     selectOutputStyle: document.getElementById('selectOutputStyle'),
     dropZone: document.getElementById('dropZone'),
+    canvasViewport: document.getElementById('canvasViewport'),
     sourceCanvas: document.getElementById('sourceCanvas'),
+    btnZoomOut: document.getElementById('btnZoomOut'),
+    btnZoomIn: document.getElementById('btnZoomIn'),
+    btnZoomReset: document.getElementById('btnZoomReset'),
+    btnPanMode: document.getElementById('btnPanMode'),
     emptyOverlay: document.getElementById('emptyOverlay'),
     photoMeta: document.getElementById('photoMeta'),
     canvasHint: document.getElementById('canvasHint'),
@@ -4309,6 +4331,7 @@
         state.originalImgBeforePerspective = null;
         state.originalDataUrlBeforePerspective = null;
         state.perspectivePts = [];
+        resetCanvasZoom();
         state.cornerMeasurePts = [];
         state.pxPerCm = null;
         state.pxPerCmX = null;
@@ -4696,6 +4719,115 @@
     showToast('Detection & smoothing settings reset');
   });
 
+  // ---------- Canvas Zoom & Pan (100%–600%, cursor-anchored wheel zoom + pan) ----------
+  const viewZoom = {
+    scale: 1,
+    panX: 0,
+    panY: 0,
+    panMode: false,
+    spaceHeld: false,
+    isPanning: false,
+    panStartX: 0,
+    panStartY: 0,
+    panOrigX: 0,
+    panOrigY: 0
+  };
+
+  function applyCanvasTransform() {
+    if (!el.sourceCanvas) return;
+    if (viewZoom.scale <= 1.001) {
+      viewZoom.scale = 1;
+      viewZoom.panX = 0;
+      viewZoom.panY = 0;
+    }
+    el.sourceCanvas.style.transform = `translate(${viewZoom.panX.toFixed(1)}px, ${viewZoom.panY.toFixed(1)}px) scale(${viewZoom.scale.toFixed(4)})`;
+    if (el.btnZoomReset) {
+      el.btnZoomReset.textContent = `${Math.round(viewZoom.scale * 100)}%`;
+    }
+    if (el.btnPanMode) {
+      el.btnPanMode.classList.toggle('bg-blue-600', viewZoom.panMode);
+      el.btnPanMode.classList.toggle('text-white', viewZoom.panMode);
+      el.btnPanMode.classList.toggle('hover:bg-blue-700', viewZoom.panMode);
+      el.btnPanMode.classList.toggle('text-slate-700', !viewZoom.panMode);
+    }
+    if (viewZoom.panMode || viewZoom.spaceHeld) {
+      el.sourceCanvas.style.cursor = viewZoom.isPanning ? 'grabbing' : 'grab';
+    } else {
+      el.sourceCanvas.style.cursor = '';
+    }
+  }
+
+  function resetCanvasZoom() {
+    viewZoom.scale = 1;
+    viewZoom.panX = 0;
+    viewZoom.panY = 0;
+    viewZoom.panMode = false;
+    viewZoom.isPanning = false;
+    applyCanvasTransform();
+  }
+
+  function setCanvasZoom(nextScale, anchorClientX = null, anchorClientY = null) {
+    if (!state.img || !el.canvasViewport) return;
+    const clamped = Math.max(1, Math.min(6, nextScale));
+    if (Math.abs(clamped - viewZoom.scale) < 1e-4) return;
+
+    if (clamped <= 1.001) {
+      viewZoom.scale = 1;
+      viewZoom.panX = 0;
+      viewZoom.panY = 0;
+      applyCanvasTransform();
+      return;
+    }
+
+    const vpRect = el.canvasViewport.getBoundingClientRect();
+    const cx = vpRect.left + vpRect.width * 0.5;
+    const cy = vpRect.top + vpRect.height * 0.5;
+    const ax = anchorClientX !== null ? anchorClientX : cx;
+    const ay = anchorClientY !== null ? anchorClientY : cy;
+
+    // Keep the point under (ax, ay) stationary while zooming
+    const ratio = clamped / viewZoom.scale;
+    viewZoom.panX = (ax - cx) - ratio * ((ax - cx) - viewZoom.panX);
+    viewZoom.panY = (ay - cy) - ratio * ((ay - cy) - viewZoom.panY);
+    viewZoom.scale = clamped;
+    applyCanvasTransform();
+  }
+
+  el.btnZoomIn?.addEventListener('click', () => setCanvasZoom(viewZoom.scale * 1.35));
+  el.btnZoomOut?.addEventListener('click', () => setCanvasZoom(viewZoom.scale / 1.35));
+  el.btnZoomReset?.addEventListener('click', () => resetCanvasZoom());
+  el.btnPanMode?.addEventListener('click', () => {
+    viewZoom.panMode = !viewZoom.panMode;
+    applyCanvasTransform();
+  });
+
+  el.canvasViewport?.addEventListener('wheel', (e) => {
+    if (!state.img) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+    setCanvasZoom(viewZoom.scale * factor, e.clientX, e.clientY);
+  }, { passive: false });
+
+  el.canvasViewport?.addEventListener('contextmenu', (e) => {
+    if (viewZoom.scale > 1) e.preventDefault();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+      if (state.img && viewZoom.scale > 1) {
+        e.preventDefault();
+        viewZoom.spaceHeld = true;
+        applyCanvasTransform();
+      }
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      viewZoom.spaceHeld = false;
+      applyCanvasTransform();
+    }
+  });
+
   function getCanvasCoords(e) {
     const rect = el.sourceCanvas.getBoundingClientRect();
     return {
@@ -4743,6 +4875,21 @@
 
   el.sourceCanvas.addEventListener('pointerdown', (e) => {
     if (!state.img) return;
+
+    // Pan when Pan Mode is active, Space is held, or Middle/Right button is pressed while zoomed
+    const shouldPan = viewZoom.panMode || viewZoom.spaceHeld || e.button === 1 || (e.button === 2 && viewZoom.scale > 1);
+    if (shouldPan) {
+      e.preventDefault();
+      viewZoom.isPanning = true;
+      viewZoom.panStartX = e.clientX;
+      viewZoom.panStartY = e.clientY;
+      viewZoom.panOrigX = viewZoom.panX;
+      viewZoom.panOrigY = viewZoom.panY;
+      el.sourceCanvas.setPointerCapture(e.pointerId);
+      applyCanvasTransform();
+      return;
+    }
+
     const pt = getCanvasCoords(e);
 
     if (state.toolMode === 'perspective') {
@@ -4823,6 +4970,12 @@
 
   el.sourceCanvas.addEventListener('pointermove', (e) => {
     if (!state.img) return;
+    if (viewZoom.isPanning) {
+      viewZoom.panX = viewZoom.panOrigX + (e.clientX - viewZoom.panStartX);
+      viewZoom.panY = viewZoom.panOrigY + (e.clientY - viewZoom.panStartY);
+      applyCanvasTransform();
+      return;
+    }
     const pt = getCanvasCoords(e);
 
     if (state.toolMode === 'perspective') {
@@ -4892,6 +5045,11 @@
   });
 
   el.sourceCanvas.addEventListener('pointerup', () => {
+    if (viewZoom.isPanning) {
+      viewZoom.isPanning = false;
+      applyCanvasTransform();
+      return;
+    }
     if (state.draggingPerspIdx >= 0) {
       state.draggingPerspIdx = -1;
       if (state.perspectivePts.length === 4) {
