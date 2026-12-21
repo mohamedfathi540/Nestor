@@ -779,6 +779,9 @@ function buildPartSvg(p, svgW = 164, svgH = 116, pad = 12) {
   return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[${svgW}px] h-[${svgH}px] block"><path d="${d}" fill="${safeColor}" fill-opacity="0.22" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 
+let savedLibraryScrollY = null;
+let lastOpenedLibraryProduct = null;
+
 export function renderPatternLibrary() {
   renderMaterialsBar();
   const fabrics = getUniqueFabrics();
@@ -1226,6 +1229,8 @@ export function renderPatternLibrary() {
 
     grid.querySelectorAll('[data-open-prod]').forEach(card => {
       card.addEventListener('click', () => {
+        savedLibraryScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        lastOpenedLibraryProduct = card.dataset.openProd;
         state.selectedLibraryProduct = card.dataset.openProd;
         saveUiSession();
         renderPatternLibrary();
@@ -1409,9 +1414,31 @@ export function renderPatternLibrary() {
   window.lucide?.createIcons();
 
   document.getElementById('btn-back-to-products')?.addEventListener('click', () => {
+    const returnProd = state.selectedLibraryProduct || lastOpenedLibraryProduct;
+    const returnY = savedLibraryScrollY;
     state.selectedLibraryProduct = null;
     saveUiSession();
     renderPatternLibrary();
+
+    requestAnimationFrame(() => {
+      const targetCard = returnProd
+        ? Array.from(document.querySelectorAll('#pattern-library-grid [data-open-prod]'))
+            .find(el => el.dataset.openProd === returnProd)
+        : null;
+
+      if (returnY !== null && Number.isFinite(returnY)) {
+        window.scrollTo(0, returnY);
+      } else if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+
+      if (targetCard) {
+        targetCard.classList.add('ring-2', 'ring-indigo-500', 'ring-offset-2');
+        setTimeout(() => {
+          targetCard.classList.remove('ring-2', 'ring-indigo-500', 'ring-offset-2');
+        }, 1200);
+      }
+    });
   });
 
   bindCoverHandlers();

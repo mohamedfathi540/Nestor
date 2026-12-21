@@ -3,7 +3,7 @@ import { requireAuth, getAuth, logout, changePassword, deleteAccount, apiFetch, 
 import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261219a';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV, printMarker1to1 } from './exporters.js?v=20261219a';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261219a';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
@@ -1032,7 +1032,7 @@ function bindEvents() {
   document.getElementById('btn-export-svg').addEventListener('click', () => exportSVG(showToast));
   document.getElementById('btn-export-dxf').addEventListener('click', () => exportDXF(showToast));
   document.getElementById('btn-export-csv').addEventListener('click', () => exportCSV(showToast));
-  document.getElementById('btn-print').addEventListener('click', () => printMarker1to1(showToast));
+  document.getElementById('btn-print').addEventListener('click', () => window.print());
 
   document.getElementById('btn-open-digitizer').addEventListener('click', () => { renderMaterialsBar(); document.getElementById('digitizer-panel').classList.remove('hidden'); });
   document.getElementById('btn-close-digitizer').addEventListener('click', () => document.getElementById('digitizer-panel').classList.add('hidden'));
