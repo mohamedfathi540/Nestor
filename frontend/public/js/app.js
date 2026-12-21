@@ -673,6 +673,7 @@ function bindEvents() {
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-group-product')?.addEventListener('change', e => { state.groupByProduct = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-large-edges')?.addEventListener('change', e => { state.largePartsAtEdges = e.target.checked; runAndRenderNesting(); });
+  document.getElementById('chk-rect-snap')?.addEventListener('change', e => { state.rectSnap = e.target.checked; runAndRenderNesting(); });
 
   document.getElementById('sel-nest-engine')?.addEventListener('change', e => {
     const val = e.target.value;
@@ -703,6 +704,7 @@ function bindEvents() {
         truePoly: Boolean(truePoly),
         allow180Global: Boolean(allow180Global),
         allow90Global: Boolean(allow90Global),
+        rectSnap: Boolean(state.rectSnap),
         engine: 'sparrow',
         timeLimitSec,
         parallelRuns,
@@ -865,6 +867,7 @@ function bindEvents() {
             allow90Global: effectiveAllow90,
             groupByProduct: c.groupByProduct,
             largePartsAtEdges: c.largePartsAtEdges,
+            rectSnap: Boolean(state.rectSnap),
           }
         );
         if (isBetterNest(res, bestResult)) {
@@ -957,6 +960,7 @@ function bindEvents() {
           allow90Global: state.allow90Global,
           groupByProduct: state.groupByProduct,
           largePartsAtEdges: state.largePartsAtEdges,
+          rectSnap: Boolean(state.rectSnap),
           customOrderings,
           lnsIterations,
           shouldStop: () => nestStopRequested,
@@ -2321,6 +2325,7 @@ async function init() {
     const allow90El = document.getElementById('chk-allow-90');
     const groupEl = document.getElementById('chk-group-product');
     const largeEdgesEl = document.getElementById('chk-large-edges');
+    const rectSnapEl = document.getElementById('chk-rect-snap');
     const autoMatchEl = document.getElementById('chk-auto-match-layers');
     const targetLayersEl = document.getElementById('in-target-layers');
     const layerOptModeEl = document.getElementById('sel-layer-opt-mode');
@@ -2341,6 +2346,7 @@ async function init() {
     if (allow90El) allow90El.checked = Boolean(state.allow90Global);
     if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
     if (largeEdgesEl) largeEdgesEl.checked = Boolean(state.largePartsAtEdges);
+    if (rectSnapEl) rectSnapEl.checked = state.rectSnap !== false;
     if (autoMatchEl) autoMatchEl.checked = Boolean(state.autoMatchLayers);
     if (targetLayersEl) targetLayersEl.value = String(state.targetLayersCap || 100);
     if (layerOptModeEl) layerOptModeEl.value = state.layerOptMode === 'exact' ? 'exact' : 'max';

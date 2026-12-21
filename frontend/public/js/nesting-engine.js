@@ -1467,6 +1467,232 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     });
   }
 
+  function isPatternRectangular(p) {
+    if (!truePoly || p._bulkMeta) return true;
+    const poly = p.poly;
+    if (!Array.isArray(poly) || poly.length < 3) return true;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [nx, ny] of poly) {
+      if (nx < minX) minX = nx;
+      if (nx > maxX) maxX = nx;
+      if (ny < minY) minY = ny;
+      if (ny > maxY) maxY = ny;
+    }
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+    if (bw <= 1e-6 || bh <= 1e-6) return true;
+    return polygonAreaNorm(poly) / (bw * bh) >= 0.98;
+  }
+
+  function tryRectangularSnapPack() {
+    if (instances.length === 0 || !instances.every(it => isPatternRectangular(it.pattern))) {
+      return null;
+    }
+    const gap = Math.max(0, spacingCm);
+    const items = instances.map(it => ({
+      pattern: it.pattern,
+      w: it.pattern.widthCm,
+      h: it.pattern.heightCm,
+      area: it.area
+    }));
+
+    const maxRectsRun = (ordered, heur) => {
+      let free = [[0, 0, 1e6, usableW]];
+      const placed = [];
+      let maxX = 0;
+      for (const item of ordered) {
+        const cands = [];
+        if (item.h <= usableW + 1e-6) cands.push([item.w, item.h, 0]);
+        if (allow90Global && Math.abs(item.w - item.h) > 1e-6 && item.w <= usableW + 1e-6) {
+          cands.push([item.h, item.w, 90]);
+        }
+        if (cands.length === 0) continue;
+        let bestPick = null;
+        let bestS0 = Infinity, bestS1 = Infinity, bestS2 = Infinity, bestS3 = Infinity;
+        for (const [rw, rh, ang] of cands) {
+          for (let fi = 0; fi < free.length; fi++) {
+            const [fx, fy, fw, fh] = free[fi];
+            if (rw <= fw + 1e-6 && rh <= fh + 1e-6) {
+              const remW = fw - rw;
+              const remH = fh - rh;
+              const newMax = fx + rw > maxX ? fx + rw : maxX;
+              let s0, s1, s2, s3;
+              if (heur === 'bl') {
+                s0 = newMax; s1 = fx; s2 = fy; s3 = 0;
+              } else if (heur === 'bssf') {
+                s0 = newMax; s1 = Math.min(remW, remH); s2 = Math.max(remW, remH); s3 = fx;
+              } else if (heur === 'blsf') {
+                s0 = newMax; s1 = Math.max(remW, remH); s2 = Math.min(remW, remH); s3 = fx;
+              } else if (heur === 'baf') {
+                s0 = newMax; s1 = fw * fh - rw * rh; s2 = Math.min(remW, remH); s3 = fx;
+              } else {
+                s0 = fx; s1 = remH; s2 = fy; s3 = 0;
+              }
+              if (
+                s0 < bestS0 - 1e-6 ||
+                (Math.abs(s0 - bestS0) <= 1e-6 && (
+                  s1 < bestS1 - 1e-6 ||
+                  (Math.abs(s1 - bestS1) <= 1e-6 && (
+                    s2 < bestS2 - 1e-6 ||
+                    (Math.abs(s2 - bestS2) <= 1e-6 && s3 < bestS3 - 1e-6)
+                  ))
+                ))
+              ) {
+                bestS0 = s0; bestS1 = s1; bestS2 = s2; bestS3 = s3;
+                bestPick = [fx, fy, rw, rh, ang];
+              }
+            }
+          }
+        }
+        if (!bestPick) return null;
+        const [px, py, rw, rh, ang] = bestPick;
+        placed.push([px, py, rw, rh, ang, item]);
+        if (px + rw > maxX) maxX = px + rw;
+        const ux0 = px - gap, uy0 = py - gap, ux1 = px + rw + gap, uy1 = py + rh + gap;
+        const nextFree = [];
+        for (let fi = 0; fi < free.length; fi++) {
+          const [fx, fy, fw, fh] = free[fi];
+          const fx1 = fx + fw, fy1 = fy + fh;
+          if (ux0 >= fx1 - 1e-6 || ux1 <= fx + 1e-6 || uy0 >= fy1 - 1e-6 || uy1 <= fy + 1e-6) {
+            nextFree.push(free[fi]);
+            continue;
+          }
+          if (ux0 > fx + 1e-6) nextFree.push([fx, fy, ux0 - fx, fh]);
+          if (ux1 < fx1 - 1e-6) nextFree.push([ux1, fy, fx1 - ux1, fh]);
+          if (uy0 > fy + 1e-6) nextFree.push([fx, fy, fw, uy0 - fy]);
+          if (uy1 < fy1 - 1e-6) nextFree.push([fx, uy1, fw, fy1 - uy1]);
+        }
+        const pruned = [];
+        for (let i = 0; i < nextFree.length; i++) {
+          const [ax0, ay0, aw, ah] = nextFree[i];
+          if (aw <= 0.1 || ah <= 0.1) continue;
+          const ax1 = ax0 + aw, ay1 = ay0 + ah;
+          let contained = false;
+          for (let j = 0; j < nextFree.length; j++) {
+            if (i === j) continue;
+            const [bx0, by0, bw, bh] = nextFree[j];
+            if (ax0 >= bx0 - 1e-6 && ay0 >= by0 - 1e-6 && ax1 <= bx0 + bw + 1e-6 && ay1 <= by0 + bh + 1e-6) {
+              contained = true;
+              break;
+            }
+          }
+          if (!contained) pruned.push(nextFree[i]);
+        }
+        free = pruned;
+      }
+      return { maxX, placed };
+    };
+
+    const gravityCompact = (rects) => {
+      const r = rects.map(x => [...x]);
+      const n = r.length;
+      for (let pass = 0; pass < 4; pass++) {
+        let moved = false;
+        const ordX = Array.from({ length: n }, (_, i) => i).sort((a, b) => (r[a][0] - r[b][0]) || (r[a][1] - r[b][1]));
+        for (const i of ordX) {
+          const [px, py, rw, rh] = r[i];
+          let nx = 0;
+          for (let j = 0; j < n; j++) {
+            if (i === j) continue;
+            const [ox, oy, ow, oh] = r[j];
+            if (oy < py + rh + gap - 1e-6 && oy + oh + gap > py + 1e-6 && ox + ow <= px + 1e-5) {
+              if (ox + ow + gap > nx) nx = ox + ow + gap;
+            }
+          }
+          if (nx < px - 1e-4) { r[i][0] = nx; moved = true; }
+        }
+        const ordY = Array.from({ length: n }, (_, i) => i).sort((a, b) => (r[a][1] - r[b][1]) || (r[a][0] - r[b][0]));
+        for (const i of ordY) {
+          const [px, py, rw, rh] = r[i];
+          let ny = 0;
+          for (let j = 0; j < n; j++) {
+            if (i === j) continue;
+            const [ox, oy, ow, oh] = r[j];
+            if (ox < px + rw + gap - 1e-6 && ox + ow + gap > px + 1e-6 && oy + oh <= py + 1e-5) {
+              if (oy + oh + gap > ny) ny = oy + oh + gap;
+            }
+          }
+          if (ny < py - 1e-4) { r[i][1] = ny; moved = true; }
+        }
+        if (!moved) break;
+      }
+      let maxX = 0;
+      for (const x of r) if (x[0] + x[2] > maxX) maxX = x[0] + x[2];
+      return { maxX, placed: r };
+    };
+
+    const sorts = [
+      [...items].sort((a, b) => (b.w - a.w) || (b.h - a.h)),
+      [...items].sort((a, b) => (b.h - a.h) || (b.w - a.w)),
+      [...items].sort((a, b) => (b.w * b.h - a.w * a.h) || (b.w - a.w)),
+      [...items].sort((a, b) => (Math.max(b.w, b.h) - Math.max(a.w, a.h)) || (Math.min(b.w, b.h) - Math.min(a.w, a.h))),
+      [...items].sort((a, b) => ((b.w + b.h) - (a.w + a.h)) || (b.h - a.h)),
+    ];
+    let best = null;
+    for (const ord of sorts) {
+      for (const h of ['bl', 'bssf', 'blsf', 'baf', 'col']) {
+        const res = maxRectsRun(ord, h);
+        if (res) {
+          const comp = gravityCompact(res.placed);
+          if (!best || comp.maxX < best.maxX) best = comp;
+        }
+      }
+    }
+    if (!best) return null;
+
+    const placed = [];
+    for (const [px, py, rw, rh, ang, item] of best.placed) {
+      if (item.pattern._bulkMeta) {
+        const meta = item.pattern._bulkMeta;
+        for (const [lx, ly] of meta.offsets) {
+          let sx, sy, sAng;
+          if (ang === 90) {
+            sx = px + (meta.blockH - ly - meta.h);
+            sy = py + lx;
+            sAng = 90;
+          } else {
+            sx = px + lx;
+            sy = py + ly;
+            sAng = 0;
+          }
+          placed.push({
+            pattern: meta.sourcePattern,
+            xCm: Math.max(0, sx),
+            yCm: Math.max(0, sy),
+            angle: sAng,
+            areaCm2: meta.singleArea
+          });
+        }
+      } else {
+        placed.push({
+          pattern: item.pattern,
+          xCm: Math.max(0, px),
+          yCm: Math.max(0, py),
+          angle: ang,
+          areaCm2: item.area
+        });
+      }
+    }
+
+    const markerLengthCm = placed.length > 0 ? Math.max(0, best.maxX) : 0;
+    const trueAreaCm2 = placed.reduce((s, p) => s + p.areaCm2, 0);
+    const totalRollAreaCm2 = Math.max(1, markerLengthCm * rollWidthCm);
+    const utilization = Math.min(99, (trueAreaCm2 / totalRollAreaCm2) * 100);
+    const waste = Math.max(0, 100 - utilization);
+
+    return {
+      mode, groupKey, label, rollWidthCm, usableW, selvageCm,
+      placed,
+      markerLengthCm,
+      totalRollLengthCm: markerLengthCm * layers,
+      layers, setsSummary, unitsCut: totalUnitsCut,
+      trueAreaCm2, utilization, waste,
+      unfitCount,
+      engine: 'RectPack Guillotine · Snap',
+      strategyUsed: 'RectPack Guillotine · Snap'
+    };
+  }
+
   return {
     res,
     singleItems,
@@ -1479,6 +1705,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     ruinAndRecreate,
     compactWinningRun,
     finalizeResult,
+    tryRectangularSnapPack,
     buildOrderFromPatternPriority
   };
 }
@@ -1603,7 +1830,18 @@ export function nestBatch(
     }
   }
 
-  return ctx.finalizeResult(bestRun);
+  const lnsRes = ctx.finalizeResult(bestRun);
+  if (options.rectSnap !== false) {
+    const rectRes = ctx.tryRectangularSnapPack();
+    if (
+      rectRes &&
+      rectRes.placed.length >= lnsRes.placed.length &&
+      rectRes.markerLengthCm <= lnsRes.markerLengthCm * 1.005
+    ) {
+      return rectRes;
+    }
+  }
+  return lnsRes;
 }
 
 /**
@@ -1750,7 +1988,17 @@ export async function nestBatchAsync(
     }
   }
 
-  const finalRes = ctx.finalizeResult(bestRun);
+  let finalRes = ctx.finalizeResult(bestRun);
+  if (options.rectSnap !== false) {
+    const rectRes = ctx.tryRectangularSnapPack();
+    if (
+      rectRes &&
+      rectRes.placed.length >= finalRes.placed.length &&
+      rectRes.markerLengthCm <= finalRes.markerLengthCm * 1.005
+    ) {
+      finalRes = rectRes;
+    }
+  }
   if (onProgress) onProgress(finalRes, totalSteps, totalSteps, true);
   return finalRes;
 }

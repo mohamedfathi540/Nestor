@@ -339,6 +339,101 @@ def _gravity_compact(
     return max_x, out
 
 
+def _placed_poly_bounds(item: Dict[str, Any]) -> Optional[Tuple[float, float, float, float]]:
+    """Return actual rendered polygon AABB (x0, y0, w, h) in cm for an orthogonal placement."""
+    p = item["pattern"]
+    ang = int(round(float(item.get("angle", 0)))) % 360
+    if ang not in (0, 90, 180, 270):
+        return None
+    w = float(p["widthCm"])
+    h = float(p["heightCm"])
+    poly = p.get("poly") or [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+    if ang == 90:
+        pts = [((1.0 - float(ny)) * h, float(nx) * w) for nx, ny in poly]
+    elif ang == 180:
+        pts = [((1.0 - float(nx)) * w, (1.0 - float(ny)) * h) for nx, ny in poly]
+    elif ang == 270:
+        pts = [(float(ny) * h, (1.0 - float(nx)) * w) for nx, ny in poly]
+    else:
+        pts = [(float(nx) * w, float(ny) * h) for nx, ny in poly]
+    lx0 = min(pt[0] for pt in pts)
+    ly0 = min(pt[1] for pt in pts)
+    lx1 = max(pt[0] for pt in pts)
+    ly1 = max(pt[1] for pt in pts)
+    x_cm = float(item["xCm"])
+    y_cm = float(item["yCm"])
+    return x_cm + lx0, y_cm + ly0, lx1 - lx0, ly1 - ly0
+
+
+def snap_compact_rectangular_result(
+    res: Dict[str, Any],
+    spacing_cm: float,
+) -> Dict[str, Any]:
+    """Post-snap a rectangular layout (e.g. from Sparrow) flush left & up using actual polygon bounds."""
+    placed = res.get("placed") or []
+    if len(placed) < 2:
+        return res
+    gap = max(0.0, float(spacing_cm))
+    usable_w = float(res.get("usableW") or 150.0)
+    rects: List[Tuple[float, float, float, float, int, Dict[str, Any]]] = []
+    # Track (lx0, ly0) offset between item['xCm']/['yCm'] and actual polygon top-left
+    offsets: List[Tuple[float, float]] = []
+    for it in placed:
+        bounds = _placed_poly_bounds(it)
+        if bounds is None:
+            return res  # Non-orthogonal angle
+        px0, py0, pw, ph = bounds
+        lx0 = px0 - float(it["xCm"])
+        ly0 = py0 - float(it["yCm"])
+        ang = int(round(float(it.get("angle", 0)))) % 360
+        rects.append((max(0.0, px0), max(0.0, py0), pw, ph, ang, it))
+        offsets.append((lx0, ly0))
+
+    # Verify actual polygon AABBs are disjoint before compacting
+    for i in range(len(rects)):
+        ax0, ay0, aw, ah, _, _ = rects[i]
+        ax1, ay1 = ax0 + aw, ay0 + ah
+        for j in range(i + 1, len(rects)):
+            bx0, by0, bw, bh, _, _ = rects[j]
+            bx1, by1 = bx0 + bw, by0 + bh
+            if ax0 < bx1 - 0.15 and ax1 > bx0 + 0.15 and ay0 < by1 - 0.15 and ay1 > by0 + 0.15:
+                return res
+
+    # Run 2 compaction passes (left-then-up, and up-then-left) and pick shortest
+    new_max_x, compacted = _gravity_compact(rects, gap)
+    if any(r[1] + r[3] > usable_w + 0.15 for r in compacted):
+        return res
+
+    old_len = float(res.get("markerLengthCm") or 1e9)
+    if new_max_x > old_len + 0.2:
+        return res
+
+    snapped_placed = []
+    for idx, r in enumerate(compacted):
+        lx0, ly0 = offsets[idx]
+        snapped_placed.append({
+            **r[5],
+            "xCm": round(r[0] - lx0, 2),
+            "yCm": round(r[1] - ly0, 2),
+        })
+
+    marker_len = round(max(0.0, new_max_x), 2)
+    layers = int(res.get("layers") or 0)
+    roll_w = float(res.get("rollWidthCm") or 150.0)
+    true_area = sum(float(p["areaCm2"]) for p in snapped_placed)
+    util = min(99.5, (true_area / max(1.0, marker_len * roll_w)) * 100.0)
+    waste = max(0.0, 100.0 - util)
+    return {
+        **res,
+        "placed": snapped_placed,
+        "markerLengthCm": marker_len,
+        "totalRollLengthCm": round(marker_len * layers, 2),
+        "utilization": round(util, 2),
+        "waste": round(waste, 2),
+        "engine": f"{res.get('engine', 'Sparrow')} + RectSnap",
+    }
+
+
 def nest_batch_rectangular(
     patterns: List[Dict[str, Any]],
     order_items: List[Dict[str, Any]],

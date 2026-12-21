@@ -476,11 +476,13 @@ export function runAndRenderNesting(quality = 'standard') {
     state.spacingCm,
     state.truePoly,
     state.allow180Global,
-    { quality, allow90Global: state.allow90Global, groupByProduct: state.groupByProduct, largePartsAtEdges: state.largePartsAtEdges }
+    { quality, allow90Global: state.allow90Global, groupByProduct: state.groupByProduct, largePartsAtEdges: state.largePartsAtEdges, rectSnap: state.rectSnap }
   );
-  const badge = state.truePoly
-    ? (quality === 'deep' ? 'True Polygon · AccuNest LNS' : 'True Polygon · LNS Bitset')
-    : 'Bounding-Box Mode';
+  const badge = res.engine || (
+    state.truePoly
+      ? (quality === 'deep' ? 'True Polygon · AccuNest LNS' : 'True Polygon · LNS Bitset')
+      : 'Bounding-Box Mode'
+  );
   return renderNestingResult(res, badge);
 }
 

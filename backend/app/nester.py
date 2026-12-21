@@ -7,6 +7,11 @@ import cv2
 import numpy as np
 from shapely.geometry import Polygon
 
+from .rect_packer import (
+    is_batch_rectangular,
+    nest_batch_rectangular,
+    snap_compact_rectangular_result,
+)
 from .sparrow_engine import (
     build_bulk_block_spec,
     is_sparrow_available,
@@ -475,6 +480,28 @@ def nest_batch_python(
     }
 
 
+def _pick_better_rect_or_engine(
+    rect_res: Optional[Dict[str, Any]],
+    other_res: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Compare Rectangular Snap-Packer vs Sparrow/Python; prefer cleaner flush layout when shorter or within 0.5%."""
+    if not rect_res or not rect_res.get("placed"):
+        return other_res
+    if not other_res or not other_res.get("placed"):
+        return rect_res
+    r_cnt = len(rect_res["placed"])
+    o_cnt = len(other_res["placed"])
+    if r_cnt > o_cnt:
+        return rect_res
+    if r_cnt < o_cnt:
+        return other_res
+    r_len = float(rect_res.get("markerLengthCm") or 1e9)
+    o_len = float(other_res.get("markerLengthCm") or 1e9)
+    if r_len <= o_len * 1.005:
+        return rect_res
+    return other_res
+
+
 def nest_batch(
     patterns: List[Dict[str, Any]],
     order_items: List[Dict[str, Any]],
@@ -486,17 +513,45 @@ def nest_batch(
     true_poly: bool = True,
     allow_180_global: bool = True,
     allow_90_global: bool = False,
+    rect_snap: bool = True,
     engine: str = "auto",
     time_limit_sec: int = 15,
     parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
-    """Unified nesting dispatcher: runs Sparrow (jagua-rs) when available, with automatic Python fallback."""
+    """Unified nesting dispatcher: runs Sparrow (jagua-rs) when available, competes with RectPack on pure rectangles, with automatic Python fallback."""
+    rect_res: Optional[Dict[str, Any]] = None
+    if rect_snap and is_batch_rectangular(
+        patterns=patterns,
+        order_items=order_items,
+        mode=mode,
+        group_key=group_key,
+        roll_width_cm=roll_width_cm,
+        selvage_cm=selvage_cm,
+        true_poly=true_poly,
+        allow_90_global=allow_90_global,
+    ):
+        try:
+            rect_res = nest_batch_rectangular(
+                patterns=patterns,
+                order_items=order_items,
+                mode=mode,
+                group_key=group_key,
+                roll_width_cm=roll_width_cm,
+                selvage_cm=selvage_cm,
+                spacing_cm=spacing_cm,
+                true_poly=true_poly,
+                allow_180_global=allow_180_global,
+                allow_90_global=allow_90_global,
+            )
+        except Exception as exc:
+            logger.warning("Rectangular snap-packer failed: %s", exc)
+
     fallback_reason: Optional[str] = None
     if engine in ("auto", "sparrow"):
         if is_sparrow_available():
             try:
-                return nest_batch_sparrow(
+                sp_res = nest_batch_sparrow(
                     patterns=patterns,
                     order_items=order_items,
                     mode=mode,
@@ -511,6 +566,9 @@ def nest_batch(
                     parallel_runs=parallel_runs,
                     cancel_event=cancel_event,
                 )
+                if rect_res is not None:
+                    sp_res = snap_compact_rectangular_result(sp_res, spacing_cm)
+                return _pick_better_rect_or_engine(rect_res, sp_res)
             except Exception as exc:
                 if cancel_event is not None and cancel_event.is_set():
                     raise
@@ -518,6 +576,11 @@ def nest_batch(
                 fallback_reason = str(exc)
         elif engine == "sparrow":
             fallback_reason = "Sparrow binary unavailable"
+
+    if rect_res and rect_res.get("placed"):
+        if fallback_reason:
+            rect_res["fallbackReason"] = fallback_reason
+        return rect_res
 
     result = nest_batch_python(
         patterns=patterns,

@@ -65,6 +65,7 @@ export const state = {
   allow90Global: false,
   groupByProduct: true,
   largePartsAtEdges: false,
+  rectSnap: true,
   autoMatchLayers: false,
   targetLayersCap: 100,
   layerOptMode: 'max',
@@ -167,6 +168,7 @@ export function saveUiSession() {
     allow90Global: Boolean(state.allow90Global),
     groupByProduct: Boolean(state.groupByProduct),
     largePartsAtEdges: Boolean(state.largePartsAtEdges),
+    rectSnap: Boolean(state.rectSnap),
     autoMatchLayers: Boolean(state.autoMatchLayers),
     targetLayersCap: Math.max(1, parseInt(state.targetLayersCap || 100, 10) || 100),
     layerOptMode: state.layerOptMode === 'exact' ? 'exact' : 'max',
@@ -255,6 +257,7 @@ export function loadUiSession() {
     if (typeof saved.allow90Global === 'boolean') state.allow90Global = saved.allow90Global;
     if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
     if (typeof saved.largePartsAtEdges === 'boolean') state.largePartsAtEdges = saved.largePartsAtEdges;
+    if (typeof saved.rectSnap === 'boolean') state.rectSnap = saved.rectSnap;
     if (typeof saved.autoMatchLayers === 'boolean') state.autoMatchLayers = saved.autoMatchLayers;
     if (Number.isFinite(Number(saved.targetLayersCap)) && Number(saved.targetLayersCap) >= 1) {
       state.targetLayersCap = Math.max(1, Math.round(Number(saved.targetLayersCap)));

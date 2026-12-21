@@ -12,6 +12,7 @@ class NestRequest(BaseModel):
     truePoly: bool = True
     allow180Global: bool = True
     allow90Global: bool = False
+    rectSnap: bool = True
     engine: Literal["auto", "sparrow", "python"] = "auto"
     timeLimitSec: int = Field(default=15, ge=2, le=120)
     parallelRuns: int = Field(default=1, ge=1, le=4)
