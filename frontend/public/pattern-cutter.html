@@ -219,6 +219,9 @@
               <input id="inputPerspW" type="number" step="0.1" min="1" placeholder="W cm" title="Optional real width (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
               <span class="text-indigo-700 font-bold">×</span>
               <input id="inputPerspH" type="number" step="0.1" min="1" placeholder="H cm" title="Optional real height (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
+              <span class="text-[11px] font-semibold text-indigo-900 ml-1" title="Fine-tune camera lens scale factor (e.g. 102.5% to compensate for wide-angle phone lens barrel distortion; auto-saved)">Lens:</span>
+              <input id="inputTableScalePct" type="number" step="0.1" min="80" max="120" value="100" title="Camera lens scale correction % (saved automatically with your table frame; e.g. 102.6% adds +5mm on 19cm parts)" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
+              <span class="text-[11px] font-semibold text-indigo-700">%</span>
               <button id="btnPerspPresetA4" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Set reference to standard A4 paper (auto-detects portrait 21×29.7 or landscape 29.7×21 cm)">A4 Auto</button>
               <button id="btnPerspPresetTable" type="button" class="px-2 py-1 rounded bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-semibold" title="Use your saved 4-corner table frame dimensions (default 100×70 cm) and keep patterns inside the 4 corners">Table Frame</button>
               <button id="btnPrintTableTargets" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold" title="Print 4 high-contrast corner targets (1:1 A4) to tape once onto the 4 corners of your cutting table">
@@ -676,6 +679,7 @@
     perspectiveReadout: document.getElementById('perspectiveReadout'),
     inputPerspW: document.getElementById('inputPerspW'),
     inputPerspH: document.getElementById('inputPerspH'),
+    inputTableScalePct: document.getElementById('inputTableScalePct'),
     btnPerspPresetA4: document.getElementById('btnPerspPresetA4'),
     btnPerspPresetTable: document.getElementById('btnPerspPresetTable'),
     btnPrintTableTargets: document.getElementById('btnPrintTableTargets'),
@@ -2178,18 +2182,26 @@
         const parsed = JSON.parse(raw);
         const w = Number(parsed?.w);
         const h = Number(parsed?.h);
+        const scalePct = Number(parsed?.scalePct);
+        const validScale = Number.isFinite(scalePct) && scalePct >= 80 && scalePct <= 120 ? scalePct : 100;
         if (Number.isFinite(w) && w >= 20 && w <= 500 && Number.isFinite(h) && h >= 20 && h <= 500) {
-          return { w, h };
+          return { w, h, scalePct: validScale };
         }
       }
     } catch (_) {}
-    return { w: 100, h: 70 };
+    return { w: 100, h: 70, scalePct: 100 };
   }
-  function saveTableFrameDims(w, h) {
+  function saveTableFrameDims(w, h, scalePct = null) {
     if (!Number.isFinite(w) || !Number.isFinite(h) || w < 20 || h < 20) return;
+    const prev = loadTableFrameDims();
+    const s = Number.isFinite(scalePct) && scalePct >= 80 && scalePct <= 120 ? Number(scalePct.toFixed(2)) : prev.scalePct;
     try {
-      localStorage.setItem(TABLE_FRAME_STORAGE_KEY, JSON.stringify({ w: Number(w.toFixed(1)), h: Number(h.toFixed(1)) }));
+      localStorage.setItem(TABLE_FRAME_STORAGE_KEY, JSON.stringify({ w: Number(w.toFixed(1)), h: Number(h.toFixed(1)), scalePct: s }));
     } catch (_) {}
+  }
+  // Initialize Lens % input from saved table settings
+  if (el.inputTableScalePct) {
+    el.inputTableScalePct.value = String(loadTableFrameDims().scalePct);
   }
 
   function applyPerspectiveDewarp(opts = {}) {
@@ -2395,11 +2407,17 @@
       state.cornerMeasurePts = [];
       state.perspectivePts = [];
       if (hasRealRef) {
-        const pxPerCm = (refWpx * outScale) / refWcm;
+        const rawScalePct = Number(el.inputTableScalePct?.value || 100);
+        const scalePct = (Number.isFinite(rawScalePct) && rawScalePct >= 80 && rawScalePct <= 120) ? rawScalePct : 100;
+        if (isTableFrame) saveTableFrameDims(Math.max(refWcm, refHcm), Math.min(refWcm, refHcm), scalePct);
+        const basePxPerCm = (refWpx * outScale) / refWcm;
+        state.basePerspPxPerCm = basePxPerCm;
+        const pxPerCm = basePxPerCm / (scalePct / 100);
         state.pxPerCm = pxPerCm;
         state.pxPerCmX = pxPerCm;
         state.pxPerCmY = pxPerCm;
       } else {
+        state.basePerspPxPerCm = null;
         state.pxPerCm = null;
         state.pxPerCmX = null;
         state.pxPerCmY = null;
@@ -2989,7 +3007,7 @@
         ctx.setLineDash([]);
       }
 
-      const tag = `#${p.num} ${p.code} (${p.wCm}×${p.hCm}cm)`;
+      const tag = `#${p.num} ${p.code} \u2066(${p.wCm}×${p.hCm}cm)\u2069`;
       ctx.font = 'bold 12px Inter, sans-serif';
       const tw = ctx.measureText(tag).width + 14;
       const th = 22;
@@ -4555,6 +4573,22 @@
     state.perspIsTableFrame = false;
     if (el.inputPerspW) el.inputPerspW.value = '';
     if (el.inputPerspH) el.inputPerspH.value = '';
+  });
+
+  el.inputTableScalePct?.addEventListener('change', () => {
+    const rawPct = Number(el.inputTableScalePct.value);
+    const pct = (Number.isFinite(rawPct) && rawPct >= 80 && rawPct <= 120) ? rawPct : 100;
+    el.inputTableScalePct.value = String(Number(pct.toFixed(2)));
+    const dims = loadTableFrameDims();
+    saveTableFrameDims(dims.w, dims.h, pct);
+    if (state.basePerspPxPerCm) {
+      const adj = state.basePerspPxPerCm / (pct / 100);
+      state.pxPerCm = adj;
+      state.pxPerCmX = adj;
+      state.pxPerCmY = adj;
+      recomputeDimensionsFromScale();
+      showToast(`Applied ${pct}% camera lens scale adjustment`);
+    }
   });
 
   el.btnApplyPerspective?.addEventListener('click', () => {
