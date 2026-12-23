@@ -407,7 +407,377 @@ export function renderGroupPills() {
   optSel.replaceChildren(prodGroup, fabGroup);
 }
 
-export function renderNestingResult(res, badgeOverride = null) {
+// ==================== MANUAL MOVE / INTERACTIVE ARRANGE STATE ====================
+const manualMove = {
+  active: false,
+  selectedIdx: -1,
+  history: [],
+  originalSnapshot: null,
+  originalBadge: '',
+  listenersBound: false,
+  drag: null
+};
+
+function snapshotPlaced(placed) {
+  return (placed || []).map(it => ({
+    xCm: Number(it.xCm) || 0,
+    yCm: Number(it.yCm) || 0,
+    angle: Number(it.angle) || 0
+  }));
+}
+
+function getPlacedWorldPoly(item) {
+  const p = item.pattern;
+  const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
+  const x0 = Number(item.xCm) || 0;
+  const y0 = Number(item.yCm) || 0;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const world = pts.map(([x, y]) => {
+    const wx = x0 + x;
+    const wy = y0 + y;
+    if (wx < minX) minX = wx;
+    if (wx > maxX) maxX = wx;
+    if (wy < minY) minY = wy;
+    if (wy > maxY) maxY = wy;
+    return [wx, wy];
+  });
+  return { pts: world, minX, maxX, minY, maxY };
+}
+
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const intersect = ((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-12) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function segmentsProperlyIntersect(a, b, c, d, eps = 0.04) {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = cross(a, b, c), d2 = cross(a, b, d);
+  const d3 = cross(c, d, a), d4 = cross(c, d, b);
+  return ((d1 > eps && d2 < -eps) || (d1 < -eps && d2 > eps)) &&
+         ((d3 > eps && d4 < -eps) || (d3 < -eps && d4 > eps));
+}
+
+function shrinkPolySlightly(pts, margin = 0.06) {
+  let cx = 0, cy = 0;
+  for (const [x, y] of pts) { cx += x; cy += y; }
+  cx /= pts.length; cy /= pts.length;
+  return pts.map(([x, y]) => {
+    const dx = x - cx, dy = y - cy;
+    const len = Math.hypot(dx, dy);
+    if (len <= margin * 2) return [cx, cy];
+    const s = (len - margin) / len;
+    return [cx + dx * s, cy + dy * s];
+  });
+}
+
+function findOverlappingIndices(res) {
+  const placed = res?.placed || [];
+  const polys = placed.map(getPlacedWorldPoly);
+  const shrunk = polys.map(p => shrinkPolySlightly(p.pts, 0.06));
+  const overlapping = new Set();
+  let pairCount = 0;
+
+  for (let i = 0; i < polys.length; i++) {
+    const a = polys[i];
+    for (let j = i + 1; j < polys.length; j++) {
+      const b = polys[j];
+      if (a.maxX <= b.minX + 0.08 || b.maxX <= a.minX + 0.08 || a.maxY <= b.minY + 0.08 || b.maxY <= a.minY + 0.08) {
+        continue;
+      }
+      // Exact polygon check on slightly inset polygons so flush touching edges are allowed
+      const pa = shrunk[i], pb = shrunk[j];
+      let hit = false;
+      for (const [x, y] of pa) {
+        if (pointInPoly(x, y, pb)) { hit = true; break; }
+      }
+      if (!hit) {
+        for (const [x, y] of pb) {
+          if (pointInPoly(x, y, pa)) { hit = true; break; }
+        }
+      }
+      if (!hit) {
+        outerLoop:
+        for (let e1 = 0; e1 < pa.length; e1++) {
+          const a1 = pa[e1], a2 = pa[(e1 + 1) % pa.length];
+          for (let e2 = 0; e2 < pb.length; e2++) {
+            const b1 = pb[e2], b2 = pb[(e2 + 1) % pb.length];
+            if (segmentsProperlyIntersect(a1, a2, b1, b2, 0.02)) {
+              hit = true;
+              break outerLoop;
+            }
+          }
+        }
+      }
+      if (hit) {
+        overlapping.add(i);
+        overlapping.add(j);
+        pairCount++;
+      }
+    }
+  }
+  return { overlapping, pairCount };
+}
+
+function recomputeAndCommitManualLayout(res, pushUndo = false, prevSnap = null) {
+  if (!res || !Array.isArray(res.placed)) return;
+  if (pushUndo && prevSnap) {
+    manualMove.history.push(prevSnap);
+    if (manualMove.history.length > 40) manualMove.history.shift();
+  }
+  let maxRightX = 0;
+  for (const item of res.placed) {
+    const p = item.pattern;
+    const { w: rotW } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
+    const rightX = (Number(item.xCm) || 0) + rotW;
+    if (rightX > maxRightX) maxRightX = rightX;
+  }
+  res.markerLengthCm = Number(maxRightX.toFixed(2));
+  res.totalRollLengthCm = Number((res.markerLengthCm * (res.layers || 0)).toFixed(2));
+  const trueArea = res.placed.reduce((acc, it) => acc + (Number(it.areaCm2) || 0), 0);
+  res.trueAreaCm2 = Number(trueArea.toFixed(2));
+  const totalCanvas = Math.max(1, res.markerLengthCm * (Number(res.rollWidthCm) || 150));
+  res.utilization = res.placed.length > 0 ? Number(Math.min(99.8, (trueArea / totalCanvas) * 100).toFixed(2)) : 0;
+  res.waste = res.placed.length > 0 ? Number(Math.max(0, 100 - res.utilization).toFixed(2)) : 0;
+
+  const baseEng = String(manualMove.originalBadge || res.engine || 'Marker').replace(/\s*\(Manual\)$/, '');
+  res.engine = `${baseEng} (Manual)`;
+  renderNestingResult(res, res.engine, { keepManualHistory: true });
+}
+
+function updateManualMoveUI(res, pairCount = 0) {
+  const btn = document.getElementById('btn-manual-move');
+  const bar = document.getElementById('manual-move-bar');
+  const selLbl = document.getElementById('manual-selected-label');
+  const ovBadge = document.getElementById('manual-overlap-badge');
+  const undoBtn = document.getElementById('btn-manual-undo');
+
+  if (btn) {
+    btn.classList.toggle('bg-indigo-600', manualMove.active);
+    btn.classList.toggle('text-white', manualMove.active);
+    btn.classList.toggle('border-indigo-600', manualMove.active);
+    btn.classList.toggle('bg-indigo-50', !manualMove.active);
+    btn.classList.toggle('text-indigo-700', !manualMove.active);
+    btn.classList.toggle('border-indigo-300', !manualMove.active);
+  }
+  if (bar) {
+    bar.classList.toggle('hidden', !manualMove.active);
+  }
+  if (undoBtn) {
+    undoBtn.disabled = manualMove.history.length === 0;
+    undoBtn.classList.toggle('opacity-45', manualMove.history.length === 0);
+  }
+  if (ovBadge) {
+    if (pairCount > 0) {
+      ovBadge.textContent = `⚠ ${pairCount} Overlap${pairCount === 1 ? '' : 's'}`;
+      ovBadge.className = 'px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-semibold text-[11px]';
+    } else {
+      ovBadge.textContent = '✓ 0 Overlaps';
+      ovBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold text-[11px]';
+    }
+  }
+  if (selLbl && res) {
+    const it = res.placed?.[manualMove.selectedIdx];
+    if (it) {
+      const p = it.pattern;
+      const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, it.angle);
+      selLbl.textContent = `Selected: ${p.id} (${rotW.toFixed(1)}×${rotH.toFixed(1)} cm · ${it.angle}°) @ X=${it.xCm.toFixed(1)}, Y=${it.yCm.toFixed(1)} cm`;
+    } else {
+      selLbl.textContent = 'Drag any piece · R = Rotate 90° · F = Flip 180° · Arrows = Nudge';
+    }
+  }
+}
+
+function rotateSelectedPiece(deltaDeg) {
+  const res = state.lastResult;
+  if (!manualMove.active || !res || manualMove.selectedIdx < 0 || manualMove.selectedIdx >= res.placed.length) {
+    showToast('Click a piece on the marker first to rotate it');
+    return;
+  }
+  const it = res.placed[manualMove.selectedIdx];
+  const p = it.pattern;
+  const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
+  const nextAngle = ((Number(it.angle) || 0) + deltaDeg + 360) % 360;
+  const { h: newH } = getRotatedDims(p.widthCm, p.heightCm, nextAngle);
+  if (newH > usableW + 0.05) {
+    showToast(`Cannot rotate ${p.id} to ${nextAngle}° — height (${newH.toFixed(1)} cm) exceeds usable width (${usableW.toFixed(1)} cm)`);
+    return;
+  }
+  const prevSnap = snapshotPlaced(res.placed);
+  it.angle = nextAngle;
+  it.yCm = Number(Math.max(0, Math.min(usableW - newH, it.yCm)).toFixed(2));
+  recomputeAndCommitManualLayout(res, true, prevSnap);
+}
+
+function nudgeSelectedPiece(dxCm, dyCm) {
+  const res = state.lastResult;
+  if (!manualMove.active || !res || manualMove.selectedIdx < 0 || manualMove.selectedIdx >= res.placed.length) return;
+  const it = res.placed[manualMove.selectedIdx];
+  const p = it.pattern;
+  const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
+  const { h: rotH } = getRotatedDims(p.widthCm, p.heightCm, it.angle);
+  const prevSnap = snapshotPlaced(res.placed);
+  it.xCm = Number(Math.max(0, (Number(it.xCm) || 0) + dxCm).toFixed(2));
+  it.yCm = Number(Math.max(0, Math.min(Math.max(0, usableW - rotH), (Number(it.yCm) || 0) + dyCm)).toFixed(2));
+  recomputeAndCommitManualLayout(res, true, prevSnap);
+}
+
+function undoManualMove() {
+  const res = state.lastResult;
+  if (!res || manualMove.history.length === 0) return;
+  const prev = manualMove.history.pop();
+  prev.forEach((st, i) => {
+    if (res.placed[i]) {
+      res.placed[i].xCm = st.xCm;
+      res.placed[i].yCm = st.yCm;
+      res.placed[i].angle = st.angle;
+    }
+  });
+  recomputeAndCommitManualLayout(res, false);
+}
+
+function bindManualMoveControlsOnce() {
+  if (manualMove.listenersBound) return;
+  manualMove.listenersBound = true;
+
+  const toggleManual = (forceState = null) => {
+    const res = state.lastResult;
+    if (!res || !res.placed || res.placed.length === 0) {
+      showToast('Run nesting first before moving pieces');
+      return;
+    }
+    const next = forceState === null ? !manualMove.active : Boolean(forceState);
+    manualMove.active = next;
+    if (next && !manualMove.originalSnapshot) {
+      manualMove.originalSnapshot = snapshotPlaced(res.placed);
+      manualMove.originalBadge = document.getElementById('marker-engine-badge')?.textContent || res.engine || '';
+    }
+    if (!next) {
+      manualMove.selectedIdx = -1;
+    }
+    renderMarkerSVG(res);
+  };
+
+  document.getElementById('btn-manual-move')?.addEventListener('click', () => toggleManual());
+  document.getElementById('btn-manual-done')?.addEventListener('click', () => toggleManual(false));
+  document.getElementById('btn-piece-rot90')?.addEventListener('click', () => rotateSelectedPiece(90));
+  document.getElementById('btn-piece-rot180')?.addEventListener('click', () => rotateSelectedPiece(180));
+  document.getElementById('btn-manual-undo')?.addEventListener('click', () => undoManualMove());
+  document.getElementById('btn-manual-reset')?.addEventListener('click', () => {
+    const res = state.lastResult;
+    if (!res || !manualMove.originalSnapshot) return;
+    const prevSnap = snapshotPlaced(res.placed);
+    manualMove.originalSnapshot.forEach((st, i) => {
+      if (res.placed[i]) {
+        res.placed[i].xCm = st.xCm;
+        res.placed[i].yCm = st.yCm;
+        res.placed[i].angle = st.angle;
+      }
+    });
+    manualMove.history.push(prevSnap);
+    recomputeAndCommitManualLayout(res, false);
+    showToast('Restored original auto-nested layout');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!manualMove.active) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undoManualMove();
+      return;
+    }
+    if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      rotateSelectedPiece(90);
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      rotateSelectedPiece(180);
+    } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      if (manualMove.selectedIdx >= 0) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.1 : 0.5;
+        if (e.key === 'ArrowLeft') nudgeSelectedPiece(-step, 0);
+        if (e.key === 'ArrowRight') nudgeSelectedPiece(step, 0);
+        if (e.key === 'ArrowUp') nudgeSelectedPiece(0, -step);
+        if (e.key === 'ArrowDown') nudgeSelectedPiece(0, step);
+      }
+    } else if (e.key === 'Escape') {
+      toggleManual(false);
+    }
+  });
+}
+
+function snapDraggedPosition(res, idx, rawX, rawY, rotW, rotH) {
+  const snapEnabled = document.getElementById('chk-manual-snap')?.checked !== false;
+  const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
+  let x = Math.max(0, rawX);
+  let y = Math.max(0, Math.min(Math.max(0, usableW - rotH), rawY));
+  if (!snapEnabled) return { x, y };
+
+  const gap = Math.max(0, Number(state.spacingCm) || 0);
+  const thresh = 1.8;
+  let bestDx = thresh + 1, snapX = x;
+  let bestDy = thresh + 1, snapY = y;
+
+  const tryX = (cand) => {
+    if (cand < 0) return;
+    const d = Math.abs(cand - x);
+    if (d < bestDx) { bestDx = d; snapX = cand; }
+  };
+  const tryY = (cand) => {
+    if (cand < 0 || cand > Math.max(0, usableW - rotH)) return;
+    const d = Math.abs(cand - y);
+    if (d < bestDy) { bestDy = d; snapY = cand; }
+  };
+
+  // Snap to roll boundaries
+  tryX(0);
+  tryY(0);
+  tryY(Math.max(0, usableW - rotH));
+
+  // Snap to neighbor edges (+/- blade gap) and flush alignments
+  for (let j = 0; j < res.placed.length; j++) {
+    if (j === idx) continue;
+    const o = res.placed[j];
+    const { w: ow, h: oh } = getRotatedDims(o.pattern.widthCm, o.pattern.heightCm, o.angle);
+    const ox = Number(o.xCm) || 0;
+    const oy = Number(o.yCm) || 0;
+    // Vertical overlap check for horizontal snapping (and vice versa)
+    const yNear = !(y + rotH < oy - 2 || y > oy + oh + 2);
+    const xNear = !(x + rotW < ox - 2 || x > ox + ow + 2);
+    if (yNear) {
+      tryX(ox + ow + gap);
+      tryX(ox - rotW - gap);
+    }
+    tryX(ox);
+    tryX(ox + ow - rotW);
+    if (xNear) {
+      tryY(oy + oh + gap);
+      tryY(oy - rotH - gap);
+    }
+    tryY(oy);
+    tryY(oy + oh - rotH);
+  }
+  return { x: snapX, y: snapY };
+}
+
+export function renderNestingResult(res, badgeOverride = null, opts = {}) {
+  bindManualMoveControlsOnce();
+  if (!opts.keepManualHistory) {
+    manualMove.history = [];
+    manualMove.originalSnapshot = snapshotPlaced(res?.placed || []);
+    manualMove.originalBadge = badgeOverride || res?.engine || '';
+    if (manualMove.selectedIdx >= (res?.placed?.length || 0)) {
+      manualMove.selectedIdx = -1;
+    }
+  }
   state.lastResult = res;
 
   const markerMeters = res.markerLengthCm / 100;
@@ -545,6 +915,9 @@ function renderMarkerSVG(res) {
     partNumInProduct.set(pat.id, nextNum);
   }
 
+  const { overlapping, pairCount } = findOverlappingIndices(res);
+  updateManualMoveUI(res, pairCount);
+
   const seenPatterns = new Map();
   res.placed.forEach((item, idx) => {
     const p = item.pattern;
@@ -560,9 +933,14 @@ function renderMarkerSVG(res) {
     const partNo = partNumInProduct.get(p.id) || 1;
     const codeLabel = `${p.product} #${partNo}`;
     const rawName = String(p.name || p.id || '').trim();
+    const isSelected = manualMove.active && manualMove.selectedIdx === idx;
+    const isOverlapping = overlapping.has(idx);
+    const strokeCol = isOverlapping ? '#ef4444' : (isSelected ? '#f59e0b' : p.color);
+    const strokeW = isSelected ? '2.6' : (isOverlapping ? '2.2' : '1.5');
+    const cursorCls = manualMove.active ? 'cursor-grab' : 'cursor-pointer';
 
-    html += `<g class="placed-piece cursor-pointer" data-pidx="${idx}">`;
-    html += `<path d="${d}" fill="${p.color}" fill-opacity="${isDark ? '0.32' : '0.22'}" stroke="${p.color}" stroke-width="1.5"/>`;
+    html += `<g class="placed-piece ${cursorCls}" data-pidx="${idx}">`;
+    html += `<path d="${d}" fill="${isOverlapping ? '#ef4444' : p.color}" fill-opacity="${isOverlapping ? '0.35' : (isDark ? '0.32' : '0.22')}" stroke="${strokeCol}" stroke-width="${strokeW}"${isSelected ? ' stroke-dasharray="5 3"' : ''}/>`;
 
     // Rotate text -90° along tall narrow vertical strips so every piece gets a clear label
     const showLabels = state.userSettings?.showMarkerLabels !== false;
@@ -607,38 +985,112 @@ function renderMarkerSVG(res) {
   }
 
   svg.innerHTML = html;
-  svg.querySelectorAll('.placed-piece').forEach(g => g.addEventListener('click', () => {
-    const item = res.placed[parseInt(g.dataset.pidx, 10)];
-    const p = state.patterns.find(x => x.id === item.pattern.id) || item.pattern;
-    const insp = document.getElementById('piece-inspector');
-    const infoSpan = document.createElement('span');
-    infoSpan.textContent = `${p.id} (${p.name}) [${p.fabric}] · X=${item.xCm.toFixed(1)}, Y=${(item.yCm + res.selvageCm).toFixed(1)} cm · ${item.angle}°`;
+  svg.querySelectorAll('.placed-piece').forEach(g => {
+    const pidx = parseInt(g.dataset.pidx, 10);
 
-    const isPaired = Boolean(p.pairOpposite);
-    const pairBtn = document.createElement('button');
-    pairBtn.type = 'button';
-    pairBtn.className = isPaired
-      ? 'ml-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1'
-      : 'ml-2 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1';
-    pairBtn.textContent = isPaired
-      ? `⇄ ${p.id}: Opposite 0°/180° ON (Click to Lock 0°)`
-      : `⇄ Pair ${p.id} Opposite (0°/180°)`;
-    pairBtn.addEventListener('click', () => {
-      p.pairOpposite = !p.pairOpposite;
-      if (p.pairOpposite) p.allow180 = true;
-      saveState();
-      renderPatternLibrary();
-      runAndRenderNesting();
-      showToast(
-        p.pairOpposite
-          ? `Enabled opposite 0°/180° pairing for ${p.id} to minimize waste`
-          : `Disabled opposite override for ${p.id}`
-      );
+    // Interactive Drag-and-Drop in Manual Move Mode
+    g.addEventListener('pointerdown', (e) => {
+      if (!manualMove.active || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const item = res.placed[pidx];
+      if (!item) return;
+      manualMove.selectedIdx = pidx;
+      const p = item.pattern;
+      const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
+      const svgRect = svg.getBoundingClientRect();
+      const pxPerUnit = svgRect.width > 0 ? (svgRect.width / svgW) : 1;
+
+      manualMove.drag = {
+        idx: pidx,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: Number(item.xCm) || 0,
+        origY: Number(item.yCm) || 0,
+        curX: Number(item.xCm) || 0,
+        curY: Number(item.yCm) || 0,
+        rotW,
+        rotH,
+        pxPerCmScreen: scale * pxPerUnit,
+        prevSnap: snapshotPlaced(res.placed),
+        moved: false,
+        el: g
+      };
+      g.classList.add('cursor-grabbing');
+      svg.appendChild(g); // Bring dragged piece to front
+      try { g.setPointerCapture(e.pointerId); } catch (_) {}
+      updateManualMoveUI(res, pairCount);
     });
 
-    insp.replaceChildren(infoSpan, pairBtn);
-    insp.classList.add('text-blue-700');
-  }));
+    g.addEventListener('pointermove', (e) => {
+      const dr = manualMove.drag;
+      if (!dr || dr.idx !== pidx) return;
+      const dxCm = (e.clientX - dr.startClientX) / dr.pxPerCmScreen;
+      const dyCm = (e.clientY - dr.startClientY) / dr.pxPerCmScreen;
+      if (Math.hypot(dxCm, dyCm) > 0.15) dr.moved = true;
+      const snapped = snapDraggedPosition(res, pidx, dr.origX + dxCm, dr.origY + dyCm, dr.rotW, dr.rotH);
+      dr.curX = snapped.x;
+      dr.curY = snapped.y;
+      const txPx = (snapped.x - dr.origX) * scale;
+      const tyPx = (snapped.y - dr.origY) * scale;
+      g.setAttribute('transform', `translate(${txPx.toFixed(2)}, ${tyPx.toFixed(2)})`);
+      const selLbl = document.getElementById('manual-selected-label');
+      if (selLbl) {
+        const it = res.placed[pidx];
+        selLbl.textContent = `Moving: ${it.pattern.id} (${dr.rotW.toFixed(1)}×${dr.rotH.toFixed(1)} cm · ${it.angle}°) @ X=${snapped.x.toFixed(1)}, Y=${snapped.y.toFixed(1)} cm`;
+      }
+    });
+
+    const finishDrag = (e) => {
+      const dr = manualMove.drag;
+      if (!dr || dr.idx !== pidx) return;
+      manualMove.drag = null;
+      g.classList.remove('cursor-grabbing');
+      try { g.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (dr.moved) {
+        res.placed[pidx].xCm = Number(dr.curX.toFixed(2));
+        res.placed[pidx].yCm = Number(dr.curY.toFixed(2));
+        recomputeAndCommitManualLayout(res, true, dr.prevSnap);
+      } else {
+        renderMarkerSVG(res);
+      }
+    };
+    g.addEventListener('pointerup', finishDrag);
+    g.addEventListener('pointercancel', finishDrag);
+
+    g.addEventListener('click', () => {
+      const item = res.placed[pidx];
+      const p = state.patterns.find(x => x.id === item.pattern.id) || item.pattern;
+      const insp = document.getElementById('piece-inspector');
+      const infoSpan = document.createElement('span');
+      infoSpan.textContent = `${p.id} (${p.name}) [${p.fabric}] · X=${item.xCm.toFixed(1)}, Y=${(item.yCm + res.selvageCm).toFixed(1)} cm · ${item.angle}°`;
+
+      const isPaired = Boolean(p.pairOpposite);
+      const pairBtn = document.createElement('button');
+      pairBtn.type = 'button';
+      pairBtn.className = isPaired
+        ? 'ml-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1'
+        : 'ml-2 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition inline-flex items-center gap-1';
+      pairBtn.textContent = isPaired
+        ? `⇄ ${p.id}: Opposite 0°/180° ON (Click to Lock 0°)`
+        : `⇄ Pair ${p.id} Opposite (0°/180°)`;
+      pairBtn.addEventListener('click', () => {
+        p.pairOpposite = !p.pairOpposite;
+        if (p.pairOpposite) p.allow180 = true;
+        saveState();
+        renderPatternLibrary();
+        runAndRenderNesting();
+        showToast(
+          p.pairOpposite
+            ? `Enabled opposite 0°/180° pairing for ${p.id} to minimize waste`
+            : `Disabled opposite override for ${p.id}`
+        );
+      });
+
+      insp.replaceChildren(infoSpan, pairBtn);
+      insp.classList.add('text-blue-700');
+    });
+  });
 
   document.getElementById('marker-legend').innerHTML = [...seenPatterns.values()].map(p => `
     <span class="inline-flex items-center gap-1.5 text-slate-700">

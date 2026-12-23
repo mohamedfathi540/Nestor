@@ -834,6 +834,9 @@
                     <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
                   </button>
                 </div>
+                <button type="button" id="btn-manual-move" class="px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1 transition" title="Manually drag, rotate, and rearrange pieces on the marker to optimize your cut">
+                  <i data-lucide="move" class="w-3.5 h-3.5"></i> Move Pieces
+                </button>
                 <button type="button" id="btn-export-svg" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i> 1:1 SVG
                 </button>
@@ -846,6 +849,26 @@
                 <button type="button" id="btn-print" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
                   <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
                 </button>
+              </div>
+            </div>
+
+            <!-- Contextual Manual Move / Arrange Bar -->
+            <div id="manual-move-bar" class="hidden mx-4 mt-3 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs no-print">
+              <div class="flex flex-wrap items-center gap-2 text-indigo-900">
+                <span class="font-bold flex items-center gap-1"><i data-lucide="move" class="w-3.5 h-3.5"></i> Manual Move Mode</span>
+                <span id="manual-selected-label" class="text-indigo-700 font-medium">Drag any piece · R = Rotate 90° · F = Flip 180° · Arrows = Nudge</span>
+                <span id="manual-overlap-badge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold text-[11px]">✓ 0 Overlaps</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btn-piece-rot90" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Rotate selected piece +90° (Shortcut: R)">↻ +90°</button>
+                <button type="button" id="btn-piece-rot180" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Flip selected piece 180° (Shortcut: F)">⇄ 180°</button>
+                <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900 font-semibold cursor-pointer select-none" title="Magnetically snap dragged pieces flush to roll edges and neighbors with exact blade gap">
+                  <input id="chk-manual-snap" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
+                  <span>Snap Edges</span>
+                </label>
+                <button type="button" id="btn-manual-undo" class="px-2 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition" title="Undo last manual move or rotation (Ctrl+Z)">Undo</button>
+                <button type="button" id="btn-manual-reset" class="px-2 py-1 rounded-lg bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 font-semibold transition" title="Restore original auto-nested layout">Reset</button>
+                <button type="button" id="btn-manual-done" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition">Done</button>
               </div>
             </div>
 

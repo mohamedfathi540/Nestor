@@ -12,8 +12,10 @@ export function polygonAreaNorm(poly) {
 }
 
 /**
- * Convert an array of 2D points [[x, y], ...] into an SVG path string using true
- * quadratic Bezier curves (Q) on curved vertices while keeping sharp corners (>= cornerDeg) crisp.
+ * Convert an array of 2D points [[x, y], ...] into an SVG path string using
+ * corner-preserving interpolating Catmull-Rom cubic Bezier curves (C).
+ * Passes EXACTLY through every vertex (0.00 mm shrinkage) while keeping sharp
+ * corners (>= cornerDeg) crisp straight lines and curved segments silky-smooth.
  */
 export function polyToSmoothSvgPath(pts, decimals = 2, cornerDeg = 40) {
   if (!Array.isArray(pts) || pts.length < 3) return '';
@@ -47,23 +49,41 @@ export function polyToSmoothSvgPath(pts, decimals = 2, cornerDeg = 40) {
     if (Math.acos(dot) * (180 / Math.PI) >= cornerDeg) isCorner[i] = true;
   }
 
-  const mid = (a, b) => [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-  const startPt = isCorner[0] ? clean[0] : mid(clean[n - 1], clean[0]);
-  const cmds = [`M ${f(startPt[0])} ${f(startPt[1])}`];
+  const clampVec = (vx, vy, maxLen) => {
+    const len = Math.hypot(vx, vy);
+    if (len <= maxLen || len < 1e-9) return [vx, vy];
+    const s = maxLen / len;
+    return [vx * s, vy * s];
+  };
 
+  const cmds = [`M ${f(clean[0][0])} ${f(clean[0][1])}`];
   for (let i = 0; i < n; i++) {
-    const curr = clean[i];
-    const next = clean[(i + 1) % n];
-    const mNext = mid(curr, next);
-    if (isCorner[i]) {
-      if (i > 0) cmds.push(`L ${f(curr[0])} ${f(curr[1])}`);
-      if (!isCorner[(i + 1) % n]) {
-        cmds.push(`L ${f(mNext[0])} ${f(mNext[1])}`);
-      }
-    } else {
-      const target = isCorner[(i + 1) % n] ? next : mNext;
-      cmds.push(`Q ${f(curr[0])} ${f(curr[1])} ${f(target[0])} ${f(target[1])}`);
+    const p0 = clean[(i - 1 + n) % n];
+    const p1 = clean[i];
+    const p2 = clean[(i + 1) % n];
+    const p3 = clean[(i + 2) % n];
+
+    if (isCorner[i] && isCorner[(i + 1) % n]) {
+      cmds.push(`L ${f(p2[0])} ${f(p2[1])}`);
+      continue;
     }
+
+    const segLen = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const maxHandle = segLen * 0.35;
+
+    const [t1x, t1y] = isCorner[i]
+      ? [(p2[0] - p1[0]) / 3, (p2[1] - p1[1]) / 3]
+      : clampVec((p2[0] - p0[0]) / 6, (p2[1] - p0[1]) / 6, maxHandle);
+
+    const [t2x, t2y] = isCorner[(i + 1) % n]
+      ? [(p2[0] - p1[0]) / 3, (p2[1] - p1[1]) / 3]
+      : clampVec((p3[0] - p1[0]) / 6, (p3[1] - p1[1]) / 6, maxHandle);
+
+    const c1x = p1[0] + t1x;
+    const c1y = p1[1] + t1y;
+    const c2x = p2[0] - t2x;
+    const c2y = p2[1] - t2y;
+    cmds.push(`C ${f(c1x)} ${f(c1y)} ${f(c2x)} ${f(c2y)} ${f(p2[0])} ${f(p2[1])}`);
   }
   cmds.push('Z');
   return cmds.join(' ');
