@@ -3,7 +3,15 @@ import { requireAuth, getAuth, logout, changePassword, deleteAccount, apiFetch, 
 import { nestBatch, nestBatchAsync, polygonAreaNorm } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, gsmToMetersPerKg, metersPerKgToGsm } from './cost-calculator.js?v=20261215l';
 import { setDigitizerImage, processDigitizerPhoto } from './digitizer.js?v=20261219a';
-import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV } from './exporters.js?v=20261219a';
+import { downloadBlob, exportSVG, exportDXF, exportCSV, exportFullSummaryCSV, printSavedNestSheet } from './exporters.js?v=20261219a';
+import {
+  loadSavedNests,
+  initSavedNestsUI,
+  renderSavedNestsView,
+  renderActiveSavedBanner,
+  getActiveSavedNest,
+  serializeNestResultSnapshot,
+} from './saved-nests.js?v=20261224a';
 import {
   showToast, syncRollLabels, renderOrderInputs, renderGroupPills,
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
@@ -69,6 +77,10 @@ function setTheme(theme) {
   if (optView && !optView.classList.contains('hidden')) {
     runRollWidthOptimizer(switchTab);
   }
+  const savedView = document.getElementById('view-saved');
+  if (savedView && !savedView.classList.contains('hidden')) {
+    renderSavedNestsView();
+  }
 }
 
 function getMaterialsViewCallbacks() {
@@ -91,9 +103,10 @@ function switchTab(tabName, { preserveLibraryProduct = false } = {}) {
     b.classList.toggle('active', active);
     b.classList.toggle('text-slate-600', !active);
   });
-  ['nesting', 'library', 'materials', 'optimizer', 'summary'].forEach(t => {
+  ['nesting', 'saved', 'library', 'materials', 'optimizer', 'summary'].forEach(t => {
     document.getElementById(`view-${t}`)?.classList.toggle('hidden', t !== tabName);
   });
+  if (tabName === 'saved') renderSavedNestsView();
   if (tabName === 'optimizer') runRollWidthOptimizer(switchTab);
   if (tabName === 'summary') renderFullSummary();
   if (tabName === 'library') {
@@ -1043,7 +1056,15 @@ function bindEvents() {
   document.getElementById('btn-export-svg').addEventListener('click', () => exportSVG(showToast));
   document.getElementById('btn-export-dxf').addEventListener('click', () => exportDXF(showToast));
   document.getElementById('btn-export-csv').addEventListener('click', () => exportCSV(showToast));
-  document.getElementById('btn-print').addEventListener('click', () => window.print());
+  document.getElementById('btn-print').addEventListener('click', () => {
+    const activeSaved = getActiveSavedNest();
+    if (activeSaved) {
+      const liveSnapshot = serializeNestResultSnapshot(state.lastResult) || activeSaved.result;
+      printSavedNestSheet({ ...activeSaved, result: liveSnapshot }, showToast);
+      return;
+    }
+    window.print();
+  });
 
   document.getElementById('btn-open-digitizer').addEventListener('click', () => { renderMaterialsBar(); document.getElementById('digitizer-panel').classList.remove('hidden'); });
   document.getElementById('btn-close-digitizer').addEventListener('click', () => document.getElementById('digitizer-panel').classList.add('hidden'));
@@ -2384,6 +2405,14 @@ async function init() {
   } else {
     runAndRenderNesting();
   }
+  initSavedNestsUI({
+    showToast,
+    switchTab,
+    renderNestingResult,
+    syncRollLabels,
+  });
+  await loadSavedNests();
+  renderActiveSavedBanner();
   if (state.activeTab && state.activeTab !== 'nesting') {
     switchTab(state.activeTab, { preserveLibraryProduct: true });
   }

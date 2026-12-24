@@ -870,13 +870,13 @@ function renderMarkerSVG(res) {
   svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
 
   const isDark = document.documentElement.classList.contains('dark');
-  const rollBg = isDark ? '#1e293b' : '#f8fafc';
-  const rollStroke = isDark ? '#475569' : '#64748b';
-  const selvFill = isDark ? '#334155' : '#e2e8f0';
-  const selvLine = isDark ? '#64748b' : '#94a3b8';
-  const axisColor = isDark ? '#94a3b8' : '#475569';
-  const labelPrimary = isDark ? '#f8fafc' : '#0f172a';
-  const labelSecondary = isDark ? '#cbd5e1' : '#475569';
+  const rollBg = isDark ? '#172235' : '#f1f5f9';
+  const rollStroke = isDark ? '#64748b' : '#334155';
+  const selvFill = isDark ? '#26354d' : '#cbd5e1';
+  const selvLine = isDark ? '#64748b' : '#64748b';
+  const axisColor = isDark ? '#cbd5e1' : '#1e293b';
+  const labelPrimary = isDark ? '#f8fafc' : '#090d16';
+  const labelSecondary = isDark ? '#cbd5e1' : '#334155';
 
   const selvPx = res.selvageCm * scale;
   let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.5" rx="3"/>`;
@@ -2375,8 +2375,8 @@ export function runRollWidthOptimizer(switchTab) {
   }
 
   const isDark = document.documentElement.classList.contains('dark');
-  const tickColor = isDark ? '#94a3b8' : '#475569';
-  const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.2)';
+  const tickColor = isDark ? '#cbd5e1' : '#1e293b';
+  const gridColor = isDark ? 'rgba(148, 163, 184, 0.18)' : 'rgba(15, 23, 42, 0.12)';
   const ctx = document.getElementById('opt-chart').getContext('2d');
   if (state.optChart) state.optChart.destroy();
   state.optChart = new window.Chart(ctx, {

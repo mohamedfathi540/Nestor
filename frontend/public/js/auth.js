@@ -36,6 +36,7 @@ export function logout(redirect = false) {
       localStorage.removeItem(`nestor_state_${current.email}`);
       localStorage.removeItem(`nestor_ui_session_${current.email}`);
       localStorage.removeItem(`nestor_last_nest_${current.email}`);
+      localStorage.removeItem(`nestor_saved_nests_${current.email}`);
     }
   } catch (_) {}
   if (redirect && !window.location.pathname.endsWith('/login.html') && window.location.pathname !== '/login') {
@@ -60,6 +61,11 @@ export function getUiSessionKey() {
 export function getLastNestKey() {
   const { email } = getAuth();
   return email ? `nestor_last_nest_${email}` : 'nestor_last_nest_guest';
+}
+
+export function getSavedNestsKey() {
+  const { email } = getAuth();
+  return email ? `nestor_saved_nests_${email}` : 'nestor_saved_nests_guest';
 }
 
 export function requireAuth() {

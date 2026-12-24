@@ -14,7 +14,7 @@ export function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function buildMarkerSVG1to1(r) {
+function buildMarkerSVG1to1(r, meta = null) {
   // Compute 1-based part number within each product
   const partNumInProduct = new Map();
   const prodCounters = new Map();
@@ -22,6 +22,14 @@ function buildMarkerSVG1to1(r) {
     const nextNum = (prodCounters.get(pat.product) || 0) + 1;
     prodCounters.set(pat.product, nextNum);
     partNumInProduct.set(pat.id, nextNum);
+  }
+  for (const it of (r.placed || [])) {
+    const pat = it?.pattern;
+    if (pat && !partNumInProduct.has(pat.id)) {
+      const nextNum = (prodCounters.get(pat.product) || 0) + 1;
+      prodCounters.set(pat.product, nextNum);
+      partNumInProduct.set(pat.id, nextNum);
+    }
   }
 
   const cutLenCm = Math.max(1, Number(r.markerLengthCm) || 0);
@@ -34,13 +42,20 @@ function buildMarkerSVG1to1(r) {
   const padL = 6.5;
   const padT = 7.0;
   const padR = 13.5;
-  const padB = 2.0;
+  const notesLines = meta?.notes
+    ? String(meta.notes).trim().split(/\r?\n/).filter(Boolean).slice(0, 6)
+    : [];
+  const padB = notesLines.length > 0 ? 3.5 + notesLines.length * 1.55 : 2.0;
   const ox = padL;
   const oy = padT;
   const totalW = padL + cutLenCm + padR;
   const totalH = padT + Math.max(rollWCm, 14) + padB;
 
+  const metaPrefix = meta?.name
+    ? `${meta.name}${meta.savedDate ? ` (${meta.savedDate})` : ''}  |  `
+    : '';
   const titleLine = escapeXml(
+    metaPrefix +
     `FINAL CUT: ${cutLenCm.toFixed(1)} cm (${cutLenM.toFixed(2)} m) × ${rollWCm.toFixed(1)} cm` +
     (selvCm > 0 ? `  |  Usable: ${usableWCm.toFixed(1)} cm (Selvage ${selvCm.toFixed(1)} cm)` : '') +
     `  |  ${r.label || r.groupKey || 'Marker'}  |  ${r.layers || 1} layers  |  ${r.placed.length} pcs  |  SCALE 1:1 (Print 100% / Actual Size)`
@@ -174,6 +189,15 @@ function buildMarkerSVG1to1(r) {
     body += `</g>\n`;
   }
 
+  if (notesLines.length > 0) {
+    const notesStartY = oy + Math.max(rollWCm, 14) + 1.8;
+    body += `<text x="${ox.toFixed(2)}" y="${notesStartY.toFixed(2)}" font-family="Inter, Arial, sans-serif" font-size="1.15" font-weight="700" fill="#0f172a">NOTES:</text>\n`;
+    notesLines.forEach((line, i) => {
+      const ly = notesStartY + 1.55 * (i + 1);
+      body += `<text x="${ox.toFixed(2)}" y="${ly.toFixed(2)}" font-family="Inter, Arial, sans-serif" font-size="1.05" fill="#334155">${escapeXml(line.slice(0, 180))}</text>\n`;
+    });
+  }
+
   const svgText = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${totalW.toFixed(2)}cm" height="${totalH.toFixed(2)}cm" viewBox="0 0 ${totalW.toFixed(2)} ${totalH.toFixed(2)}">\n${body}</svg>`;
   return { svgText, cutLenCm, rollWCm, totalW, totalH };
 }
@@ -191,14 +215,14 @@ export function exportSVG(showToast) {
   showToast(`Exported 1:1 SVG (${cutLenCm.toFixed(1)} × ${rollWCm} cm + 10×10 cm scale check)`);
 }
 
-export function printMarker1to1(showToast) {
-  const r = state.lastResult;
-  if (!r || r.placed.length === 0) {
+export function printMarker1to1(showToast, resultOverride = null, meta = null) {
+  const r = resultOverride || state.lastResult;
+  if (!r || !Array.isArray(r.placed) || r.placed.length === 0) {
     window.print();
     return;
   }
 
-  const { svgText, cutLenCm, rollWCm } = buildMarkerSVG1to1(r);
+  const { svgText, cutLenCm, rollWCm } = buildMarkerSVG1to1(r, meta);
   const win = window.open('', '_blank', 'width=1100,height=780');
   if (!win) {
     if (showToast) showToast('Pop-up blocked — allow pop-ups or use 1:1 SVG download');
@@ -207,7 +231,8 @@ export function printMarker1to1(showToast) {
   }
 
   const doc = win.document;
-  doc.title = `1:1 Marker Print — ${r.label || r.groupKey} (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`;
+  const titleName = meta?.name ? `${meta.name}${meta.savedDate ? ` (${meta.savedDate})` : ''}` : (r.label || r.groupKey);
+  doc.title = `1:1 Marker Print — ${titleName} (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`;
 
   const style = doc.createElement('style');
   style.textContent = `
@@ -257,6 +282,265 @@ export function printMarker1to1(showToast) {
 
   doc.body.replaceChildren(toolbar, stage);
   if (showToast) showToast(`Opened 1:1 Print preview (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`);
+}
+
+export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true, darkMode = false } = {}) {
+  const cutLenCm = Math.max(1, Number(r.markerLengthCm) || 0);
+  const rollWCm = Math.max(1, Number(r.rollWidthCm) || 150);
+  const selvCm = Math.max(0, Number(r.selvageCm) || 0);
+  const padL = 42, padT = 28, padR = 88, padB = 18;
+  const displayLenCm = Math.max(80, Math.ceil(cutLenCm + 12));
+  const rollWpx = displayLenCm * scale;
+  const rollHpx = rollWCm * scale;
+  const svgW = Math.max(520, padL + rollWpx + padR);
+  const svgH = padT + rollHpx + padB;
+  const selvPx = selvCm * scale;
+
+  const canvasBg = darkMode ? '#0d1424' : '#ffffff';
+  const rollBg = darkMode ? '#172235' : '#f1f5f9';
+  const rollStroke = darkMode ? '#64748b' : '#334155';
+  const selvFill = darkMode ? '#26354d' : '#cbd5e1';
+  const selvLine = darkMode ? '#64748b' : '#64748b';
+  const axisText = darkMode ? '#cbd5e1' : '#1e293b';
+  const pieceText = darkMode ? '#f8fafc' : '#090d16';
+  const fillOpacity = darkMode ? '0.32' : '0.24';
+
+  let body = `<rect x="0" y="0" width="${svgW.toFixed(1)}" height="${svgH.toFixed(1)}" fill="${canvasBg}"/>`;
+  body += `<rect x="${padL}" y="${padT}" width="${rollWpx.toFixed(1)}" height="${rollHpx.toFixed(1)}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.4" rx="3"/>`;
+  if (selvPx > 0) {
+    body += `<rect x="${padL}" y="${padT}" width="${rollWpx.toFixed(1)}" height="${selvPx.toFixed(1)}" fill="${selvFill}" fill-opacity="0.7"/>`;
+    body += `<rect x="${padL}" y="${(padT + rollHpx - selvPx).toFixed(1)}" width="${rollWpx.toFixed(1)}" height="${selvPx.toFixed(1)}" fill="${selvFill}" fill-opacity="0.7"/>`;
+    body += `<line x1="${padL}" y1="${(padT + selvPx).toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${(padT + selvPx).toFixed(1)}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
+    body += `<line x1="${padL}" y1="${(padT + rollHpx - selvPx).toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${(padT + rollHpx - selvPx).toFixed(1)}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
+  }
+  for (let cm = 0; cm <= displayLenCm; cm += 50) {
+    const x = padL + cm * scale;
+    body += `<line x1="${x.toFixed(1)}" y1="${padT - 5}" x2="${x.toFixed(1)}" y2="${padT}" stroke="${rollStroke}" stroke-width="1"/>`;
+    body += `<text x="${x.toFixed(1)}" y="${padT - 8}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="10" fill="${axisText}">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
+  }
+  body += `<text x="${padL - 6}" y="${(padT + rollHpx / 2 + 4).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="600" fill="${axisText}">${rollWCm}cm</text>`;
+
+  if (cutLenCm > 0) {
+    const cutX = padL + cutLenCm * scale;
+    const cutLabel = `${cutLenCm.toFixed(1)} cm (${(cutLenCm / 100).toFixed(2)} m)`;
+    const badgeW = Math.max(88, cutLabel.length * 6.4 + 12);
+    body += `<line x1="${cutX.toFixed(1)}" y1="${padT - 4}" x2="${cutX.toFixed(1)}" y2="${(padT + rollHpx + 4).toFixed(1)}" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="5 3"/>`;
+    body += `<rect x="${(cutX + 4).toFixed(1)}" y="${(padT + 4).toFixed(1)}" width="${badgeW.toFixed(1)}" height="18" rx="4" fill="#dc2626"/>`;
+    body += `<text x="${(cutX + 4 + badgeW / 2).toFixed(1)}" y="${(padT + 16).toFixed(1)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="700" fill="#ffffff">${escapeXml(cutLabel)}</text>`;
+  }
+
+  for (const item of (r.placed || [])) {
+    const p = item.pattern;
+    if (!p) continue;
+    const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
+    const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
+    const d = polyToSmoothSvgPath(
+      pts.map(([x, y]) => [padL + (item.xCm + x) * scale, padT + (item.yCm + selvCm + y) * scale]),
+      2
+    );
+    const col = getSafeColor(p.color);
+    body += `<path d="${d}" fill="${col}" fill-opacity="${fillOpacity}" stroke="${col}" stroke-width="1.4" stroke-linejoin="round"/>`;
+
+    if (showLabels) {
+      const cx = padL + (item.xCm + rotW / 2) * scale;
+      const cy = padT + (item.yCm + selvCm + rotH / 2) * scale;
+      const boxW = rotW * scale;
+      const boxH = rotH * scale;
+      if (boxW >= 28 && boxH >= 16) {
+        const fs = Math.max(8, Math.min(11, boxH * 0.34, boxW / 6.5));
+        const label = escapeXml(String(p.name || p.product || p.id || '').slice(0, Math.max(4, Math.floor(boxW / (fs * 0.62)))));
+        body += `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="${fs.toFixed(1)}" font-weight="600" fill="${pieceText}">${label}</text>`;
+      }
+    }
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW.toFixed(1)} ${svgH.toFixed(1)}" style="width:100%;height:auto;display:block;">${body}</svg>`;
+}
+
+export function printSavedNestSheet(savedRecord, showToast) {
+  const r = savedRecord?.result;
+  if (!r || !Array.isArray(r.placed) || r.placed.length === 0) {
+    if (showToast) showToast('Saved nesting result has no placed pieces to print');
+    return;
+  }
+
+  const win = window.open('', '_blank', 'width=1160,height=820');
+  if (!win) {
+    if (showToast) showToast('Pop-up blocked — please allow pop-ups to print');
+    return;
+  }
+
+  const doc = win.document;
+  const savedName = String(savedRecord.name || r.label || 'Saved Nesting');
+  const savedDate = String(savedRecord.savedDate || '');
+  const notes = String(savedRecord.notes || '').trim();
+  const cutLenCm = Number(r.markerLengthCm) || 0;
+  const cutLenM = cutLenCm / 100;
+  const totalRollM = (Number(r.totalRollLengthCm) || cutLenCm * (Number(r.layers) || 1)) / 100;
+  const layers = Number(r.layers) || 1;
+  const util = Number(r.utilization) || 0;
+  const waste = Number(r.waste) || 0;
+  const wc = calculateWeightCost({
+    markerLengthCm: cutLenCm,
+    layers,
+    metersPerKg: Number(r.metersPerKg) || state.metersPerKg,
+    costPerKg: Number(r.costPerKg) || state.costPerKg,
+    unitsCut: Number(r.unitsCut) || 0,
+    utilization: util,
+  });
+
+  doc.title = `${savedName}${savedDate ? ` (${savedDate})` : ''} — Nestor Cutting Sheet`;
+
+  const style = doc.createElement('style');
+  style.textContent = `
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; }
+    .toolbar {
+      position: sticky; top: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 18px; background: #0f172a; color: #f8fafc; font-size: 13px;
+    }
+    .toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .toolbar button {
+      border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 12.5px;
+    }
+    .btn-primary { background: #2563eb; color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-secondary { background: #334155; color: #f8fafc; }
+    .btn-secondary:hover { background: #475569; }
+    .sheet {
+      max-width: 1080px; margin: 20px auto; background: #fff; border-radius: 14px;
+      padding: 24px; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+    }
+    .sheet-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+      border-bottom: 2px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 16px;
+    }
+    .sheet-title { font-size: 20px; font-weight: 700; margin: 0 0 4px 0; }
+    .sheet-sub { font-size: 12.5px; color: #475569; margin: 0; }
+    .date-badge {
+      background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe;
+      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap;
+    }
+    .kpis {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px;
+    }
+    .kpi {
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc;
+    }
+    .kpi-label { font-size: 11px; color: #64748b; margin-bottom: 3px; }
+    .kpi-val { font-size: 16px; font-weight: 700; color: #0f172a; }
+    .kpi-sub { font-size: 10.5px; color: #64748b; margin-top: 2px; }
+    .notes-box {
+      border: 1.5px solid #fde68a; background: #fffbeb; border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 16px;
+    }
+    .notes-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #92400e; margin-bottom: 4px; }
+    .notes-body { font-size: 13px; color: #451a03; white-space: pre-wrap; line-height: 1.5; margin: 0; }
+    .marker-wrap {
+      border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; background: #fff;
+    }
+    @page { size: landscape; margin: 10mm; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .sheet { margin: 0; padding: 0; max-width: none; box-shadow: none; border-radius: 0; }
+    }
+  `;
+  doc.head.appendChild(style);
+
+  const toolbar = doc.createElement('div');
+  toolbar.className = 'toolbar';
+  const tbInfo = doc.createElement('div');
+  tbInfo.textContent = `${savedName}${savedDate ? ` · ${savedDate}` : ''} · ${cutLenCm.toFixed(1)} × ${r.rollWidthCm} cm · ${layers} layers`;
+  const tbActions = doc.createElement('div');
+  tbActions.className = 'toolbar-actions';
+
+  const btnPrintSheet = doc.createElement('button');
+  btnPrintSheet.type = 'button';
+  btnPrintSheet.className = 'btn-primary';
+  btnPrintSheet.textContent = 'Print Cutting Sheet';
+  btnPrintSheet.addEventListener('click', () => win.print());
+
+  const btnPrint1to1 = doc.createElement('button');
+  btnPrint1to1.type = 'button';
+  btnPrint1to1.className = 'btn-secondary';
+  btnPrint1to1.textContent = 'Open 1:1 Actual Size Print';
+  btnPrint1to1.addEventListener('click', () => {
+    printMarker1to1(showToast, r, { name: savedName, savedDate, notes });
+  });
+
+  tbActions.append(btnPrintSheet, btnPrint1to1);
+  toolbar.append(tbInfo, tbActions);
+
+  const sheet = doc.createElement('div');
+  sheet.className = 'sheet';
+
+  const header = doc.createElement('div');
+  header.className = 'sheet-header';
+  const headerLeft = doc.createElement('div');
+  const h1 = doc.createElement('h1');
+  h1.className = 'sheet-title';
+  h1.setAttribute('dir', 'auto');
+  h1.textContent = savedName;
+  const sub = doc.createElement('p');
+  sub.className = 'sheet-sub';
+  sub.textContent = `${r.label || r.groupKey || 'Marker'} · Roll ${r.rollWidthCm} cm (Selvage ${r.selvageCm ?? 0} cm) · ${r.placed.length} pieces / lay${r.setsSummary ? ` · ${r.setsSummary}` : ''}`;
+  headerLeft.append(h1, sub);
+  header.appendChild(headerLeft);
+  if (savedDate) {
+    const badge = doc.createElement('span');
+    badge.className = 'date-badge';
+    badge.textContent = `Date: ${savedDate}`;
+    header.appendChild(badge);
+  }
+  sheet.appendChild(header);
+
+  const kpis = doc.createElement('div');
+  kpis.className = 'kpis';
+  const kpiData = [
+    { label: '1-Layer Marker', val: `${cutLenM.toFixed(2)} m`, sub: `${cutLenCm.toFixed(1)} × ${r.rollWidthCm} cm` },
+    { label: 'Layers & Units', val: `${layers} layers`, sub: `${r.unitsCut || 0} units cut` },
+    { label: 'Total Roll Needed', val: `${totalRollM.toFixed(2)} m`, sub: `${wc.totalWeightKg.toFixed(2)} kg total` },
+    { label: 'Utilization / Waste', val: `${util.toFixed(1)}%`, sub: `Waste: ${waste.toFixed(1)}%` },
+    { label: 'Est. Cost', val: `${Math.round(wc.totalCostEgp).toLocaleString()} EGP`, sub: `${wc.costPerUnit.toFixed(1)} EGP / unit` },
+  ];
+  for (const item of kpiData) {
+    const box = doc.createElement('div');
+    box.className = 'kpi';
+    const l = doc.createElement('div'); l.className = 'kpi-label'; l.textContent = item.label;
+    const v = doc.createElement('div'); v.className = 'kpi-val'; v.textContent = item.val;
+    const s = doc.createElement('div'); s.className = 'kpi-sub'; s.textContent = item.sub;
+    box.append(l, v, s);
+    kpis.appendChild(box);
+  }
+  sheet.appendChild(kpis);
+
+  if (notes) {
+    const notesBox = doc.createElement('div');
+    notesBox.className = 'notes-box';
+    const nt = doc.createElement('div');
+    nt.className = 'notes-title';
+    nt.textContent = 'Notes';
+    const nb = doc.createElement('p');
+    nb.className = 'notes-body';
+    nb.setAttribute('dir', 'auto');
+    nb.textContent = notes;
+    notesBox.append(nt, nb);
+    sheet.appendChild(notesBox);
+  }
+
+  const markerWrap = doc.createElement('div');
+  markerWrap.className = 'marker-wrap';
+  const svgStr = buildMarkerPreviewSVGString(r, { scale: 2.2, showLabels: true });
+  const parsedSvg = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+  if (parsedSvg.documentElement && parsedSvg.documentElement.nodeName.toLowerCase() === 'svg') {
+    markerWrap.appendChild(doc.importNode(parsedSvg.documentElement, true));
+  }
+  sheet.appendChild(markerWrap);
+
+  doc.body.replaceChildren(toolbar, sheet);
+  if (showToast) showToast(`Opened print sheet for "${savedName}"`);
 }
 
 export function exportDXF(showToast) {

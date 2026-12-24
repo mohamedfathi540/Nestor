@@ -15,12 +15,28 @@ from .ai_assistant import (
 )
 from .config import get_settings
 from .controllers.auth_controller import get_current_user
-from .database import init_db, load_full_state, reset_user_state, save_full_state
+from .database import (
+    create_saved_nest,
+    delete_saved_nest,
+    get_saved_nest,
+    init_db,
+    list_saved_nests,
+    load_full_state,
+    reset_user_state,
+    save_full_state,
+    update_saved_nest,
+)
 from .digitizer import extract_polygon_from_bytes
 from .nest_jobs import cancel_job, create_job, get_job
 from .nester import nest_batch
 from .routes.auth import auth_router, limiter
-from .schemas.nest_schemas import NestJobCreatedResponse, NestJobStatusResponse, NestRequest
+from .schemas.nest_schemas import (
+    NestJobCreatedResponse,
+    NestJobStatusResponse,
+    NestRequest,
+    SavedNestCreateRequest,
+    SavedNestUpdateRequest,
+)
 from .sparrow_engine import is_sparrow_available
 
 settings = get_settings()
@@ -225,6 +241,65 @@ def delete_nest_job(job_id: str, current_user: dict = Depends(get_current_user))
     if job is None:
         raise HTTPException(status_code=404, detail="Nesting job not found")
     return job
+
+
+@protected_router.get("/saved-nests")
+def api_list_saved_nests(current_user: dict = Depends(get_current_user)):
+    return {"items": list_saved_nests(current_user["user_id"])}
+
+
+@protected_router.get("/saved-nests/{nest_id}")
+def api_get_saved_nest(nest_id: str, current_user: dict = Depends(get_current_user)):
+    item = get_saved_nest(current_user["user_id"], nest_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Saved nesting result not found")
+    return item
+
+
+@protected_router.post("/saved-nests", status_code=201)
+def api_create_saved_nest(
+    req: SavedNestCreateRequest, current_user: dict = Depends(get_current_user)
+):
+    try:
+        return create_saved_nest(
+            user_id=current_user["user_id"],
+            name=req.name,
+            saved_date=req.savedDate,
+            notes=req.notes,
+            result=req.result,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@protected_router.put("/saved-nests/{nest_id}")
+def api_update_saved_nest(
+    nest_id: str,
+    req: SavedNestUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    try:
+        updated = update_saved_nest(
+            user_id=current_user["user_id"],
+            nest_id=nest_id,
+            name=req.name,
+            saved_date=req.savedDate,
+            notes=req.notes,
+            result=req.result,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Saved nesting result not found")
+    return updated
+
+
+@protected_router.delete("/saved-nests/{nest_id}")
+def api_delete_saved_nest(nest_id: str, current_user: dict = Depends(get_current_user)):
+    deleted = delete_saved_nest(current_user["user_id"], nest_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Saved nesting result not found")
+    return {"status": "deleted", "id": nest_id}
 
 
 @protected_router.post("/ai/read-pattern")

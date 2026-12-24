@@ -130,6 +130,22 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             settings_json TEXT NOT NULL DEFAULT '{}',
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS saved_nests (
+            user_id INTEGER NOT NULL,
+            id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            saved_date TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            result_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, id),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS ix_saved_nests_user_date
+            ON saved_nests(user_id, saved_date DESC, updated_at DESC);
         """
     )
 
@@ -726,3 +742,185 @@ def save_full_state(
         )
     conn.commit()
     conn.close()
+
+
+_MAX_SAVED_NEST_JSON_BYTES = 5 * 1024 * 1024  # 5 MB per saved nesting snapshot
+
+
+def _format_saved_nest_row(row: sqlite3.Row) -> Dict[str, Any]:
+    try:
+        parsed_result = json.loads(row["result_json"])
+    except Exception:
+        parsed_result = {}
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "savedDate": row["saved_date"],
+        "notes": row["notes"] or "",
+        "result": parsed_result,
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def list_saved_nests(user_id: int) -> List[Dict[str, Any]]:
+    conn = get_conn()
+    cur = conn.cursor()
+    rows = cur.execute(
+        """
+        SELECT id, name, saved_date, notes, result_json, created_at, updated_at
+        FROM saved_nests
+        WHERE user_id = ?
+        ORDER BY saved_date DESC, updated_at DESC
+        """,
+        (user_id,),
+    ).fetchall()
+    conn.close()
+    return [_format_saved_nest_row(r) for r in rows]
+
+
+def get_saved_nest(user_id: int, nest_id: str) -> Dict[str, Any] | None:
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        """
+        SELECT id, name, saved_date, notes, result_json, created_at, updated_at
+        FROM saved_nests
+        WHERE user_id = ? AND id = ?
+        """,
+        (user_id, nest_id),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return _format_saved_nest_row(row)
+
+
+def create_saved_nest(
+    user_id: int,
+    name: str,
+    saved_date: str | None,
+    notes: str,
+    result: Dict[str, Any],
+) -> Dict[str, Any]:
+    clean_name = str(name or "").strip()[:120]
+    if not clean_name:
+        raise ValueError("Saved nesting name is required")
+    clean_date = (
+        str(saved_date).strip()
+        if saved_date
+        else datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    )
+    clean_notes = str(notes or "").strip()[:4000]
+    result_str = json.dumps(result, ensure_ascii=False)
+    if len(result_str.encode("utf-8")) > _MAX_SAVED_NEST_JSON_BYTES:
+        raise ValueError("Saved nesting snapshot exceeds maximum allowed size")
+
+    nest_id = str(uuid.uuid4())
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO saved_nests
+            (user_id, id, name, saved_date, notes, result_json, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            nest_id,
+            clean_name,
+            clean_date,
+            clean_notes,
+            result_str,
+            now_iso,
+            now_iso,
+        ),
+    )
+    conn.commit()
+    row = cur.execute(
+        """
+        SELECT id, name, saved_date, notes, result_json, created_at, updated_at
+        FROM saved_nests
+        WHERE user_id = ? AND id = ?
+        """,
+        (user_id, nest_id),
+    ).fetchone()
+    conn.close()
+    return _format_saved_nest_row(row)
+
+
+def update_saved_nest(
+    user_id: int,
+    nest_id: str,
+    name: str | None = None,
+    saved_date: str | None = None,
+    notes: str | None = None,
+    result: Dict[str, Any] | None = None,
+) -> Dict[str, Any] | None:
+    conn = get_conn()
+    cur = conn.cursor()
+    existing = cur.execute(
+        """
+        SELECT id, name, saved_date, notes, result_json, created_at, updated_at
+        FROM saved_nests
+        WHERE user_id = ? AND id = ?
+        """,
+        (user_id, nest_id),
+    ).fetchone()
+    if not existing:
+        conn.close()
+        return None
+
+    next_name = existing["name"]
+    if name is not None:
+        cleaned = str(name).strip()[:120]
+        if not cleaned:
+            conn.close()
+            raise ValueError("Saved nesting name cannot be empty")
+        next_name = cleaned
+
+    next_date = str(saved_date).strip() if saved_date is not None else existing["saved_date"]
+    next_notes = str(notes).strip()[:4000] if notes is not None else existing["notes"]
+
+    next_result_json = existing["result_json"]
+    if result is not None:
+        serialized = json.dumps(result, ensure_ascii=False)
+        if len(serialized.encode("utf-8")) > _MAX_SAVED_NEST_JSON_BYTES:
+            conn.close()
+            raise ValueError("Saved nesting snapshot exceeds maximum allowed size")
+        next_result_json = serialized
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cur.execute(
+        """
+        UPDATE saved_nests
+        SET name = ?, saved_date = ?, notes = ?, result_json = ?, updated_at = ?
+        WHERE user_id = ? AND id = ?
+        """,
+        (next_name, next_date, next_notes, next_result_json, now_iso, user_id, nest_id),
+    )
+    conn.commit()
+    row = cur.execute(
+        """
+        SELECT id, name, saved_date, notes, result_json, created_at, updated_at
+        FROM saved_nests
+        WHERE user_id = ? AND id = ?
+        """,
+        (user_id, nest_id),
+    ).fetchone()
+    conn.close()
+    return _format_saved_nest_row(row)
+
+
+def delete_saved_nest(user_id: int, nest_id: str) -> bool:
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM saved_nests WHERE user_id = ? AND id = ?",
+        (user_id, nest_id),
+    )
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted

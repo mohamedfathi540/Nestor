@@ -28,7 +28,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261219b">
+  <link rel="stylesheet" href="css/styles.css?v=20261224b">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
@@ -44,6 +44,11 @@
         <button type="button" data-tab="nesting" class="tab-btn active px-2.5 py-1.5 rounded-lg text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
           <span>Marker Nesting</span>
+        </button>
+        <button type="button" data-tab="saved" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="bookmark" class="w-3.5 h-3.5"></i>
+          <span>Saved Results</span>
+          <span id="nav-saved-nests-count" class="hidden px-1.5 py-0.2 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold tabular-nums">0</span>
         </button>
         <button type="button" data-tab="library" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="shapes" class="w-3.5 h-3.5"></i>
@@ -569,6 +574,51 @@
     </div>
   </div>
 
+  <!-- Save / Edit Saved Nesting Result Modal -->
+  <div id="save-nest-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="bookmark-plus" class="w-4 h-4 text-blue-600"></i>
+          <span id="save-nest-modal-title">Save Nesting Result</span>
+        </h3>
+        <button type="button" id="btn-close-save-nest-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="save-nest-summary-bar" class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-600 font-medium tabular-nums"></div>
+
+      <form id="form-save-nest" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label for="in-save-nest-name" class="block text-xs font-medium text-slate-700 mb-1">Result Name <span class="text-rose-500">*</span></label>
+            <input id="in-save-nest-name" type="text" dir="auto" required maxlength="120" placeholder="e.g., Order #42 — Velvet Batch" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+          <div>
+            <label for="in-save-nest-date" class="block text-xs font-medium text-slate-700 mb-1">Day Date</label>
+            <input id="in-save-nest-date" type="date" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500">
+          </div>
+        </div>
+
+        <div>
+          <label for="in-save-nest-notes" class="block text-xs font-medium text-slate-700 mb-1">Notes <span class="text-slate-400 font-normal">(optional — cutting instructions, fabric batch, client notes)</span></label>
+          <textarea id="in-save-nest-notes" rows="4" dir="auto" maxlength="4000" placeholder="Add notes over this nesting result..." class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"></textarea>
+        </div>
+
+        <p id="save-nest-error" class="hidden text-xs font-semibold text-rose-600"></p>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" id="btn-cancel-save-nest" class="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" id="btn-confirm-save-nest" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i>
+            <span id="lbl-confirm-save-nest">Save Result</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <main class="w-full max-w-[1920px] mx-auto px-4 sm:px-6 py-5 flex-1">
 
     <!-- ==================== TAB 1: MARKER NESTING ==================== -->
@@ -834,6 +884,9 @@
                     <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> تحسين وتقليل الهالك بالذكاء الاصطناعي
                   </button>
                 </div>
+                <button type="button" id="btn-save-nest-result" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-semibold text-white flex items-center gap-1 shadow-xs transition" title="Save this nesting result with a custom name, date, and notes">
+                  <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i> Save Result
+                </button>
                 <button type="button" id="btn-manual-move" class="px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 flex items-center gap-1 transition" title="Manually drag, rotate, and rearrange pieces on the marker to optimize your cut">
                   <i data-lucide="move" class="w-3.5 h-3.5"></i> Move Pieces
                 </button>
@@ -849,6 +902,46 @@
                 <button type="button" id="btn-print" class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 flex items-center gap-1">
                   <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print
                 </button>
+              </div>
+            </div>
+
+            <!-- Active Saved Nesting Result Banner & Notes Overlay -->
+            <div id="active-saved-nest-banner" class="hidden mx-4 mt-3 p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 min-w-0">
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 text-[11px] font-bold">
+                    <i data-lucide="bookmark" class="w-3 h-3"></i>
+                    <span>Saved Result</span>
+                  </span>
+                  <span id="active-saved-nest-name" dir="auto" class="text-sm font-bold text-slate-900 truncate"></span>
+                  <span id="active-saved-nest-date" class="px-2 py-0.5 rounded-full bg-white border border-amber-200 text-[11px] font-semibold text-slate-700 tabular-nums"></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 no-print">
+                  <button type="button" id="btn-active-saved-save-changes" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs transition" title="Save layout edits and notes back to this saved result">
+                    <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                    <span>Save Changes</span>
+                  </button>
+                  <button type="button" id="btn-active-saved-edit-meta" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                    <span>Edit Info &amp; Notes</span>
+                  </button>
+                  <button type="button" id="btn-active-saved-print" class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1 transition">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                    <span>Print Sheet</span>
+                  </button>
+                  <button type="button" id="btn-active-saved-close" class="px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-amber-100 text-xs font-semibold transition" title="Exit saved result mode">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+              <div id="active-saved-nest-notes-wrap" class="rounded-lg bg-white/85 border border-amber-200/80 px-3 py-2 space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1">
+                    <i data-lucide="sticky-note" class="w-3 h-3"></i>
+                    <span>Notes</span>
+                  </span>
+                </div>
+                <p id="active-saved-nest-notes" dir="auto" class="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed"></p>
               </div>
             </div>
 
@@ -946,6 +1039,40 @@
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ==================== TAB 1.5: SAVED NESTING RESULTS ==================== -->
+    <section id="view-saved" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="bookmark" class="w-5 h-5 text-blue-600"></i>
+            <span>Saved Nesting Results</span>
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-500">Review your saved markers by name and date, add or update notes, reopen to edit piece positions, or print again anytime.</p>
+        </div>
+        <button type="button" id="btn-saved-tab-save-current" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm transition">
+          <i data-lucide="bookmark-plus" class="w-4 h-4"></i>
+          <span>Save Current Marker</span>
+        </button>
+      </div>
+
+      <!-- Search & Date Filter Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center gap-2.5">
+        <div class="relative flex-1 min-w-[220px]">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="in-saved-nests-search" type="text" dir="auto" placeholder="Search saved results by name, notes, product, or fabric..." class="w-full rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none pl-9 pr-3 py-2 text-xs sm:text-sm text-slate-900">
+        </div>
+        <div class="flex items-center gap-2">
+          <label for="in-saved-nests-date" class="text-xs font-medium text-slate-600 whitespace-nowrap">Date:</label>
+          <input id="in-saved-nests-date" type="date" class="rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:outline-none px-2.5 py-1.5 text-xs sm:text-sm text-slate-800 tabular-nums">
+          <button type="button" id="btn-clear-saved-filters" class="hidden px-2.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-600">Clear</button>
+        </div>
+        <span id="lbl-saved-nests-count" class="text-xs font-medium text-slate-500 tabular-nums whitespace-nowrap ml-auto"></span>
+      </div>
+
+      <!-- Saved Results Grid -->
+      <div id="saved-nests-list" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
     </section>
 
     <!-- ==================== TAB 2: PRODUCTS, PARTS & PHOTO DIGITIZER ==================== -->
@@ -1209,6 +1336,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261219e"></script>
+  <script type="module" src="js/app.js?v=20261224a"></script>
 </body>
 </html>

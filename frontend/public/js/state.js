@@ -71,6 +71,9 @@ export const state = {
   layerOptMode: 'max',
   aiControlMode: 'controlled',
   lastResult: null,
+  savedNests: [],
+  activeSavedNestId: null,
+  savedNestsSearchQuery: '',
   optChart: null,
   digitizerPoly: [[0, 0], [1, 0], [1, 1], [0, 1]]
 };
@@ -189,7 +192,7 @@ export function loadUiSession() {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return false;
 
-    const validTabs = new Set(['nesting', 'library', 'materials', 'optimizer', 'summary']);
+    const validTabs = new Set(['nesting', 'saved', 'library', 'materials', 'optimizer', 'summary']);
     if (validTabs.has(saved.activeTab)) state.activeTab = saved.activeTab;
 
     const prods = getUniqueProducts();

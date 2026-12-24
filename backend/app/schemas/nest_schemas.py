@@ -34,3 +34,17 @@ class NestJobStatusResponse(BaseModel):
     elapsedSec: float
     result: Optional[Dict[str, Any]] = None
     error: Optional[str] = None
+
+
+class SavedNestCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    savedDate: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    notes: str = Field(default="", max_length=4000)
+    result: Dict[str, Any]
+
+
+class SavedNestUpdateRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    savedDate: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    result: Optional[Dict[str, Any]] = None
