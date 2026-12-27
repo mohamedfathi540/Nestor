@@ -605,25 +605,195 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     const w = p.widthCm;
     const h = p.heightCm;
     const gap = Math.max(0, spacingCm);
-    const maxRows = Math.max(1, Math.floor((usableW + gap + 1e-6) / Math.max(0.1, h + gap)));
+    const safeUsableW = Math.max(h, usableW - 0.05);
+
+    // 1. Baseline rigid 0°-only rectangular grid
+    const maxRows = Math.max(1, Math.floor((safeUsableW + gap + 1e-6) / Math.max(0.1, h + gap)));
     const cols = Math.max(1, Math.ceil(count / maxRows));
     const rows = Math.max(1, Math.ceil(count / cols));
-    const blockW = Number((cols * w + (cols - 1) * gap).toFixed(4));
-    const blockH = Number((rows * h + (rows - 1) * gap).toFixed(4));
-    const offsets = [];
+    let bestBlockW = Number((cols * w + (cols - 1) * gap).toFixed(4));
+    let bestBlockH = Number((rows * h + (rows - 1) * gap).toFixed(4));
+    let bestOffsets = [];
     for (let idx = 0; idx < count; idx++) {
       const c = Math.floor(idx / rows);
       const r = idx % rows;
-      offsets.push([c * (w + gap), r * (h + gap)]);
+      bestOffsets.push([c * (w + gap), r * (h + gap), 0]);
     }
+    let bestArea = bestBlockW * bestBlockH;
+
+    const canFlip180 = Boolean(p.pairOpposite || (allow180Global && p.allow180));
+    const isNonRect = truePoly && count >= 2 && singleArea < 0.96 * w * h;
+
+    if (isNonRect) {
+      const bRes = 2; // 0.5 cm precision for fast, exact bulk interlocking
+      const m0 = buildMaskSpans(p.poly, w, h, 0, gap, bRes, true);
+      const m180 = canFlip180 ? buildMaskSpans(p.poly, w, h, 180, gap, bRes, true) : null;
+
+      const buildRowSpans = (mask) => {
+        const byRow = Array.from({ length: mask.ph }, () => []);
+        for (const [ry, x0, x1] of mask.spans) byRow[ry].push([x0, x1]);
+        return byRow;
+      };
+      const r0 = { ...m0, byRow: buildRowSpans(m0) };
+      const r180 = m180 ? { ...m180, byRow: buildRowSpans(m180) } : null;
+
+      const masksCollide = (a, b, dxPx, dyPx) => {
+        const yStart = Math.max(0, dyPx);
+        const yEnd = Math.min(a.ph, dyPx + b.ph);
+        for (let y = yStart; y < yEnd; y++) {
+          const sa = a.byRow[y];
+          const sb = b.byRow[y - dyPx];
+          if (!sa.length || !sb.length) continue;
+          for (let i = 0; i < sa.length; i++) {
+            const [ax0, ax1] = sa[i];
+            for (let j = 0; j < sb.length; j++) {
+              const bx0 = sb[j][0] + dxPx;
+              const bx1 = sb[j][1] + dxPx;
+              if (ax0 <= bx1 && bx0 <= ax1) return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      const minDyPx = (a, b, dxPx) => {
+        let lo = 0;
+        let hi = a.ph + 2;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (!masksCollide(a, b, dxPx, mid)) hi = mid;
+          else lo = mid + 1;
+        }
+        return lo;
+      };
+
+      const minDxPx = (a, b, dyPx) => {
+        let lo = 0;
+        let hi = a.pw + 2;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (!masksCollide(a, b, mid, dyPx)) hi = mid;
+          else lo = mid + 1;
+        }
+        return lo;
+      };
+
+      const considerCandidate = (rawOffs) => {
+        if (rawOffs.length !== count) return;
+        let minX = Infinity, minY = Infinity;
+        for (const [lx, ly] of rawOffs) {
+          if (lx < minX) minX = lx;
+          if (ly < minY) minY = ly;
+        }
+        const norm = rawOffs.map(([lx, ly, ang]) => [
+          Number((lx - minX).toFixed(4)),
+          Number((ly - minY).toFixed(4)),
+          ang
+        ]);
+        let bw = 0, bh = 0;
+        for (const [lx, ly] of norm) {
+          if (lx + w > bw) bw = lx + w;
+          if (ly + h > bh) bh = ly + h;
+        }
+        bw = Number(bw.toFixed(4));
+        bh = Number(bh.toFixed(4));
+        if (bh > safeUsableW + 1e-4) return;
+        const area = bw * bh;
+        if (area < bestArea - 0.05 || (Math.abs(area - bestArea) <= 0.05 && bw < bestBlockW)) {
+          bestArea = area;
+          bestBlockW = bw;
+          bestBlockH = bh;
+          bestOffsets = norm;
+        }
+      };
+
+      const anglePairs = r180
+        ? [[180, r180, 0, r0], [0, r0, 180, r180], [0, r0, 0, r0]]
+        : [[0, r0, 0, r0]];
+
+      // Candidate A: Vertical Interlocked Pairs
+      let bestVPair = null;
+      for (const [angA, mA, angB, mB] of anglePairs) {
+        for (let s = -8; s <= 8; s++) {
+          const dxPx = Math.round(((s / 16) * w) * bRes);
+          const dyPx = minDyPx(mA, mB, dxPx);
+          const dxCm = dxPx / bRes;
+          const dyCm = dyPx / bRes;
+          const minX = Math.min(0, dxCm);
+          const pw = Math.max(w, dxCm + w) - minX;
+          const ph = Math.max(h, dyCm + h);
+          if (ph > safeUsableW + 1e-4) continue;
+          const eff = (2 * singleArea) / Math.max(1e-6, pw * ph);
+          if (!bestVPair || eff > bestVPair.eff) {
+            bestVPair = { eff, pw, ph, ax: -minX, bx: dxCm - minX, dy: dyCm, angA, angB };
+          }
+        }
+      }
+      if (bestVPair) {
+        const stepY = bestVPair.ph + gap;
+        const stepX = bestVPair.pw + gap;
+        const nPairs = Math.ceil(count / 2);
+        const maxPRows = Math.max(1, Math.floor((safeUsableW + gap + 1e-6) / Math.max(0.1, stepY)));
+        const pCols = Math.max(1, Math.ceil(nPairs / maxPRows));
+        const pRows = Math.max(1, Math.ceil(nPairs / pCols));
+        const offs = [];
+        for (let idx = 0; idx < nPairs; idx++) {
+          const c = Math.floor(idx / pRows);
+          const r = idx % pRows;
+          const ox = c * stepX;
+          const oy = r * stepY;
+          offs.push([ox + bestVPair.ax, oy, bestVPair.angA]);
+          if (offs.length < count) offs.push([ox + bestVPair.bx, oy + bestVPair.dy, bestVPair.angB]);
+        }
+        considerCandidate(offs);
+      }
+
+      // Candidate B: Horizontal Interlocked Pairs
+      let bestHPair = null;
+      for (const [angA, mA, angB, mB] of anglePairs) {
+        for (let s = -8; s <= 8; s++) {
+          const dyPx = Math.round(((s / 16) * h) * bRes);
+          const dxPx = minDxPx(mA, mB, dyPx);
+          const dxCm = dxPx / bRes;
+          const dyCm = dyPx / bRes;
+          const minY = Math.min(0, dyCm);
+          const pw = Math.max(w, dxCm + w);
+          const ph = Math.max(h, dyCm + h) - minY;
+          if (ph > safeUsableW + 1e-4) continue;
+          const eff = (2 * singleArea) / Math.max(1e-6, pw * ph);
+          if (!bestHPair || eff > bestHPair.eff) {
+            bestHPair = { eff, pw, ph, dx: dxCm, ay: -minY, by: dyCm - minY, angA, angB };
+          }
+        }
+      }
+      if (bestHPair) {
+        const stepY = bestHPair.ph + gap;
+        const stepX = bestHPair.pw + gap;
+        const nPairs = Math.ceil(count / 2);
+        const maxPRows = Math.max(1, Math.floor((safeUsableW + gap + 1e-6) / Math.max(0.1, stepY)));
+        const pCols = Math.max(1, Math.ceil(nPairs / maxPRows));
+        const pRows = Math.max(1, Math.ceil(nPairs / pCols));
+        const offs = [];
+        for (let idx = 0; idx < nPairs; idx++) {
+          const c = Math.floor(idx / pRows);
+          const r = idx % pRows;
+          const ox = c * stepX;
+          const oy = r * stepY;
+          offs.push([ox, oy + bestHPair.ay, bestHPair.angA]);
+          if (offs.length < count) offs.push([ox + bestHPair.dx, oy + bestHPair.by, bestHPair.angB]);
+        }
+        considerCandidate(offs);
+      }
+    }
+
     return {
       ...p,
       id: `__BULK__${p.id}__${count}`,
-      widthCm: blockW,
-      heightCm: blockH,
+      widthCm: bestBlockW,
+      heightCm: bestBlockH,
       poly: [[0, 0], [1, 0], [1, 1], [0, 1]],
       pairOpposite: false,
-      _bulkMeta: { sourcePattern: p, count, singleArea, w, h, rows, cols, blockW, blockH, offsets }
+      _bulkMeta: { sourcePattern: p, count, singleArea, w, h, rows, cols, blockW: bestBlockW, blockH: bestBlockH, offsets: bestOffsets }
     };
   }
 
@@ -1503,24 +1673,27 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
         const bang = pl.variant.angle;
         const blockDims = getRotatedDims(meta.blockW, meta.blockH, bang);
         if (bx + blockDims.w > trueMaxRightCm) trueMaxRightCm = bx + blockDims.w;
-        for (const [lx, ly] of meta.offsets) {
+        for (const entry of meta.offsets) {
+          const lx = entry[0];
+          const ly = entry[1];
+          const localAng = entry[2] || 0;
           let px, py, pAng;
           if (bang === 180) {
             px = bx + (meta.blockW - lx - meta.w);
             py = by + (meta.blockH - ly - meta.h);
-            pAng = 180;
+            pAng = (localAng + 180) % 360;
           } else if (bang === 90) {
             px = bx + (meta.blockH - ly - meta.h);
             py = by + lx;
-            pAng = 90;
+            pAng = (localAng + 90) % 360;
           } else if (bang === 270) {
             px = bx + ly;
             py = by + (meta.blockW - lx - meta.w);
-            pAng = 270;
+            pAng = (localAng + 270) % 360;
           } else {
             px = bx + lx;
             py = by + ly;
-            pAng = 0;
+            pAng = localAng % 360;
           }
           placed.push({
             pattern: meta.sourcePattern,
@@ -1750,16 +1923,19 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
     for (const [px, py, rw, rh, ang, item] of best.placed) {
       if (item.pattern._bulkMeta) {
         const meta = item.pattern._bulkMeta;
-        for (const [lx, ly] of meta.offsets) {
+        for (const entry of meta.offsets) {
+          const lx = entry[0];
+          const ly = entry[1];
+          const localAng = entry[2] || 0;
           let sx, sy, sAng;
           if (ang === 90) {
             sx = px + (meta.blockH - ly - meta.h);
             sy = py + lx;
-            sAng = 90;
+            sAng = (localAng + 90) % 360;
           } else {
             sx = px + lx;
             sy = py + ly;
-            sAng = 0;
+            sAng = localAng % 360;
           }
           placed.push({
             pattern: meta.sourcePattern,

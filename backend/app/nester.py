@@ -224,16 +224,26 @@ def nest_batch_python(
         count = s * int(p.get("qtyPerUnit", 1))
         if bool(o.get("bulkTogether", False)) and count >= 2 and float(p["heightCm"]) <= usable_w + 1e-6:
             req_blocks = max(1, int(o.get("bulkBlocks", 2) or 2))
+            can_flip_bulk = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
             for sub_cnt in split_bulk_counts(count, req_blocks):
-                spec = build_bulk_block_spec(p, sub_cnt, area, usable_w, spacing_cm)
+                spec = build_bulk_block_spec(
+                    p, sub_cnt, area, usable_w, spacing_cm,
+                    true_poly=true_poly, allow_180=can_flip_bulk,
+                )
                 bw, bh = spec["block_w"], spec["block_h"]
+                hull_cm = spec.get("hull_verts")
+                hull_norm = (
+                    [[round(x / max(1e-6, bw), 4), round(y / max(1e-6, bh), 4)] for x, y in hull_cm]
+                    if hull_cm and len(hull_cm) >= 3
+                    else [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+                )
                 bulk_id = f"__BULK__{p['id']}__{sub_cnt}"
                 bulk_p = {
                     **p,
                     "id": bulk_id,
                     "widthCm": bw,
                     "heightCm": bh,
-                    "poly": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+                    "poly": hull_norm,
                     "pairOpposite": False,
                     "_bulkSpec": spec,
                 }

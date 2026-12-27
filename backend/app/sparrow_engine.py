@@ -11,8 +11,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from typing import Any, Dict, List, Optional, Tuple
 
+from shapely.affinity import translate
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
 
 from .config import get_settings
 
@@ -181,28 +183,201 @@ def split_bulk_counts(total_count: int, requested_blocks: int = 2) -> List[int]:
     return [base + (1 if i < rem else 0) for i in range(k)]
 
 
+def _binary_search_min_dy(top_g: Polygon, bot_g: Polygon, dx: float, gap: float) -> float:
+    """Find smallest vertical offset dy >= 0 so top_g and translate(bot_g, dx, dy) stay >= gap apart."""
+    lo = 0.0
+    hi = max(0.1, float(top_g.bounds[3] - bot_g.bounds[1]) + gap + 0.5)
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        cand = translate(bot_g, xoff=dx, yoff=mid)
+        if top_g.distance(cand) >= gap - 1e-4:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def _binary_search_min_dx(left_g: Polygon, right_g: Polygon, dy: float, gap: float) -> float:
+    """Find smallest horizontal offset dx >= 0 so left_g and translate(right_g, dx, dy) stay >= gap apart."""
+    lo = 0.0
+    hi = max(0.1, float(left_g.bounds[2] - right_g.bounds[0]) + gap + 0.5)
+    for _ in range(18):
+        mid = 0.5 * (lo + hi)
+        cand = translate(right_g, xoff=mid, yoff=dy)
+        if left_g.distance(cand) >= gap - 1e-4:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def _build_bulk_hull_verts(
+    offsets: List[Tuple[float, float, int]],
+    p0: Polygon,
+    p180: Polygon,
+    bw: float,
+    bh: float,
+) -> List[List[float]]:
+    """Compute a valid CCW convex hull polygon containing all pieces in the bulk block."""
+    rect = [[0.0, 0.0], [bw, 0.0], [bw, bh], [0.0, bh]]
+    if not offsets:
+        return rect
+    placed_polys = [
+        translate(p180 if ang == 180 else p0, xoff=lx, yoff=ly)
+        for lx, ly, ang in offsets
+    ]
+    hull = unary_union(placed_polys).convex_hull
+    if not isinstance(hull, Polygon) or hull.is_empty or not hull.is_valid:
+        return rect
+    hull = orient(hull, sign=1.0)
+    coords = _dedupe_points([(c[0], c[1]) for c in list(hull.exterior.coords)[:-1]])
+    if len(coords) < 3:
+        return rect
+    # Only use hull if it meaningfully trims area vs full rectangle
+    if abs(hull.area) >= 0.985 * (bw * bh):
+        return rect
+    return coords
+
+
 def build_bulk_block_spec(
     pattern: Dict[str, Any],
     count: int,
     single_area: float,
     usable_w: float,
     spacing_cm: float,
+    true_poly: bool = True,
+    allow_180: bool = True,
 ) -> Dict[str, Any]:
-    """Pack `count` copies of `pattern` into one tight rectangular grid block fitting `usable_w`."""
+    """Pack `count` copies of `pattern` into one tight bulk block fitting `usable_w`.
+
+    When `true_poly` is enabled, interlocks curved/irregular shapes (including 180° flips
+    when `allow_180` is True) instead of locking them into a rigid 0°-only rectangular grid.
+    """
     w = float(pattern["widthCm"])
     h = float(pattern["heightCm"])
     gap = max(0.0, float(spacing_cm))
     safe_usable_w = max(h, usable_w - 0.05)
+
+    # 1. Baseline rigid 0°-only rectangular grid
     max_rows = max(1, int(math.floor((safe_usable_w + gap + 1e-6) / max(0.1, h + gap))))
     cols = max(1, int(math.ceil(count / max_rows)))
     rows = max(1, int(math.ceil(count / cols)))
-    block_w = round(cols * w + (cols - 1) * gap, 4)
-    block_h = round(rows * h + (rows - 1) * gap, 4)
-    offsets: List[Tuple[float, float]] = []
+    best_bw = round(cols * w + (cols - 1) * gap, 4)
+    best_bh = round(rows * h + (rows - 1) * gap, 4)
+    best_offsets: List[Tuple[float, float, int]] = []
     for idx in range(count):
         c = idx // rows
         r = idx % rows
-        offsets.append((c * (w + gap), r * (h + gap)))
+        best_offsets.append((c * (w + gap), r * (h + gap), 0))
+    best_area = best_bw * best_bh
+
+    verts0, _ = pattern_to_ccw_polygon(pattern.get("poly"), w, h, true_poly=true_poly)
+    p0 = Polygon(verts0).buffer(0)
+    verts180 = [[w - x, h - y] for x, y in verts0]
+    p180 = Polygon(verts180).buffer(0)
+
+    # Only run polygon interlocking when shape isn't already a near-perfect rectangle
+    is_non_rect = true_poly and count >= 2 and isinstance(p0, Polygon) and not p0.is_empty and (single_area < 0.96 * w * h)
+
+    if is_non_rect:
+        angle_pairs = [((180, p180), (0, p0)), ((0, p0), (180, p180)), ((0, p0), (0, p0))] if allow_180 else [((0, p0), (0, p0))]
+
+        def _consider_candidate(raw_offsets: List[Tuple[float, float, int]]) -> None:
+            nonlocal best_bw, best_bh, best_offsets, best_area
+            if len(raw_offsets) != count:
+                return
+            min_x = min(lx for lx, _, _ in raw_offsets)
+            min_y = min(ly for _, ly, _ in raw_offsets)
+            norm = [(round(lx - min_x, 4), round(ly - min_y, 4), ang) for lx, ly, ang in raw_offsets]
+            cand_bw = round(max(lx + w for lx, _, _ in norm), 4)
+            cand_bh = round(max(ly + h for _, ly, _ in norm), 4)
+            if cand_bh > safe_usable_w + 1e-4:
+                return
+            cand_area = cand_bw * cand_bh
+            if cand_area < best_area - 1e-2 or (abs(cand_area - best_area) <= 1e-2 and cand_bw < best_bw):
+                best_area = cand_area
+                best_bw = cand_bw
+                best_bh = cand_bh
+                best_offsets = norm
+
+        # 2. Candidate A: Vertical Interlocked Pairs (curve-to-curve stacked vertically)
+        best_vpair = None
+        for (ang_a, pa), (ang_b, pb) in angle_pairs:
+            for step in range(-10, 11):
+                dx = (step / 20.0) * w
+                dy = _binary_search_min_dy(pa, pb, dx, gap)
+                minx = min(0.0, dx)
+                maxx = max(w, dx + w)
+                pw = maxx - minx
+                ph = max(h, dy + h)
+                if ph > safe_usable_w + 1e-4:
+                    continue
+                eff = (2.0 * single_area) / max(1e-6, pw * ph)
+                if best_vpair is None or eff > best_vpair[0]:
+                    best_vpair = (eff, pw, ph, dx - minx, -minx, dy, ang_a, ang_b, pa, pb)
+
+        if best_vpair is not None:
+            _, pw, ph, bx_off, ax_off, dy_ab, ang_a, ang_b, pa, pb = best_vpair
+            pair_geom = unary_union([translate(pa, xoff=ax_off, yoff=0.0), translate(pb, xoff=bx_off, yoff=dy_ab)])
+            # Exact vertical pitch between consecutive stacked pairs
+            step_y = _binary_search_min_dy(pair_geom, pair_geom, 0.0, gap)
+            # Exact horizontal pitch between side-by-side columns of pairs
+            step_x = _binary_search_min_dx(pair_geom, pair_geom, 0.0, gap)
+            n_pairs = math.ceil(count / 2)
+            max_pair_rows = max(1, 1 + int(math.floor((safe_usable_w - ph + 1e-6) / max(0.1, step_y))))
+            p_cols = max(1, int(math.ceil(n_pairs / max_pair_rows)))
+            p_rows = max(1, int(math.ceil(n_pairs / p_cols)))
+            cand_offs: List[Tuple[float, float, int]] = []
+            for p_idx in range(n_pairs):
+                c = p_idx // p_rows
+                r = p_idx % p_rows
+                ox = c * step_x
+                oy = r * step_y
+                cand_offs.append((ox + ax_off, oy, ang_a))
+                if len(cand_offs) < count:
+                    cand_offs.append((ox + bx_off, oy + dy_ab, ang_b))
+            _consider_candidate(cand_offs)
+
+        # 3. Candidate B: Horizontal Interlocked Pairs (curve-to-curve side-by-side)
+        best_hpair = None
+        for (ang_a, pa), (ang_b, pb) in angle_pairs:
+            for step in range(-10, 11):
+                dy = (step / 20.0) * h
+                dx = _binary_search_min_dx(pa, pb, dy, gap)
+                miny = min(0.0, dy)
+                maxy = max(h, dy + h)
+                pw = max(w, dx + w)
+                ph = maxy - miny
+                if ph > safe_usable_w + 1e-4:
+                    continue
+                eff = (2.0 * single_area) / max(1e-6, pw * ph)
+                if best_hpair is None or eff > best_hpair[0]:
+                    best_hpair = (eff, pw, ph, dx, -miny, dy - miny, ang_a, ang_b, pa, pb)
+
+        if best_hpair is not None:
+            _, pw, ph, dx_ab, ay_off, by_off, ang_a, ang_b, pa, pb = best_hpair
+            pair_geom = unary_union([translate(pa, xoff=0.0, yoff=ay_off), translate(pb, xoff=dx_ab, yoff=by_off)])
+            step_y = _binary_search_min_dy(pair_geom, pair_geom, 0.0, gap)
+            step_x = _binary_search_min_dx(pair_geom, pair_geom, 0.0, gap)
+            n_pairs = math.ceil(count / 2)
+            max_pair_rows = max(1, 1 + int(math.floor((safe_usable_w - ph + 1e-6) / max(0.1, step_y))))
+            p_cols = max(1, int(math.ceil(n_pairs / max_pair_rows)))
+            p_rows = max(1, int(math.ceil(n_pairs / p_cols)))
+            cand_offs = []
+            for p_idx in range(n_pairs):
+                c = p_idx // p_rows
+                r = p_idx % p_rows
+                ox = c * step_x
+                oy = r * step_y
+                cand_offs.append((ox, oy + ay_off, ang_a))
+                if len(cand_offs) < count:
+                    cand_offs.append((ox + dx_ab, oy + by_off, ang_b))
+            _consider_candidate(cand_offs)
+
+    hull_verts = _build_bulk_hull_verts(best_offsets, p0, p180, best_bw, best_bh) if is_non_rect else [
+        [0.0, 0.0], [best_bw, 0.0], [best_bw, best_bh], [0.0, best_bh]
+    ]
+
     return {
         "source_pattern": pattern,
         "count": count,
@@ -211,9 +386,10 @@ def build_bulk_block_spec(
         "h": h,
         "rows": rows,
         "cols": cols,
-        "block_w": block_w,
-        "block_h": block_h,
-        "offsets": offsets,
+        "block_w": best_bw,
+        "block_h": best_bh,
+        "offsets": best_offsets,
+        "hull_verts": hull_verts,
     }
 
 
@@ -232,23 +408,28 @@ def unpack_bulk_block(
     src = spec["source_pattern"]
     single_area = round(float(spec["single_area"]), 2)
     out: List[Dict[str, Any]] = []
-    for lx, ly in spec["offsets"]:
+    for entry in spec["offsets"]:
+        if len(entry) >= 3:
+            lx, ly, local_ang = float(entry[0]), float(entry[1]), int(entry[2])
+        else:
+            lx, ly, local_ang = float(entry[0]), float(entry[1]), 0
+
         if ang == 180.0:
             px = bx + (bw - lx - w)
             py = by + (bh - ly - h)
-            p_ang = 180
+            p_ang = (local_ang + 180) % 360
         elif ang == 90.0:
             px = bx + (bh - ly - h)
             py = by + lx
-            p_ang = 90
+            p_ang = (local_ang + 90) % 360
         elif ang == 270.0:
             px = bx + ly
             py = by + (bw - lx - w)
-            p_ang = 270
+            p_ang = (local_ang + 270) % 360
         else:
             px = bx + lx
             py = by + ly
-            p_ang = 0
+            p_ang = local_ang % 360
         out.append({
             "pattern": src,
             "xCm": round(max(0.0, px), 2),
@@ -323,8 +504,12 @@ def build_sparrow_instance(
             grouped_counts: Dict[int, int] = {}
             for sc in sub_counts:
                 grouped_counts[sc] = grouped_counts.get(sc, 0) + 1
+            can_flip_bulk = bool(p.get("pairOpposite", False) or (allow_180_global and p.get("allow180", True)))
             for sub_cnt, block_demand in grouped_counts.items():
-                bulk_spec = build_bulk_block_spec(p, sub_cnt, area_cm2, usable_w, spacing_cm)
+                bulk_spec = build_bulk_block_spec(
+                    p, sub_cnt, area_cm2, usable_w, spacing_cm,
+                    true_poly=true_poly, allow_180=can_flip_bulk,
+                )
                 bw = bulk_spec["block_w"]
                 bh = bulk_spec["block_h"]
                 bulk_angles = []
@@ -334,7 +519,7 @@ def build_sparrow_instance(
                         bulk_angles.append(ang)
                 if not bulk_angles:
                     bulk_angles = [0.0]
-                block_verts = [[0.0, 0.0], [bw, 0.0], [bw, bh], [0.0, bh]]
+                block_verts = bulk_spec.get("hull_verts") or [[0.0, 0.0], [bw, 0.0], [bw, bh], [0.0, bh]]
                 block_pattern = {**p, "widthCm": bw, "heightCm": bh}
                 sub_item_id = len(items)
                 items.append({
