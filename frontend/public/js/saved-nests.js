@@ -25,6 +25,11 @@ export function serializeNestResultSnapshot(res, badgeText = null) {
     res.engine ||
     'Saved Marker';
 
+  const placedProducts = new Set((res.placed || []).map((it) => it?.pattern?.product).filter(Boolean));
+  const relevantOrderItems = (state.orderItems || [])
+    .filter((o) => placedProducts.size === 0 || placedProducts.has(o.product))
+    .map((o) => ({ ...o }));
+
   return {
     mode: res.mode === 'fabric' ? 'fabric' : 'product',
     groupKey: String(res.groupKey || ''),
@@ -44,6 +49,20 @@ export function serializeNestResultSnapshot(res, badgeText = null) {
     badgeText: String(resolvedBadge),
     metersPerKg: Number(res.metersPerKg) || Number(state.metersPerKg) || 3.0,
     costPerKg: Number.isFinite(Number(res.costPerKg)) ? Number(res.costPerKg) : Number(state.costPerKg) || 180,
+    nestContext: {
+      orderItems: relevantOrderItems,
+      layoutMode: res.mode === 'fabric' ? 'fabric' : 'product',
+      activeProduct: res.mode === 'product' ? String(res.groupKey || state.activeProduct || '') : String(state.activeProduct || ''),
+      activeFabric: res.mode === 'fabric' ? String(res.groupKey || state.activeFabric || '') : String(state.activeFabric || ''),
+      truePoly: Boolean(state.truePoly),
+      allow180Global: Boolean(state.allow180Global),
+      allow90Global: Boolean(state.allow90Global),
+      allowMirrorGlobal: Boolean(state.allowMirrorGlobal),
+      groupByProduct: Boolean(state.groupByProduct),
+      largePartsAtEdges: Boolean(state.largePartsAtEdges),
+      rectSnap: state.rectSnap !== false,
+      handTracingMode: Boolean(state.handTracingMode),
+    },
     placed: res.placed.map((it) => {
       const p = it.pattern || {};
       return {
@@ -112,6 +131,7 @@ export function hydrateSavedNestResult(raw) {
     badgeText: String(raw.badgeText || 'Saved Result'),
     metersPerKg: Number(raw.metersPerKg) || state.metersPerKg || 3.0,
     costPerKg: Number.isFinite(Number(raw.costPerKg)) ? Number(raw.costPerKg) : state.costPerKg || 180,
+    nestContext: raw.nestContext && typeof raw.nestContext === 'object' ? raw.nestContext : null,
     placed,
   };
 }
@@ -360,6 +380,131 @@ function closeSaveNestModal() {
   document.getElementById('save-nest-modal')?.classList.add('hidden');
 }
 
+function reconstructOrderItemsFromSaved(hydrated) {
+  const ctxOrders = hydrated?.nestContext?.orderItems;
+  if (Array.isArray(ctxOrders) && ctxOrders.length > 0) {
+    return ctxOrders.map((o) => ({ ...o }));
+  }
+  const layers = Math.max(1, Number(hydrated?.layers) || 1);
+  const byProdPart = new Map();
+  for (const it of (hydrated?.placed || [])) {
+    const p = it?.pattern;
+    if (!p || !p.product) continue;
+    if (!byProdPart.has(p.product)) byProdPart.set(p.product, new Map());
+    const pMap = byProdPart.get(p.product);
+    const key = p.id || p.name || 'part';
+    const cur = pMap.get(key) || { count: 0, qtyPerUnit: Math.max(1, Number(p.qtyPerUnit) || 1) };
+    cur.count += 1;
+    pMap.set(key, cur);
+  }
+  const out = [];
+  for (const [product, pMap] of byProdPart.entries()) {
+    let setsPerLayer = 1;
+    for (const info of pMap.values()) {
+      const est = Math.max(1, Math.round(info.count / info.qtyPerUnit));
+      if (est > setsPerLayer) setsPerLayer = est;
+    }
+    out.push({
+      product,
+      targetUnits: layers * setsPerLayer,
+      setsPerLayer,
+      layerMode: 'auto',
+      manualLayers: layers,
+      bulkTogether: false,
+      bulkBlocks: 2,
+    });
+  }
+  return out;
+}
+
+function captureCurrentWorkspaceSnapshot() {
+  return {
+    orderItems: (state.orderItems || []).map((o) => ({ ...o })),
+    layoutMode: state.layoutMode,
+    activeProduct: state.activeProduct,
+    activeFabric: state.activeFabric,
+    orderFabricFilter: state.orderFabricFilter || '',
+    rollWidthCm: state.rollWidthCm,
+    selvageCm: state.selvageCm,
+    spacingCm: state.spacingCm,
+    metersPerKg: state.metersPerKg,
+    costPerKg: state.costPerKg,
+    truePoly: Boolean(state.truePoly),
+    allow180Global: Boolean(state.allow180Global),
+    allow90Global: Boolean(state.allow90Global),
+    allowMirrorGlobal: Boolean(state.allowMirrorGlobal),
+    groupByProduct: Boolean(state.groupByProduct),
+    largePartsAtEdges: Boolean(state.largePartsAtEdges),
+    rectSnap: state.rectSnap !== false,
+    handTracingMode: Boolean(state.handTracingMode),
+    lastResult: state.lastResult ? serializeNestResultSnapshot(state.lastResult) : null,
+    lastBadge: document.getElementById('marker-engine-badge')?.textContent?.trim() || null,
+  };
+}
+
+function syncNestControlsFromState() {
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
+
+  setVal('in-roll-width', state.rollWidthCm);
+  setVal('in-selvage', state.selvageCm);
+  setVal('in-spacing', state.spacingCm);
+  setVal('in-meters-per-kg', state.metersPerKg);
+  setVal('in-cost-kg', state.costPerKg);
+
+  setChk('chk-true-poly', state.truePoly);
+  setChk('chk-allow-180', state.allow180Global);
+  setChk('chk-allow-90', state.allow90Global);
+  setChk('chk-allow-mirror', state.allowMirrorGlobal);
+  setChk('chk-group-product', state.groupByProduct);
+  setChk('chk-large-edges', state.largePartsAtEdges);
+  setChk('chk-rect-snap', state.rectSnap !== false);
+  setChk('chk-hand-tracing', state.handTracingMode);
+
+  _callbacks.syncRollLabels?.();
+  _callbacks.renderOrderInputs?.();
+  _callbacks.renderGroupPills?.();
+}
+
+export function leaveSavedNestMode() {
+  const prev = state.preSavedWorkspaceSnapshot;
+  state.activeSavedNestId = null;
+  state.preSavedWorkspaceSnapshot = null;
+
+  if (prev) {
+    state.orderItems = (prev.orderItems || []).map((o) => ({ ...o }));
+    state.layoutMode = prev.layoutMode === 'fabric' ? 'fabric' : 'product';
+    state.activeProduct = prev.activeProduct || '';
+    state.activeFabric = prev.activeFabric || '';
+    state.orderFabricFilter = prev.orderFabricFilter || '';
+    state.rollWidthCm = prev.rollWidthCm;
+    state.selvageCm = prev.selvageCm;
+    state.spacingCm = prev.spacingCm;
+    state.metersPerKg = prev.metersPerKg;
+    state.costPerKg = prev.costPerKg;
+    state.truePoly = Boolean(prev.truePoly);
+    state.allow180Global = Boolean(prev.allow180Global);
+    state.allow90Global = Boolean(prev.allow90Global);
+    state.allowMirrorGlobal = Boolean(prev.allowMirrorGlobal);
+    state.groupByProduct = Boolean(prev.groupByProduct);
+    state.largePartsAtEdges = Boolean(prev.largePartsAtEdges);
+    state.rectSnap = prev.rectSnap !== false;
+    state.handTracingMode = Boolean(prev.handTracingMode);
+
+    syncNestControlsFromState();
+    const prevHydrated = prev.lastResult ? hydrateSavedNestResult(prev.lastResult) : null;
+    if (prevHydrated && prevHydrated.placed.length > 0) {
+      _callbacks.renderNestingResult?.(prevHydrated, prev.lastBadge || prevHydrated.badgeText);
+    } else {
+      _callbacks.runAndRenderNesting?.();
+    }
+    _callbacks.showToast?.('Returned to your previous workspace');
+  }
+
+  renderActiveSavedBanner();
+  renderSavedNestsView();
+}
+
 export function openSavedNestInEditor(record) {
   if (!record || !record.result) return;
   const hydrated = hydrateSavedNestResult(record.result);
@@ -368,29 +513,48 @@ export function openSavedNestInEditor(record) {
     return;
   }
 
+  // Snapshot current live workspace once before entering saved-nest view so Leave returns cleanly
+  if (!state.preSavedWorkspaceSnapshot) {
+    state.preSavedWorkspaceSnapshot = captureCurrentWorkspaceSnapshot();
+  }
+
   state.activeSavedNestId = record.id;
+  const ctx = hydrated.nestContext || {};
+
+  // Restore Production Order & Layout Mode used in this saved nest
+  const savedOrders = reconstructOrderItemsFromSaved(hydrated);
+  if (savedOrders.length > 0) {
+    state.orderItems = savedOrders;
+  }
+  state.layoutMode = hydrated.mode === 'fabric' ? 'fabric' : 'product';
+  if (state.layoutMode === 'fabric') {
+    state.activeFabric = hydrated.groupKey || ctx.activeFabric || state.activeFabric;
+    state.orderFabricFilter = state.activeFabric;
+  } else {
+    state.activeProduct = hydrated.groupKey || ctx.activeProduct || (savedOrders.length > 1 ? '__ALL__' : (savedOrders[0]?.product || ''));
+    state.orderFabricFilter = '';
+  }
+
+  // Restore exact roll & cutting rules
   state.rollWidthCm = hydrated.rollWidthCm;
   state.selvageCm = hydrated.selvageCm;
   state.spacingCm = hydrated.spacingCm;
   state.metersPerKg = hydrated.metersPerKg;
   state.costPerKg = hydrated.costPerKg;
+  if (typeof ctx.truePoly === 'boolean') state.truePoly = ctx.truePoly;
+  if (typeof ctx.allow180Global === 'boolean') state.allow180Global = ctx.allow180Global;
+  if (typeof ctx.allow90Global === 'boolean') state.allow90Global = ctx.allow90Global;
+  if (typeof ctx.allowMirrorGlobal === 'boolean') state.allowMirrorGlobal = ctx.allowMirrorGlobal;
+  if (typeof ctx.groupByProduct === 'boolean') state.groupByProduct = ctx.groupByProduct;
+  if (typeof ctx.largePartsAtEdges === 'boolean') state.largePartsAtEdges = ctx.largePartsAtEdges;
+  if (typeof ctx.rectSnap === 'boolean') state.rectSnap = ctx.rectSnap;
+  if (typeof ctx.handTracingMode === 'boolean') state.handTracingMode = ctx.handTracingMode;
 
-  const widthEl = document.getElementById('in-roll-width');
-  const selvEl = document.getElementById('in-selvage');
-  const spEl = document.getElementById('in-spacing');
-  const mpkEl = document.getElementById('in-meters-per-kg');
-  const costEl = document.getElementById('in-cost-kg');
-  if (widthEl) widthEl.value = String(state.rollWidthCm);
-  if (selvEl) selvEl.value = String(state.selvageCm);
-  if (spEl) spEl.value = String(state.spacingCm);
-  if (mpkEl) mpkEl.value = String(state.metersPerKg);
-  if (costEl) costEl.value = String(state.costPerKg);
-
-  _callbacks.syncRollLabels?.();
+  syncNestControlsFromState();
   _callbacks.switchTab?.('nesting');
   _callbacks.renderNestingResult?.(hydrated, hydrated.badgeText || 'Saved Result');
   renderActiveSavedBanner();
-  _callbacks.showToast?.(`Loaded "${record.name}" — move pieces, edit notes, or click Save Changes`);
+  _callbacks.showToast?.(`Opened "${record.name}" with its full order & settings — click "Leave Saved Nest" to return`);
 }
 
 function createIcon(name, cls = 'w-3.5 h-3.5') {
@@ -828,9 +992,7 @@ export function initSavedNestsUI(callbacks) {
   });
 
   document.getElementById('btn-active-saved-close')?.addEventListener('click', () => {
-    state.activeSavedNestId = null;
-    renderActiveSavedBanner();
-    renderSavedNestsView();
+    leaveSavedNestMode();
   });
 
   // Search & Date Filters

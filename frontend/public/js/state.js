@@ -1,6 +1,21 @@
 import { apiFetch, getUserStorageKey, getUiSessionKey, getLastNestKey, isAuthenticated } from './auth.js?v=20261219a';
 
-export const PALETTE = ['#2563eb', '#059669', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#4f46e5', '#e11d48', '#16a34a'];
+export const PALETTE = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#e11d48', '#0891b2', '#ea580c', '#4f46e5', '#16a34a', '#c026d3', '#0284c7', '#dc2626'];
+
+export function getProductColor(productName, productList = null) {
+  const name = String(productName || '').trim();
+  if (!name) return PALETTE[0];
+  const list = Array.isArray(productList) && productList.length > 0
+    ? productList
+    : getUniqueProducts();
+  const idx = list.indexOf(name);
+  if (idx >= 0) return PALETTE[idx % PALETTE.length];
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
+  }
+  return PALETTE[Math.abs(hash) % PALETTE.length];
+}
 export const STORAGE_KEY = 'pattern_nest_studio_v3';
 
 export const DEFAULT_USER_SETTINGS = {
@@ -54,6 +69,8 @@ export const state = {
   layoutMode: 'product',
   activeProduct: '',
   activeFabric: '',
+  orderFabricFilter: '',
+  preSavedWorkspaceSnapshot: null,
   rollWidthCm: 150,
   selvageCm: 2.0,
   spacingCm: 0.4,
@@ -165,6 +182,7 @@ export function saveUiSession() {
     layoutMode: state.layoutMode === 'fabric' ? 'fabric' : 'product',
     activeProduct: state.activeProduct || '',
     activeFabric: state.activeFabric || '',
+    orderFabricFilter: state.orderFabricFilter || '',
     rollWidthCm: state.rollWidthCm,
     selvageCm: state.selvageCm,
     spacingCm: state.spacingCm,
@@ -239,6 +257,9 @@ export function loadUiSession() {
 
     if (saved.activeFabric && fabrics.includes(saved.activeFabric)) {
       state.activeFabric = saved.activeFabric;
+    }
+    if (typeof saved.orderFabricFilter === 'string' && (!saved.orderFabricFilter || fabrics.includes(saved.orderFabricFilter))) {
+      state.orderFabricFilter = saved.orderFabricFilter;
     }
 
     if (typeof saved.optFabricSelect === 'string') {
@@ -371,10 +392,14 @@ export function loadLastNestResult() {
 }
 
 export function saveState() {
+  // While viewing/editing a saved nest, preserve the user's real live Production Order in backend/storage
+  const orderItemsToPersist = (state.activeSavedNestId && state.preSavedWorkspaceSnapshot?.orderItems)
+    ? state.preSavedWorkspaceSnapshot.orderItems
+    : state.orderItems;
   const payload = {
     materials: state.materials,
     patterns: state.patterns,
-    orderItems: state.orderItems,
+    orderItems: orderItemsToPersist,
     productCovers: state.productCovers || {},
     pinnedProducts: Array.isArray(state.pinnedProducts) ? state.pinnedProducts : [],
     productCategories: state.productCategories || {},

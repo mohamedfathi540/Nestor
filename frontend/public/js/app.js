@@ -699,6 +699,17 @@ function bindEvents() {
     }
     saveUiSession();
   });
+  document.getElementById('sel-order-fabric-filter')?.addEventListener('change', (e) => {
+    state.orderFabricFilter = e.target.value || '';
+    if (state.orderFabricFilter && state.layoutMode === 'fabric') {
+      applyMaterialToRollControls(state.orderFabricFilter);
+      renderGroupPills();
+      runAndRenderNesting();
+    }
+    renderOrderInputs();
+    saveUiSession();
+  });
+
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
@@ -2485,6 +2496,9 @@ async function init() {
     showToast,
     switchTab,
     renderNestingResult,
+    runAndRenderNesting,
+    renderOrderInputs,
+    renderGroupPills,
     syncRollLabels,
   });
   await loadSavedNests();

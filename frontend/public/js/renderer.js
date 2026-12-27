@@ -1,7 +1,7 @@
 import {
   state, saveState, saveUiSession, saveLastNestResult, getUniqueProducts, getActiveOrderProducts,
   getOrderItem, createDefaultOrderItem, calcItemLayers, applyBestMatchedLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
-  getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory
+  getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory, getProductColor
 } from './state.js?v=20261219a';
 import { nestBatch, transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
@@ -155,24 +155,67 @@ export function renderOrderInputs() {
   const allLibraryProds = getUniqueProducts();
   state.orderItems = state.orderItems.filter(o => allLibraryProds.includes(o.product));
 
+  // Populate Fabric Material Filter for Production Order
+  const fabricFilterSel = document.getElementById('sel-order-fabric-filter');
+  const fabricCountLbl = document.getElementById('lbl-order-fabric-count');
+  const allFabrics = getUniqueFabrics();
+  const prodFabricsMap = new Map();
+  for (const p of state.patterns) {
+    if (!prodFabricsMap.has(p.product)) prodFabricsMap.set(p.product, new Set());
+    if (p.fabric) prodFabricsMap.get(p.product).add(p.fabric);
+  }
+  if (state.orderFabricFilter && !allFabrics.includes(state.orderFabricFilter)) {
+    state.orderFabricFilter = '';
+  }
+  if (fabricFilterSel) {
+    const opts = [{ value: '', label: `All Fabrics (${state.orderItems.length} ${state.orderItems.length === 1 ? 'product' : 'products'})` }];
+    for (const fab of allFabrics) {
+      const cnt = state.orderItems.filter(o => prodFabricsMap.get(o.product)?.has(fab)).length;
+      opts.push({ value: fab, label: `${fab} (${cnt} ${cnt === 1 ? 'product' : 'products'})` });
+    }
+    populateSelectOptions(fabricFilterSel, opts, state.orderFabricFilter || '');
+  }
+
+  const activeFilter = state.orderFabricFilter || '';
+  const visibleOrderItems = activeFilter
+    ? state.orderItems.filter(o => prodFabricsMap.get(o.product)?.has(activeFilter))
+    : state.orderItems;
+
+  if (fabricCountLbl) {
+    fabricCountLbl.textContent = activeFilter
+      ? `${visibleOrderItems.length} of ${state.orderItems.length} shown`
+      : `${state.orderItems.length} total`;
+  }
+
+  const activeProdOrder = getActiveOrderProducts();
+
   if (state.orderItems.length === 0) {
     container.innerHTML = '<div class="text-xs text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">No products in order. Add a product below.</div>';
+  } else if (visibleOrderItems.length === 0) {
+    container.innerHTML = `<div class="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">No ordered products use <strong>${escapeHtml(activeFilter)}</strong>. Switch fabric above or add products.</div>`;
   } else {
-    container.innerHTML = state.orderItems.map(ord => {
-      const count = state.patterns.filter(p => p.product === ord.product).length;
+    container.innerHTML = visibleOrderItems.map(ord => {
+      const prodParts = state.patterns.filter(p => p.product === ord.product);
+      const count = activeFilter
+        ? prodParts.filter(p => p.fabric === activeFilter).length
+        : prodParts.length;
       const calc = calcItemLayers(ord);
       const isAuto = ord.layerMode !== 'manual';
       const extra = calc.unitsCut - ord.targetUnits;
       const formula = isAuto
         ? `${ord.targetUnits} units ÷ ${calc.setsPerLayer}/lay = ${calc.layers} layers` + (extra > 0 ? ` (+${extra})` : '')
         : `${calc.layers} layers × ${calc.setsPerLayer}/lay = ${calc.unitsCut} units`;
+      const prodColor = getProductColor(ord.product, activeProdOrder);
 
       const safeProd = escapeHtml(ord.product);
       return `
         <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/90 space-y-2">
           <div class="space-y-1.5">
             <div class="flex items-start justify-between gap-2">
-              <span dir="auto" class="text-sm font-bold text-slate-900 leading-snug break-words flex-1 min-w-0">${safeProd}</span>
+              <div class="flex items-center gap-2 flex-1 min-w-0">
+                <span class="w-3 h-3 rounded-full shrink-0 ring-1 ring-black/10" style="background:${prodColor};" title="Product color on marker"></span>
+                <span dir="auto" class="text-sm font-bold text-slate-900 leading-snug break-words flex-1 min-w-0">${safeProd}</span>
+              </div>
               <button type="button" data-rem-ord="${safeProd}" class="text-slate-400 hover:text-rose-600 p-0.5 rounded shrink-0" title="Remove ${safeProd} from order">
                 <i data-lucide="x" class="w-4 h-4"></i>
               </button>
@@ -368,7 +411,9 @@ export function renderGroupPills() {
       btn.className = `fabric-pill ${f === state.activeFabric ? 'active' : 'bg-white text-slate-700 hover:bg-slate-50'} px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold transition`;
       btn.textContent = f;
       btn.addEventListener('click', () => {
+        state.orderFabricFilter = f;
         applyMaterialToRollControls(f);
+        renderOrderInputs();
         renderGroupPills();
         runAndRenderNesting();
       });
@@ -1172,10 +1217,21 @@ function renderMarkerSVG(res) {
   const { overlapping, pairCount } = findOverlappingIndices(res);
   updateManualMoveUI(res, pairCount);
 
-  const seenPatterns = new Map();
+  const seenProducts = new Map();
+  const colorRefList = [...new Set([
+    ...getActiveOrderProducts(),
+    ...(res.placed || []).map(it => it.pattern?.product).filter(Boolean),
+  ])];
+
   res.placed.forEach((item, idx) => {
     const p = item.pattern;
-    seenPatterns.set(p.id, p);
+    const prodKey = p.product || p.id || 'Product';
+    const prodColor = getProductColor(prodKey, colorRefList);
+    if (!seenProducts.has(prodKey)) {
+      seenProducts.set(prodKey, { product: prodKey, color: prodColor, count: 0 });
+    }
+    seenProducts.get(prodKey).count++;
+
     const pts = transformPoly(p.poly, p.widthCm * scale, p.heightCm * scale, item.angle, Boolean(item.mirror));
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm * scale, p.heightCm * scale, item.angle);
     const ox = padL + item.xCm * scale;
@@ -1189,12 +1245,12 @@ function renderMarkerSVG(res) {
     const rawName = String(p.name || p.id || '').trim();
     const isSelected = manualMove.active && (manualMove.selectedIndices.has(idx) || manualMove.selectedIdx === idx);
     const isOverlapping = overlapping.has(idx);
-    const strokeCol = isOverlapping ? '#ef4444' : (isSelected ? '#f59e0b' : p.color);
-    const strokeW = isSelected ? '2.6' : (isOverlapping ? '2.2' : '1.5');
+    const strokeCol = isOverlapping ? '#ef4444' : (isSelected ? '#f59e0b' : prodColor);
+    const strokeW = isSelected ? '2.6' : (isOverlapping ? '2.2' : '1.6');
     const cursorCls = manualMove.active ? 'cursor-grab' : 'cursor-pointer';
 
     html += `<g class="placed-piece ${cursorCls}" data-pidx="${idx}">`;
-    html += `<path d="${d}" fill="${isOverlapping ? '#ef4444' : p.color}" fill-opacity="${isOverlapping ? '0.35' : (isDark ? '0.32' : '0.22')}" stroke="${strokeCol}" stroke-width="${strokeW}"${isSelected ? ' stroke-dasharray="5 3"' : ''}/>`;
+    html += `<path d="${d}" fill="${isOverlapping ? '#ef4444' : prodColor}" fill-opacity="${isOverlapping ? '0.35' : (isDark ? '0.32' : '0.24')}" stroke="${strokeCol}" stroke-width="${strokeW}"${isSelected ? ' stroke-dasharray="5 3"' : ''}/>`;
 
     // Rotate text -90° along tall narrow vertical strips so every piece gets a clear label
     const showLabels = state.userSettings?.showMarkerLabels !== false;
@@ -1559,13 +1615,26 @@ function renderMarkerSVG(res) {
     });
   });
 
-  document.getElementById('marker-legend').innerHTML = [...seenPatterns.values()].map(p => `
-    <span class="inline-flex items-center gap-1.5 text-slate-700">
-      <span class="w-3 h-3 rounded-sm inline-block" style="background:${p.color};"></span>
-      <span class="font-medium">${p.id}</span>
-      <span class="text-slate-400">(${p.widthCm}×${p.heightCm} cm)</span>
-    </span>
-  `).join('');
+  const legendEl = document.getElementById('marker-legend');
+  if (legendEl) {
+    const legendNodes = [...seenProducts.values()].map(entry => {
+      const pill = document.createElement('span');
+      pill.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200 text-slate-800';
+      const swatch = document.createElement('span');
+      swatch.className = 'w-3 h-3 rounded-full inline-block shrink-0';
+      swatch.style.backgroundColor = entry.color;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'font-bold';
+      nameSpan.setAttribute('dir', 'auto');
+      nameSpan.textContent = entry.product;
+      const cntSpan = document.createElement('span');
+      cntSpan.className = 'text-slate-500 tabular-nums';
+      cntSpan.textContent = `(${entry.count} pcs)`;
+      pill.append(swatch, nameSpan, cntSpan);
+      return pill;
+    });
+    legendEl.replaceChildren(...legendNodes);
+  }
 }
 
 export function renderMaterialsBar() {

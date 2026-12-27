@@ -1,4 +1,4 @@
-import { state } from './state.js?v=20261219a';
+import { state, getProductColor } from './state.js?v=20261219a';
 import { transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost } from './cost-calculator.js?v=20261215l';
 
@@ -350,6 +350,7 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
     body += `<text x="${(cutX + 4 + badgeW / 2).toFixed(1)}" y="${(padT + 16).toFixed(1)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="700" fill="#ffffff">${escapeXml(cutLabel)}</text>`;
   }
 
+  const previewProducts = [...new Set((r.placed || []).map(it => it?.pattern?.product).filter(Boolean))];
   for (const item of (r.placed || [])) {
     const p = item.pattern;
     if (!p) continue;
@@ -359,7 +360,7 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
       pts.map(([x, y]) => [padL + (item.xCm + x) * scale, padT + (item.yCm + selvCm + y) * scale]),
       2
     );
-    const col = getSafeColor(p.color);
+    const col = getSafeColor(p.product ? getProductColor(p.product, previewProducts) : p.color);
     body += `<path d="${d}" fill="${col}" fill-opacity="${fillOpacity}" stroke="${col}" stroke-width="1.4" stroke-linejoin="round"/>`;
 
     if (showLabels) {
