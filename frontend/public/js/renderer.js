@@ -11,7 +11,10 @@ import {
   exportSinglePartSVG1to1,
   exportSinglePartDXF1to1,
   printSinglePart1to1,
-  exportAllProductPartsSVG1to1
+  exportAllProductPartsSVG1to1,
+  exportWholeProductUnitSVG1to1,
+  exportWholeProductUnitDXF1to1,
+  printWholeProductUnit1to1
 } from './exporters.js?v=20261219a';
 
 let _onEditMaterial = null;
@@ -2641,6 +2644,9 @@ export function renderPatternLibrary() {
               </select>
               <button type="button" data-bulk-fab-btn="${safeProd}" class="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold text-white">Apply to All Parts</button>
             </div>
+            <button type="button" data-export-prod-whole-svg11="${safeProd}" title="Extract ALL parts of 1 complete product unit into one 1:1 SVG (automatically repeats parts with Qty 2, 3, etc.)" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="package-open" class="w-3.5 h-3.5"></i> Whole Unit SVG (${totalCutsPerUnit})</button>
+            <button type="button" data-export-prod-whole-dxf11="${safeProd}" title="Extract ALL parts of 1 complete product unit into one 1:1 DXF (automatically repeats parts with Qty 2, 3, etc.)" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="file-code-2" class="w-3.5 h-3.5"></i> Whole Unit DXF</button>
+            <button type="button" data-print-prod-whole="${safeProd}" title="Print 1 complete product unit at 1:1 physical scale (repeats parts with Qty 2, 3, etc.)" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Whole Unit</button>
             <button type="button" data-export-prod-svg11="${safeProd}" title="Download every part of this product as its own separate 1:1 scale SVG file" class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="ruler" class="w-3.5 h-3.5"></i> 1:1 Solo SVGs</button>
             <button type="button" data-export-prod-png="${safeProd}" title="Extract all pattern parts of this product as a PNG photo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="image-down" class="w-3.5 h-3.5"></i> Export PNG</button>
             <button type="button" data-copy-prod="${safeProd}" title="Copy entire product to use with a different fabric material" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Product</button>
@@ -2716,6 +2722,15 @@ export function renderPatternLibrary() {
     state.patterns.forEach(p => { if (p.product === prodKey) { p.fabric = fab; if (mat.allow180 === false) p.allow180 = false; } });
     saveState(); renderMaterialsBar(); renderGroupPills(); renderPatternLibrary(); runAndRenderNesting();
     showToast(`Applied ${fab} to all parts of ${prodKey}`);
+  }));
+  grid.querySelectorAll('[data-export-prod-whole-svg11]').forEach(btn => btn.addEventListener('click', () => {
+    exportWholeProductUnitSVG1to1(btn.dataset.exportProdWholeSvg11, showToast);
+  }));
+  grid.querySelectorAll('[data-export-prod-whole-dxf11]').forEach(btn => btn.addEventListener('click', () => {
+    exportWholeProductUnitDXF1to1(btn.dataset.exportProdWholeDxf11, showToast);
+  }));
+  grid.querySelectorAll('[data-print-prod-whole]').forEach(btn => btn.addEventListener('click', () => {
+    printWholeProductUnit1to1(btn.dataset.printProdWhole, showToast);
   }));
   grid.querySelectorAll('[data-export-prod-svg11]').forEach(btn => btn.addEventListener('click', () => {
     exportAllProductPartsSVG1to1(btn.dataset.exportProdSvg11, showToast);

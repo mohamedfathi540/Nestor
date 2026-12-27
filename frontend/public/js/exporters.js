@@ -1251,3 +1251,243 @@ export function exportAllProductPartsSVG1to1(productName, showToast) {
   });
   if (showToast) showToast(`Exporting ${parts.length} solo 1:1 SVG file${parts.length === 1 ? '' : 's'} for ${productName}…`);
 }
+
+function layoutWholeProductUnitCopies(productName, gapCm = 1.5) {
+  const parts = state.patterns.filter(p => p.product === productName);
+  if (parts.length === 0) return null;
+
+  // Expand every part by its qtyPerUnit (e.g., 2, 3, or any N copies)
+  const expanded = [];
+  parts.forEach((part, partIdx) => {
+    const qty = Math.max(1, parseInt(part.qtyPerUnit || 1, 10) || 1);
+    const { pts, wCm, hCm } = getPartCmPoints(part);
+    for (let copyNo = 1; copyNo <= qty; copyNo++) {
+      expanded.push({
+        part,
+        partNo: partIdx + 1,
+        copyNo,
+        qty,
+        pts,
+        wCm,
+        hCm,
+      });
+    }
+  });
+
+  // Compute a clean shelf layout width (aim for a balanced sheet width around 140-180 cm or widest part)
+  const maxPartW = Math.max(...expanded.map(e => e.wCm), 20);
+  const totalArea = expanded.reduce((s, e) => s + (e.wCm + gapCm) * (e.hCm + gapCm), 0);
+  const targetRowW = Math.max(maxPartW, Math.min(180, Math.max(90, Math.sqrt(totalArea * 1.45))));
+
+  const placed = [];
+  let curX = 0;
+  let curY = 0;
+  let rowH = 0;
+  let usedW = 0;
+
+  for (const item of expanded) {
+    if (curX > 0 && curX + item.wCm > targetRowW + 1e-6) {
+      curX = 0;
+      curY += rowH + gapCm;
+      rowH = 0;
+    }
+    placed.push({ ...item, xCm: curX, yCm: curY });
+    curX += item.wCm + gapCm;
+    if (curX - gapCm > usedW) usedW = curX - gapCm;
+    if (item.hCm > rowH) rowH = item.hCm;
+  }
+
+  const usedH = curY + rowH;
+  return { parts, placed, usedW, usedH };
+}
+
+function buildWholeProductUnitSVG1to1(productName) {
+  const layout = layoutWholeProductUnitCopies(productName, 1.5);
+  if (!layout) return null;
+
+  const { parts, placed, usedW, usedH } = layout;
+  const padL = 2.0;
+  const padT = 4.2;
+  const padR = 13.0; // room for 10x10cm 1:1 scale check box
+  const padB = 2.0;
+  const totalW = Math.max(24, padL + usedW + padR);
+  const totalH = Math.max(16, padT + Math.max(usedH, 12) + padB);
+
+  const title = escapeXml(
+    `${productName} — WHOLE PRODUCT SET (1 Unit: ${placed.length} cuts from ${parts.length} parts)  |  Sheet: ${usedW.toFixed(1)} × ${usedH.toFixed(1)} cm  |  SCALE 1:1`
+  );
+
+  let body = `<rect x="0" y="0" width="${totalW.toFixed(2)}" height="${totalH.toFixed(2)}" fill="#ffffff"/>\n`;
+  body += `<text x="${padL.toFixed(2)}" y="2.2" font-family="Inter, Arial, sans-serif" font-size="1.25" font-weight="700" fill="#0f172a">${title}</text>\n`;
+  body += `<rect x="${padL.toFixed(2)}" y="${padT.toFixed(2)}" width="${usedW.toFixed(2)}" height="${usedH.toFixed(2)}" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.12" stroke-dasharray="0.8 0.6"/>\n`;
+
+  // 10 x 10 cm (100 x 100 mm) 1:1 scale check box in right margin
+  const boxX = padL + usedW + 1.8;
+  const boxY = padT;
+  body += `<g id="scale-check-10cm">\n`;
+  body += `  <rect x="${boxX.toFixed(2)}" y="${boxY.toFixed(2)}" width="10" height="10" fill="#f8fafc" stroke="#0f172a" stroke-width="0.16"/>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 4.2).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.0" font-weight="700" fill="#0f172a">1:1 SCALE</text>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 6.0).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="1.1" font-weight="700" fill="#dc2626">10 × 10 cm</text>\n`;
+  body += `  <text x="${(boxX + 5).toFixed(2)}" y="${(boxY + 7.6).toFixed(2)}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="0.8" fill="#475569">100 × 100 mm</text>\n`;
+  body += `</g>\n`;
+
+  for (const item of placed) {
+    const ox = padL + item.xCm;
+    const oy = padT + item.yCm;
+    const d = polyToSmoothSvgPath(item.pts.map(([x, y]) => [ox + x, oy + y]), 2);
+    const cx = ox + item.wCm / 2;
+    const cy = oy + item.hCm / 2;
+    const copyTag = item.qty > 1 ? ` (${item.copyNo}/${item.qty})` : '';
+    const line1 = `${productName} #${item.partNo}${copyTag}`;
+    const line2 = `${item.part.name || item.part.id} · ${item.part.fabric || ''}`;
+    const line3 = `${item.wCm.toFixed(1)}×${item.hCm.toFixed(1)} cm`;
+
+    body += `<g>\n`;
+    body += `  <path d="${d}" fill="#eff6ff" fill-opacity="0.45" stroke="#2563eb" stroke-width="0.16" stroke-linejoin="round"/>\n`;
+    const rotateLabel = item.hCm > item.wCm * 1.65 && item.hCm > 8;
+    const availW = rotateLabel ? item.hCm : item.wCm;
+    const availH = rotateLabel ? item.wCm : item.hCm;
+    if (availW >= 4 && availH >= 2.2) {
+      const tf = rotateLabel ? ` transform="rotate(-90 ${cx.toFixed(2)} ${cy.toFixed(2)})"` : '';
+      const fs1 = Math.max(0.75, Math.min(1.8, availW / 11, availH / 4.2));
+      const fs2 = Math.max(0.65, Math.min(1.3, fs1 * 0.78));
+      body += `  <g${tf} font-family="Inter, Arial, sans-serif">\n`;
+      if (availH >= 5.5) {
+        body += `    <text x="${cx.toFixed(2)}" y="${(cy - fs2 * 0.7).toFixed(2)}" text-anchor="middle" font-size="${fs1.toFixed(2)}" font-weight="700" fill="#0f172a">${escapeXml(line1)}</text>\n`;
+        body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.45).toFixed(2)}" text-anchor="middle" font-size="${fs2.toFixed(2)}" fill="#334155">${escapeXml(line2.slice(0, 28))}</text>\n`;
+        body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 1.65).toFixed(2)}" text-anchor="middle" font-size="${(fs2 * 0.9).toFixed(2)}" fill="#475569">${escapeXml(line3)}</text>\n`;
+      } else {
+        body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs1 * 0.35).toFixed(2)}" text-anchor="middle" font-size="${fs1.toFixed(2)}" font-weight="700" fill="#0f172a">${escapeXml(`${line1} · ${line3}`)}</text>\n`;
+      }
+      body += `  </g>\n`;
+    }
+    body += `</g>\n`;
+  }
+
+  const svgText = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${totalW.toFixed(2)}cm" height="${totalH.toFixed(2)}cm" viewBox="0 0 ${totalW.toFixed(2)} ${totalH.toFixed(2)}">\n${body}</svg>`;
+  return { svgText, totalCuts: placed.length, uniqueParts: parts.length, usedW, usedH };
+}
+
+export function exportWholeProductUnitSVG1to1(productName, showToast) {
+  const built = buildWholeProductUnitSVG1to1(productName);
+  if (!built) {
+    if (showToast) showToast('No pattern parts to export');
+    return;
+  }
+  const safeProd = sanitizeFilename(productName, 'product');
+  downloadBlob(
+    built.svgText,
+    `${safeProd}_WHOLE_UNIT_${built.totalCuts}cuts_1to1.svg`,
+    'image/svg+xml'
+  );
+  if (showToast) {
+    showToast(`Extracted whole ${productName} unit (${built.totalCuts} cuts from ${built.uniqueParts} parts) as 1:1 SVG`);
+  }
+}
+
+export function exportWholeProductUnitDXF1to1(productName, showToast) {
+  const layout = layoutWholeProductUnitCopies(productName, 1.5);
+  if (!layout) {
+    if (showToast) showToast('No pattern parts to export');
+    return;
+  }
+  const { parts, placed, usedW, usedH } = layout;
+  const lines = ['0', 'SECTION', '2', 'ENTITIES'];
+  const addPoly = (pts, layer) => {
+    lines.push('0', 'POLYLINE', '8', layer, '66', '1', '70', '1');
+    for (const [x, y] of pts) {
+      lines.push('0', 'VERTEX', '8', layer, '10', (x * 10).toFixed(2), '20', ((usedH - y) * 10).toFixed(2));
+    }
+    lines.push('0', 'SEQEND');
+  };
+  const addText = (xCm, yCm, heightMm, text, layer) => {
+    lines.push(
+      '0', 'TEXT', '8', layer,
+      '10', (xCm * 10).toFixed(2),
+      '20', ((usedH - yCm) * 10).toFixed(2),
+      '40', heightMm.toFixed(2),
+      '1', String(text).replace(/[\r\n]+/g, ' ')
+    );
+  };
+
+  // 100 x 100 mm (10 x 10 cm) scale check square
+  const checkX = usedW + 2.5;
+  addPoly([[checkX, 0], [checkX + 10, 0], [checkX + 10, 10], [checkX, 10]], 'SCALE_CHECK_100MM');
+  addText(checkX, 12.0, 12, '1:1 SCALE CHECK 100x100mm', 'DIMENSIONS');
+  addText(0, -2.5, 16, `${productName} WHOLE UNIT (${placed.length} cuts from ${parts.length} parts) SCALE 1:1 mm`, 'DIMENSIONS');
+
+  for (const item of placed) {
+    const worldPts = item.pts.map(([x, y]) => [item.xCm + x, item.yCm + y]);
+    const layer = sanitizeFilename(item.part.id || `PART_${item.partNo}`, 'PART');
+    addPoly(worldPts, layer);
+    const copyTag = item.qty > 1 ? ` (${item.copyNo}/${item.qty})` : '';
+    addText(item.xCm + 1.0, item.yCm + Math.min(item.hCm / 2, 4.0), 10, `${item.part.name || item.part.id}${copyTag} ${item.wCm}x${item.hCm}cm`, 'LABELS');
+  }
+
+  lines.push('0', 'ENDSEC', '0', 'EOF');
+  const safeProd = sanitizeFilename(productName, 'product');
+  downloadBlob(
+    lines.join('\n'),
+    `${safeProd}_WHOLE_UNIT_${placed.length}cuts_1to1.dxf`,
+    'application/dxf'
+  );
+  if (showToast) {
+    showToast(`Extracted whole ${productName} unit (${placed.length} cuts from ${parts.length} parts) as 1:1 DXF`);
+  }
+}
+
+export function printWholeProductUnit1to1(productName, showToast) {
+  const built = buildWholeProductUnitSVG1to1(productName);
+  if (!built) {
+    if (showToast) showToast('No pattern parts to print');
+    return;
+  }
+  const win = window.open('', '_blank', 'width=1100,height=780');
+  if (!win) {
+    if (showToast) showToast('Pop-up blocked — allow pop-ups or download Whole Unit 1:1 SVG');
+    return;
+  }
+  const doc = win.document;
+  doc.title = `1:1 Whole Product Print — ${productName} (${built.totalCuts} cuts)`;
+  const style = doc.createElement('style');
+  style.textContent = `
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: #f1f5f9; }
+    .toolbar {
+      position: sticky; top: 0; left: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 16px; background: #0f172a; color: #f8fafc; font-size: 13px;
+    }
+    .toolbar button {
+      background: #2563eb; color: #fff; border: 0; border-radius: 8px;
+      padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px;
+    }
+    .stage { padding: 16px; display: inline-block; background: #fff; margin: 16px; box-shadow: 0 4px 16px rgba(15,23,42,0.12); }
+    @page { margin: 0; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .stage { margin: 0; padding: 0; box-shadow: none; }
+    }
+  `;
+  doc.head.appendChild(style);
+
+  const toolbar = doc.createElement('div');
+  toolbar.className = 'toolbar';
+  const info = doc.createElement('div');
+  info.textContent = `Whole Product 1:1 Print: ${productName} (${built.totalCuts} cuts from ${built.uniqueParts} parts) · Set Print Scale to "100% / Actual Size"`;
+  const printBtn = doc.createElement('button');
+  printBtn.type = 'button';
+  printBtn.textContent = 'Print / Save 1:1 PDF';
+  printBtn.addEventListener('click', () => win.print());
+  toolbar.append(info, printBtn);
+
+  const stage = doc.createElement('div');
+  stage.className = 'stage';
+  const parsedSvg = new DOMParser().parseFromString(built.svgText, 'image/svg+xml');
+  if (parsedSvg.documentElement && parsedSvg.documentElement.nodeName.toLowerCase() === 'svg') {
+    stage.appendChild(doc.importNode(parsedSvg.documentElement, true));
+  }
+  doc.body.replaceChildren(toolbar, stage);
+  if (showToast) showToast(`Opened 1:1 Whole Product print preview for ${productName} (${built.totalCuts} cuts)`);
+}
