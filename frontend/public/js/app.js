@@ -706,6 +706,63 @@ function bindEvents() {
   document.getElementById('chk-large-edges')?.addEventListener('change', e => { state.largePartsAtEdges = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-rect-snap')?.addEventListener('change', e => { state.rectSnap = e.target.checked; runAndRenderNesting(); });
 
+  function syncGridToggleBtn() {
+    const btn = document.getElementById('btn-toggle-grid');
+    if (!btn) return;
+    const active = Boolean(state.showRulerGrid);
+    btn.classList.toggle('bg-blue-600', active);
+    btn.classList.toggle('text-white', active);
+    btn.classList.toggle('border-blue-600', active);
+    btn.classList.toggle('hover:bg-blue-700', active);
+    btn.classList.toggle('bg-white', !active);
+    btn.classList.toggle('text-slate-700', !active);
+    btn.classList.toggle('border-slate-300', !active);
+    btn.classList.toggle('hover:bg-slate-50', !active);
+  }
+
+  document.getElementById('btn-toggle-grid')?.addEventListener('click', () => {
+    state.showRulerGrid = !state.showRulerGrid;
+    syncGridToggleBtn();
+    saveUiSession();
+    if (state.lastResult) {
+      const currentBadge = document.getElementById('marker-engine-badge')?.textContent || null;
+      renderNestingResult(state.lastResult, currentBadge, { keepManualHistory: true });
+    } else {
+      runAndRenderNesting();
+    }
+    showToast(state.showRulerGrid ? 'Ruler Grid & Column Safety Margins ON' : 'Ruler Grid OFF');
+  });
+
+  document.getElementById('chk-hand-tracing')?.addEventListener('change', e => {
+    const on = e.target.checked;
+    state.handTracingMode = on;
+    const selvEl = document.getElementById('in-selvage');
+    const gapEl = document.getElementById('in-spacing');
+    if (on) {
+      state.preHandTraceSelvage = state.selvageCm;
+      state.preHandTraceSpacing = state.spacingCm;
+      if (state.selvageCm < 2.0) state.selvageCm = 2.0;
+      if (state.spacingCm < 0.8) state.spacingCm = 0.8;
+      state.showRulerGrid = true;
+    } else {
+      if (Number.isFinite(state.preHandTraceSelvage)) state.selvageCm = state.preHandTraceSelvage;
+      if (Number.isFinite(state.preHandTraceSpacing)) state.spacingCm = state.preHandTraceSpacing;
+      state.preHandTraceSelvage = null;
+      state.preHandTraceSpacing = null;
+    }
+    if (selvEl) selvEl.value = String(state.selvageCm);
+    if (gapEl) gapEl.value = String(state.spacingCm);
+    syncRollLabels();
+    syncGridToggleBtn();
+    saveUiSession();
+    runAndRenderNesting();
+    showToast(
+      on
+        ? `Hand-Tracing Mode ON (Selvage ${state.selvageCm} cm · Gap ${state.spacingCm} cm · Ruler Grid ON)`
+        : `Hand-Tracing Mode OFF (Selvage ${state.selvageCm} cm · Gap ${state.spacingCm} cm)`
+    );
+  });
+
   document.getElementById('sel-nest-engine')?.addEventListener('change', e => {
     const val = e.target.value;
     if (['sparrow-fast', 'sparrow-max', 'browser'].includes(val)) {
@@ -2367,6 +2424,7 @@ async function init() {
     const groupEl = document.getElementById('chk-group-product');
     const largeEdgesEl = document.getElementById('chk-large-edges');
     const rectSnapEl = document.getElementById('chk-rect-snap');
+    const handTraceEl = document.getElementById('chk-hand-tracing');
     const autoMatchEl = document.getElementById('chk-auto-match-layers');
     const targetLayersEl = document.getElementById('in-target-layers');
     const layerOptModeEl = document.getElementById('sel-layer-opt-mode');
@@ -2388,11 +2446,24 @@ async function init() {
     if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
     if (largeEdgesEl) largeEdgesEl.checked = Boolean(state.largePartsAtEdges);
     if (rectSnapEl) rectSnapEl.checked = state.rectSnap !== false;
+    if (handTraceEl) handTraceEl.checked = Boolean(state.handTracingMode);
     if (autoMatchEl) autoMatchEl.checked = Boolean(state.autoMatchLayers);
     if (targetLayersEl) targetLayersEl.value = String(state.targetLayersCap || 100);
     if (layerOptModeEl) layerOptModeEl.value = state.layerOptMode === 'exact' ? 'exact' : 'max';
   }
   syncRollLabels();
+  const gridBtn = document.getElementById('btn-toggle-grid');
+  if (gridBtn) {
+    const active = Boolean(state.showRulerGrid);
+    gridBtn.classList.toggle('bg-blue-600', active);
+    gridBtn.classList.toggle('text-white', active);
+    gridBtn.classList.toggle('border-blue-600', active);
+    gridBtn.classList.toggle('hover:bg-blue-700', active);
+    gridBtn.classList.toggle('bg-white', !active);
+    gridBtn.classList.toggle('text-slate-700', !active);
+    gridBtn.classList.toggle('border-slate-300', !active);
+    gridBtn.classList.toggle('hover:bg-slate-50', !active);
+  }
   renderOrderInputs();
   renderGroupPills();
   const optSel = document.getElementById('opt-fabric-select');

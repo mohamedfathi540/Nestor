@@ -284,11 +284,11 @@ export function printMarker1to1(showToast, resultOverride = null, meta = null) {
   if (showToast) showToast(`Opened 1:1 Print preview (${cutLenCm.toFixed(1)} × ${rollWCm} cm)`);
 }
 
-export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true, darkMode = false } = {}) {
+export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true, darkMode = false, showGrid = false } = {}) {
   const cutLenCm = Math.max(1, Number(r.markerLengthCm) || 0);
   const rollWCm = Math.max(1, Number(r.rollWidthCm) || 150);
   const selvCm = Math.max(0, Number(r.selvageCm) || 0);
-  const padL = 42, padT = 28, padR = 88, padB = 18;
+  const padL = showGrid ? 52 : 42, padT = 28, padR = 88, padB = 18;
   const displayLenCm = Math.max(80, Math.ceil(cutLenCm + 12));
   const rollWpx = displayLenCm * scale;
   const rollHpx = rollWCm * scale;
@@ -304,6 +304,8 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
   const axisText = darkMode ? '#cbd5e1' : '#1e293b';
   const pieceText = darkMode ? '#f8fafc' : '#090d16';
   const fillOpacity = darkMode ? '0.32' : '0.24';
+  const gridMinor = darkMode ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+  const gridMajor = darkMode ? 'rgba(148, 163, 184, 0.30)' : 'rgba(15, 23, 42, 0.22)';
 
   let body = `<rect x="0" y="0" width="${svgW.toFixed(1)}" height="${svgH.toFixed(1)}" fill="${canvasBg}"/>`;
   body += `<rect x="${padL}" y="${padT}" width="${rollWpx.toFixed(1)}" height="${rollHpx.toFixed(1)}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.4" rx="3"/>`;
@@ -313,12 +315,31 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
     body += `<line x1="${padL}" y1="${(padT + selvPx).toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${(padT + selvPx).toFixed(1)}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
     body += `<line x1="${padL}" y1="${(padT + rollHpx - selvPx).toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${(padT + rollHpx - selvPx).toFixed(1)}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
   }
+  if (showGrid) {
+    for (let cm = 10; cm < displayLenCm; cm += 10) {
+      const x = padL + cm * scale;
+      const isMajor = cm % 50 === 0;
+      body += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${(padT + rollHpx).toFixed(1)}" stroke="${isMajor ? gridMajor : gridMinor}" stroke-width="${isMajor ? '1' : '0.7'}"${isMajor ? '' : ' stroke-dasharray="2 3"'}/>`;
+    }
+    for (let cm = 10; cm < rollWCm; cm += 10) {
+      const y = padT + cm * scale;
+      const isMajor = cm % 50 === 0;
+      body += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isMajor ? gridMajor : gridMinor}" stroke-width="${isMajor ? '1' : '0.7'}"${isMajor ? '' : ' stroke-dasharray="2 3"'}/>`;
+    }
+    for (let cm = 0; cm <= rollWCm; cm += 25) {
+      const y = padT + cm * scale;
+      body += `<line x1="${padL - 5}" y1="${y.toFixed(1)}" x2="${padL}" y2="${y.toFixed(1)}" stroke="${rollStroke}" stroke-width="0.9"/>`;
+      body += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="9" font-weight="600" fill="${axisText}">${cm}</text>`;
+    }
+  }
   for (let cm = 0; cm <= displayLenCm; cm += 50) {
     const x = padL + cm * scale;
     body += `<line x1="${x.toFixed(1)}" y1="${padT - 5}" x2="${x.toFixed(1)}" y2="${padT}" stroke="${rollStroke}" stroke-width="1"/>`;
     body += `<text x="${x.toFixed(1)}" y="${padT - 8}" text-anchor="middle" font-family="Inter, Arial, sans-serif" font-size="10" fill="${axisText}">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
   }
-  body += `<text x="${padL - 6}" y="${(padT + rollHpx / 2 + 4).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="600" fill="${axisText}">${rollWCm}cm</text>`;
+  if (!showGrid) {
+    body += `<text x="${padL - 6}" y="${(padT + rollHpx / 2 + 4).toFixed(1)}" text-anchor="end" font-family="Inter, Arial, sans-serif" font-size="10" font-weight="600" fill="${axisText}">${rollWCm}cm</text>`;
+  }
 
   if (cutLenCm > 0) {
     const cutX = padL + cutLenCm * scale;
@@ -532,7 +553,7 @@ export function printSavedNestSheet(savedRecord, showToast) {
 
   const markerWrap = doc.createElement('div');
   markerWrap.className = 'marker-wrap';
-  const svgStr = buildMarkerPreviewSVGString(r, { scale: 2.2, showLabels: true });
+  const svgStr = buildMarkerPreviewSVGString(r, { scale: 2.2, showLabels: true, showGrid: Boolean(state.showRulerGrid) });
   const parsedSvg = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
   if (parsedSvg.documentElement && parsedSvg.documentElement.nodeName.toLowerCase() === 'svg') {
     markerWrap.appendChild(doc.importNode(parsedSvg.documentElement, true));

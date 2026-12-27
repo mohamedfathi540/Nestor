@@ -66,6 +66,10 @@ export const state = {
   groupByProduct: true,
   largePartsAtEdges: false,
   rectSnap: true,
+  handTracingMode: false,
+  showRulerGrid: false,
+  preHandTraceSelvage: null,
+  preHandTraceSpacing: null,
   autoMatchLayers: false,
   targetLayersCap: 100,
   layerOptMode: 'max',
@@ -172,6 +176,8 @@ export function saveUiSession() {
     groupByProduct: Boolean(state.groupByProduct),
     largePartsAtEdges: Boolean(state.largePartsAtEdges),
     rectSnap: Boolean(state.rectSnap),
+    handTracingMode: Boolean(state.handTracingMode),
+    showRulerGrid: Boolean(state.showRulerGrid),
     autoMatchLayers: Boolean(state.autoMatchLayers),
     targetLayersCap: Math.max(1, parseInt(state.targetLayersCap || 100, 10) || 100),
     layerOptMode: state.layerOptMode === 'exact' ? 'exact' : 'max',
@@ -261,6 +267,8 @@ export function loadUiSession() {
     if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
     if (typeof saved.largePartsAtEdges === 'boolean') state.largePartsAtEdges = saved.largePartsAtEdges;
     if (typeof saved.rectSnap === 'boolean') state.rectSnap = saved.rectSnap;
+    if (typeof saved.handTracingMode === 'boolean') state.handTracingMode = saved.handTracingMode;
+    if (typeof saved.showRulerGrid === 'boolean') state.showRulerGrid = saved.showRulerGrid;
     if (typeof saved.autoMatchLayers === 'boolean') state.autoMatchLayers = saved.autoMatchLayers;
     if (Number.isFinite(Number(saved.targetLayersCap)) && Number(saved.targetLayersCap) >= 1) {
       state.targetLayersCap = Math.max(1, Math.round(Number(saved.targetLayersCap)));

@@ -858,7 +858,12 @@ export function runAndRenderNesting(quality = 'standard') {
 
 function renderMarkerSVG(res) {
   const svg = document.getElementById('marker-svg');
-  const padL = 48, padT = 32, padR = 96, padB = 22, scale = 2.4;
+  const showGrid = Boolean(state.showRulerGrid);
+  const padL = showGrid ? 58 : 48;
+  const padT = 32;
+  const padR = 96;
+  const padB = showGrid ? 44 : 22;
+  const scale = 2.4;
   const displayLenCm = Math.max(120, Math.ceil(res.markerLengthCm + 18));
   const rollWpx = displayLenCm * scale;
   const rollHpx = res.rollWidthCm * scale;
@@ -877,6 +882,8 @@ function renderMarkerSVG(res) {
   const axisColor = isDark ? '#cbd5e1' : '#1e293b';
   const labelPrimary = isDark ? '#f8fafc' : '#090d16';
   const labelSecondary = isDark ? '#cbd5e1' : '#334155';
+  const gridMinor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
+  const gridMajor = isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(15, 23, 42, 0.20)';
 
   const selvPx = res.selvageCm * scale;
   let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.5" rx="3"/>`;
@@ -886,12 +893,49 @@ function renderMarkerSVG(res) {
     html += `<line x1="${padL}" y1="${padT + selvPx}" x2="${padL + rollWpx}" y2="${padT + selvPx}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
     html += `<line x1="${padL}" y1="${padT + rollHpx - selvPx}" x2="${padL + rollWpx}" y2="${padT + rollHpx - selvPx}" stroke="${selvLine}" stroke-dasharray="4 3" stroke-width="1"/>`;
   }
+
+  // Optional 10 cm / 50 cm Measurement Ruler Grid (behind pieces)
+  if (showGrid) {
+    html += '<g class="ruler-grid" pointer-events="none">';
+    for (let cm = 10; cm < displayLenCm; cm += 10) {
+      const x = padL + cm * scale;
+      const isMajor = cm % 50 === 0;
+      html += `<line x1="${x.toFixed(1)}" y1="${padT}" x2="${x.toFixed(1)}" y2="${(padT + rollHpx).toFixed(1)}" stroke="${isMajor ? gridMajor : gridMinor}" stroke-width="${isMajor ? '1' : '0.7'}"${isMajor ? '' : ' stroke-dasharray="2 3"'}/>`;
+      if (!isMajor) {
+        html += `<line x1="${x.toFixed(1)}" y1="${padT - 3.5}" x2="${x.toFixed(1)}" y2="${padT}" stroke="${rollStroke}" stroke-width="0.7" opacity="0.65"/>`;
+      }
+    }
+    for (let cm = 10; cm < res.rollWidthCm; cm += 10) {
+      const y = padT + cm * scale;
+      const isMajor = cm % 50 === 0;
+      html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${(padL + rollWpx).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${isMajor ? gridMajor : gridMinor}" stroke-width="${isMajor ? '1' : '0.7'}"${isMajor ? '' : ' stroke-dasharray="2 3"'}/>`;
+    }
+    // Left-edge Y-axis cm ticks every 25 cm + bottom roll width
+    for (let cm = 0; cm <= res.rollWidthCm; cm += 25) {
+      const y = padT + cm * scale;
+      const isMajor = cm % 50 === 0;
+      html += `<line x1="${padL - (isMajor ? 6 : 4)}" y1="${y.toFixed(1)}" x2="${padL}" y2="${y.toFixed(1)}" stroke="${rollStroke}" stroke-width="${isMajor ? '1' : '0.8'}"/>`;
+      html += `<text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="${isMajor ? '10' : '9'}" font-weight="${isMajor ? '600' : '500'}" fill="${axisColor}">${cm}</text>`;
+    }
+    if (res.rollWidthCm % 25 !== 0) {
+      const yEnd = padT + rollHpx;
+      html += `<line x1="${padL - 6}" y1="${yEnd.toFixed(1)}" x2="${padL}" y2="${yEnd.toFixed(1)}" stroke="${rollStroke}" stroke-width="1"/>`;
+      html += `<text x="${padL - 8}" y="${(yEnd + 3.5).toFixed(1)}" text-anchor="end" font-size="10" font-weight="700" fill="${axisColor}">${res.rollWidthCm}</text>`;
+    }
+    if (res.selvageCm > 0) {
+      html += `<text x="${padL + 6}" y="${(padT + selvPx - 2).toFixed(1)}" font-size="8.5" font-weight="600" fill="${axisColor}" opacity="0.8">Selvage ${res.selvageCm}cm</text>`;
+    }
+    html += '</g>';
+  }
+
   for (let cm = 0; cm <= displayLenCm; cm += 50) {
     const x = padL + cm * scale;
     html += `<line x1="${x}" y1="${padT - 6}" x2="${x}" y2="${padT}" stroke="${rollStroke}" stroke-width="1"/>`;
     html += `<text x="${x}" y="${padT - 10}" text-anchor="middle" font-size="11" fill="${axisColor}">${cm === 0 ? '0' : (cm / 100).toFixed(1) + 'm'}</text>`;
   }
-  html += `<text x="${padL - 8}" y="${padT + rollHpx / 2 + 4}" text-anchor="end" font-size="11" font-weight="600" fill="${axisColor}">${res.rollWidthCm}cm</text>`;
+  if (!showGrid) {
+    html += `<text x="${padL - 8}" y="${padT + rollHpx / 2 + 4}" text-anchor="end" font-size="11" font-weight="600" fill="${axisColor}">${res.rollWidthCm}cm</text>`;
+  }
 
   if (res.markerLengthCm > 0) {
     const cutX = padL + res.markerLengthCm * scale;
@@ -982,6 +1026,67 @@ function renderMarkerSVG(res) {
 
   if (res.placed.length === 0) {
     html += `<text x="${svgW / 2}" y="${svgH / 2}" text-anchor="middle" font-size="14" fill="#64748b">No pieces scheduled. Add a product to the order or increase Target Qty.</text>`;
+  }
+
+  // Per-50cm Column Width & Safety Margin Strip along the bottom when Ruler Grid is ON
+  if (showGrid && res.placed.length > 0 && res.markerLengthCm > 0) {
+    const usableW = Math.max(1, Number(res.usableW) || (res.rollWidthCm - 2 * res.selvageCm));
+    const colStep = 50;
+    const totalCols = Math.max(1, Math.ceil(res.markerLengthCm / colStep));
+    const pieceBoxes = res.placed.map((item) => {
+      const p = item.pattern;
+      const { w: rw, h: rh } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
+      return {
+        minX: item.xCm,
+        maxX: item.xCm + rw,
+        minY: item.yCm,
+        maxY: item.yCm + rh,
+      };
+    });
+
+    const barY = padT + rollHpx + 10;
+    html += '<g class="column-margin-strip" pointer-events="none">';
+    html += `<text x="${padL - 8}" y="${(barY + 13).toFixed(1)}" text-anchor="end" font-size="9" font-weight="700" fill="${axisColor}">Width</text>`;
+    for (let c = 0; c < totalCols; c++) {
+      const cx0 = c * colStep;
+      const cx1 = Math.min(res.markerLengthCm, (c + 1) * colStep);
+      const colWpx = Math.max(40, (cx1 - cx0) * scale);
+      const bx = padL + cx0 * scale + 2;
+      const bw = Math.max(36, colWpx - 4);
+      let colMinY = Infinity;
+      let colMaxY = -Infinity;
+      for (const b of pieceBoxes) {
+        if (b.maxX > cx0 + 0.5 && b.minX < cx1 - 0.5) {
+          if (b.minY < colMinY) colMinY = b.minY;
+          if (b.maxY > colMaxY) colMaxY = b.maxY;
+        }
+      }
+      if (!Number.isFinite(colMinY) || !Number.isFinite(colMaxY)) continue;
+      const usedCm = Math.max(0, Math.min(usableW, colMaxY) - Math.max(0, colMinY));
+      const freeCm = usableW - usedCm;
+
+      let pillFill, pillStroke, pillTxt;
+      if (freeCm >= 2.0) {
+        pillFill = isDark ? 'rgba(16, 185, 129, 0.20)' : '#d1fae5';
+        pillStroke = isDark ? '#34d399' : '#10b981';
+        pillTxt = isDark ? '#6ee7b7' : '#065f46';
+      } else if (freeCm >= 0.5) {
+        pillFill = isDark ? 'rgba(245, 158, 11, 0.22)' : '#fef3c7';
+        pillStroke = isDark ? '#fbbf24' : '#d97706';
+        pillTxt = isDark ? '#fcd34d' : '#92400e';
+      } else {
+        pillFill = isDark ? 'rgba(244, 63, 94, 0.22)' : '#ffe4e6';
+        pillStroke = isDark ? '#fb7185' : '#e11d48';
+        pillTxt = isDark ? '#fda4af' : '#9f1239';
+      }
+
+      const label = bw >= 86
+        ? `${usedCm.toFixed(1)}cm (${freeCm >= 0 ? '+' : ''}${freeCm.toFixed(1)})`
+        : `${usedCm.toFixed(0)}cm`;
+      html += `<rect x="${bx.toFixed(1)}" y="${barY.toFixed(1)}" width="${bw.toFixed(1)}" height="20" rx="5" fill="${pillFill}" stroke="${pillStroke}" stroke-width="1"/>`;
+      html += `<text x="${(bx + bw / 2).toFixed(1)}" y="${(barY + 13.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${pillTxt}">${label}</text>`;
+    }
+    html += '</g>';
   }
 
   svg.innerHTML = html;
