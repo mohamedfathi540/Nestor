@@ -63,6 +63,7 @@ export const state = {
   truePoly: true,
   allow180Global: true,
   allow90Global: false,
+  allowMirrorGlobal: false,
   groupByProduct: true,
   largePartsAtEdges: false,
   rectSnap: true,
@@ -173,6 +174,7 @@ export function saveUiSession() {
     truePoly: Boolean(state.truePoly),
     allow180Global: Boolean(state.allow180Global),
     allow90Global: Boolean(state.allow90Global),
+    allowMirrorGlobal: Boolean(state.allowMirrorGlobal),
     groupByProduct: Boolean(state.groupByProduct),
     largePartsAtEdges: Boolean(state.largePartsAtEdges),
     rectSnap: Boolean(state.rectSnap),
@@ -264,6 +266,7 @@ export function loadUiSession() {
     if (typeof saved.truePoly === 'boolean') state.truePoly = saved.truePoly;
     if (typeof saved.allow180Global === 'boolean') state.allow180Global = saved.allow180Global;
     if (typeof saved.allow90Global === 'boolean') state.allow90Global = saved.allow90Global;
+    if (typeof saved.allowMirrorGlobal === 'boolean') state.allowMirrorGlobal = saved.allowMirrorGlobal;
     if (typeof saved.groupByProduct === 'boolean') state.groupByProduct = saved.groupByProduct;
     if (typeof saved.largePartsAtEdges === 'boolean') state.largePartsAtEdges = saved.largePartsAtEdges;
     if (typeof saved.rectSnap === 'boolean') state.rectSnap = saved.rectSnap;
@@ -311,7 +314,8 @@ export function saveLastNestResult(res, badgeText = null) {
         patternId: it.pattern?.id,
         xCm: it.xCm,
         yCm: it.yCm,
-        angle: it.angle
+        angle: it.angle,
+        mirror: Boolean(it.mirror)
       }))
     };
     localStorage.setItem(getLastNestKey(), JSON.stringify(compact));
@@ -338,7 +342,8 @@ export function loadLastNestResult() {
         pattern: pat,
         xCm: Number(item.xCm) || 0,
         yCm: Number(item.yCm) || 0,
-        angle: Number(item.angle) || 0
+        angle: Number(item.angle) || 0,
+        mirror: Boolean(item.mirror)
       });
     }
 

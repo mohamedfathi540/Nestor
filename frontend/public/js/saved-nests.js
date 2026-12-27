@@ -50,6 +50,7 @@ export function serializeNestResultSnapshot(res, badgeText = null) {
         xCm: Number(it.xCm) || 0,
         yCm: Number(it.yCm) || 0,
         angle: Number(it.angle) || 0,
+        mirror: Boolean(it.mirror),
         pattern: {
           id: String(p.id || ''),
           name: String(p.name || p.id || 'Part'),
@@ -80,6 +81,7 @@ export function hydrateSavedNestResult(raw) {
           xCm: Number(it.xCm) || 0,
           yCm: Number(it.yCm) || 0,
           angle: Number(it.angle) || 0,
+          mirror: Boolean(it.mirror),
           pattern: {
             ...it.pattern,
             widthCm: Number(it.pattern.widthCm) || 10,

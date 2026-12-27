@@ -129,8 +129,11 @@ export function normalizePolyUnit(poly) {
   return poly.map(([nx, ny]) => [(nx - minX) / sx, (ny - minY) / sy]);
 }
 
-export function transformPoly(poly, w, h, angleDeg) {
-  const unitPoly = normalizePolyUnit(poly);
+export function transformPoly(poly, w, h, angleDeg, mirror = false) {
+  let unitPoly = normalizePolyUnit(poly);
+  if (mirror) {
+    unitPoly = unitPoly.map(([nx, ny]) => [1 - nx, ny]).reverse();
+  }
   const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
   if (Math.abs(norm) < 1e-6 || Math.abs(norm - 360) < 1e-6) {
     return unitPoly.map(([nx, ny]) => [nx * w, ny * h]);
@@ -167,7 +170,7 @@ export function transformPoly(poly, w, h, angleDeg) {
  * Pure-JS exact scanline polygon rasterizer with exact Euclidean disk spacing dilation.
  * Eliminates HTML5 canvas anti-aliasing halo bloat so parts can nest down to exact spacingCm.
  */
-function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
+function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly, mirror = false) {
   const { w: effW, h: effH } = getRotatedDims(wCm, hCm, angleDeg);
   const pad = Math.max(0, spacingCm);
   const halfPadPx = (pad * res) * 0.5;
@@ -185,7 +188,7 @@ function buildMaskSpans(poly, wCm, hCm, angleDeg, spacingCm, res, truePoly) {
   }
 
   // transformPoly() expects unrotated (w, h) and performs the 90°/270° axis swap itself
-  const pts = transformPoly(poly, wCm * res, hCm * res, angleDeg);
+  const pts = transformPoly(poly, wCm * res, hCm * res, angleDeg, mirror);
   const n = pts.length;
   const core = new Uint8Array(pw * ph);
 
@@ -549,6 +552,7 @@ function buildMatedOppositePairs(vA, vB, gridH, angA = 0, angB = 180) {
 function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm, truePoly, allow180Global, options = {}) {
   const quality = options.quality || 'standard';
   const allow90Global = typeof options.allow90Global === 'boolean' ? options.allow90Global : Boolean(state.allow90Global);
+  const allowMirrorGlobal = typeof options.allowMirrorGlobal === 'boolean' ? options.allowMirrorGlobal : Boolean(state.allowMirrorGlobal);
   const groupByProduct = typeof options.groupByProduct === 'boolean' ? options.groupByProduct : (state.groupByProduct !== false);
   const largePartsAtEdges = typeof options.largePartsAtEdges === 'boolean' ? options.largePartsAtEdges : Boolean(state.largePartsAtEdges);
   const usableW = Math.max(10, rollWidthCm - 2 * selvageCm);
@@ -862,10 +866,17 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
       ? (canFlip180 ? [0, 180, 90, 270] : [0, 90])
       : (canFlip180 ? [0, 180] : [0]);
 
-    const rawVariants = angles.map(ang => ({
-      angle: ang,
-      ...buildMaskSpans(p.poly, p.widthCm, p.heightCm, ang, spacingCm, res, isBulk ? false : truePoly)
-    }));
+    const mirrorModes = (!isBulk && truePoly && allowMirrorGlobal) ? [false, true] : [false];
+    const rawVariants = [];
+    for (const mirror of mirrorModes) {
+      for (const ang of angles) {
+        rawVariants.push({
+          angle: ang,
+          mirror,
+          ...buildMaskSpans(p.poly, p.widthCm, p.heightCm, ang, spacingCm, res, isBulk ? false : truePoly, mirror)
+        });
+      }
+    }
     maskCache.set(p.id, rawVariants.map(compileBitMask));
 
     if (!isBulk && truePoly && canFlip180 && rawVariants.length >= 2) {
@@ -1713,6 +1724,7 @@ function createNestingContext(mode, groupKey, rollWidthCm, selvageCm, spacingCm,
           xCm,
           yCm,
           angle: pl.variant.angle,
+          mirror: Boolean(pl.variant.mirror),
           areaCm2: pl.item.area
         });
       }

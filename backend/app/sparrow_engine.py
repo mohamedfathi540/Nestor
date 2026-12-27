@@ -451,6 +451,7 @@ def build_sparrow_instance(
     true_poly: bool = True,
     allow_180_global: bool = True,
     allow_90_global: bool = False,
+    allow_mirror_global: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[int, Dict[str, Any]]]:
     """Build a jagua-rs 1.0 / Sparrow JSON strip-packing instance and item metadata map."""
     ctx = resolve_group_context(
@@ -544,6 +545,66 @@ def build_sparrow_instance(
                 }
             continue
 
+        if allow_mirror_global and true_poly and demand >= 2:
+            raw_mir = [[round(w_cm - x, 4), y] for x, y in reversed(verts)]
+            g_orig = Polygon(verts).buffer(0)
+            g_mir = Polygon(raw_mir).buffer(0)
+            is_asymmetric = (
+                isinstance(g_orig, Polygon)
+                and isinstance(g_mir, Polygon)
+                and not g_mir.is_empty
+                and g_orig.symmetric_difference(g_mir).area > 0.03 * max(1.0, area_cm2)
+            )
+            if is_asymmetric:
+                g_mir = orient(g_mir, sign=1.0)
+                mir_verts = _dedupe_points([(c[0], c[1]) for c in list(g_mir.exterior.coords)[:-1]])
+                if len(mir_verts) >= 3:
+                    norm_demand = math.ceil(demand / 2)
+                    mir_demand = demand - norm_demand
+                    id_norm = len(items)
+                    items.append({
+                        "id": id_norm,
+                        "demand": norm_demand,
+                        "orientation": {
+                            "rotation": {
+                                "mode": "discrete",
+                                "angles": valid_angles,
+                            }
+                        },
+                        "shape": {
+                            "type": "simple_polygon",
+                            "data": verts,
+                        },
+                    })
+                    item_map[id_norm] = {
+                        "pattern": p,
+                        "vertices": verts,
+                        "area": area_cm2,
+                        "mirror": False,
+                    }
+                    id_mir = len(items)
+                    items.append({
+                        "id": id_mir,
+                        "demand": mir_demand,
+                        "orientation": {
+                            "rotation": {
+                                "mode": "discrete",
+                                "angles": valid_angles,
+                            }
+                        },
+                        "shape": {
+                            "type": "simple_polygon",
+                            "data": mir_verts,
+                        },
+                    })
+                    item_map[id_mir] = {
+                        "pattern": p,
+                        "vertices": mir_verts,
+                        "area": area_cm2,
+                        "mirror": True,
+                    }
+                    continue
+
         items.append({
             "id": item_id,
             "demand": demand,
@@ -562,6 +623,7 @@ def build_sparrow_instance(
             "pattern": p,
             "vertices": verts,
             "area": area_cm2,
+            "mirror": False,
         }
 
     min_sep = round(max(0.0, float(spacing_cm)), 4)
@@ -669,6 +731,7 @@ def parse_sparrow_solution(
             "x_cm": x_cm,
             "y_cm": y_cm,
             "angle": angle_deg,
+            "mirror": bool(meta.get("mirror", False)),
             "area": area_cm2,
             "bulk_meta": meta.get("bulk_meta"),
         })
@@ -692,6 +755,7 @@ def parse_sparrow_solution(
             "xCm": x_val,
             "yCm": y_val,
             "angle": ang_val,
+            "mirror": bool(ent.get("mirror", False)),
             "areaCm2": round(ent["area"], 2),
         })
 
@@ -829,6 +893,7 @@ def nest_batch_sparrow(
     true_poly: bool = True,
     allow_180_global: bool = True,
     allow_90_global: bool = False,
+    allow_mirror_global: bool = False,
     time_limit_sec: int = 15,
     parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
@@ -854,6 +919,7 @@ def nest_batch_sparrow(
         true_poly=true_poly,
         allow_180_global=allow_180_global,
         allow_90_global=allow_90_global,
+        allow_mirror_global=allow_mirror_global,
     )
 
     if not instance_dict["items"] or ctx["layers"] <= 0:

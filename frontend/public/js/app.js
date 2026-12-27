@@ -18,7 +18,7 @@ import {
   runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal, renderOrderPickerModal,
   applyMaterialToRollControls, setEditMaterialHandler,
   setEditPartShapeHandler, deleteMaterialByName
-} from './renderer.js?v=20261219e';
+} from './renderer.js?v=20261227b';
 import { renderMaterialsView } from './materials-view.js?v=20261219e';
 import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261219e';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
@@ -702,6 +702,7 @@ function bindEvents() {
   document.getElementById('chk-true-poly').addEventListener('change', e => { state.truePoly = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-180').addEventListener('change', e => { state.allow180Global = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-allow-90')?.addEventListener('change', e => { state.allow90Global = e.target.checked; runAndRenderNesting(); });
+  document.getElementById('chk-allow-mirror')?.addEventListener('change', e => { state.allowMirrorGlobal = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-group-product')?.addEventListener('change', e => { state.groupByProduct = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-large-edges')?.addEventListener('change', e => { state.largePartsAtEdges = e.target.checked; runAndRenderNesting(); });
   document.getElementById('chk-rect-snap')?.addEventListener('change', e => { state.rectSnap = e.target.checked; runAndRenderNesting(); });
@@ -792,6 +793,7 @@ function bindEvents() {
         truePoly: Boolean(truePoly),
         allow180Global: Boolean(allow180Global),
         allow90Global: Boolean(allow90Global),
+        allowMirrorGlobal: Boolean(state.allowMirrorGlobal),
         rectSnap: Boolean(state.rectSnap),
         engine: 'sparrow',
         timeLimitSec,
@@ -953,6 +955,7 @@ function bindEvents() {
           {
             quality: 'standard',
             allow90Global: effectiveAllow90,
+            allowMirrorGlobal: Boolean(state.allowMirrorGlobal),
             groupByProduct: c.groupByProduct,
             largePartsAtEdges: c.largePartsAtEdges,
             rectSnap: Boolean(state.rectSnap),
@@ -2421,6 +2424,7 @@ async function init() {
     const polyEl = document.getElementById('chk-true-poly');
     const allow180El = document.getElementById('chk-allow-180');
     const allow90El = document.getElementById('chk-allow-90');
+    const allowMirrorEl = document.getElementById('chk-allow-mirror');
     const groupEl = document.getElementById('chk-group-product');
     const largeEdgesEl = document.getElementById('chk-large-edges');
     const rectSnapEl = document.getElementById('chk-rect-snap');
@@ -2443,6 +2447,7 @@ async function init() {
     if (polyEl) polyEl.checked = Boolean(state.truePoly);
     if (allow180El) allow180El.checked = Boolean(state.allow180Global);
     if (allow90El) allow90El.checked = Boolean(state.allow90Global);
+    if (allowMirrorEl) allowMirrorEl.checked = Boolean(state.allowMirrorGlobal);
     if (groupEl) groupEl.checked = Boolean(state.groupByProduct);
     if (largeEdgesEl) largeEdgesEl.checked = Boolean(state.largePartsAtEdges);
     if (rectSnapEl) rectSnapEl.checked = state.rectSnap !== false;

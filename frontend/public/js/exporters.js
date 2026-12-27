@@ -137,7 +137,7 @@ function buildMarkerSVG1to1(r, meta = null) {
 
   for (const item of r.placed) {
     const p = item.pattern;
-    const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
+    const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror));
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
     const d = polyToSmoothSvgPath(pts.map(([x, y]) => [ox + item.xCm + x, oy + item.yCm + selvCm + y]), 2);
     const cx = ox + item.xCm + rotW / 2;
@@ -167,7 +167,7 @@ function buildMarkerSVG1to1(r, meta = null) {
         const fs3 = Math.max(0.7, Math.min(1.35, fs1 * 0.68));
         const l1 = escapeXml(clipText(codeLabel, Math.max(5, Math.floor((availW - 1.5) / (fs1 * 0.62)))));
         const l2 = escapeXml(clipText(rawName, Math.max(5, Math.floor((availW - 1.5) / (fs2 * 0.58)))));
-        const l3 = escapeXml(clipText(`${dimText} · ${arrow} ${item.angle}°`, Math.max(6, Math.floor((availW - 1.5) / (fs3 * 0.56)))));
+        const l3 = escapeXml(clipText(`${dimText} · ${arrow} ${item.angle}°${item.mirror ? ' · M' : ''}`, Math.max(6, Math.floor((availW - 1.5) / (fs3 * 0.56)))));
         body += `    <text x="${cx.toFixed(2)}" y="${(cy - fs2 * 0.8).toFixed(2)}" text-anchor="middle" font-size="${fs1.toFixed(2)}" font-weight="700" fill="#0f172a">${l1}</text>\n`;
         body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.35).toFixed(2)}" text-anchor="middle" font-size="${fs2.toFixed(2)}" font-weight="500" fill="#1e293b">${l2}</text>\n`;
         body += `    <text x="${cx.toFixed(2)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(2)}" text-anchor="middle" font-size="${fs3.toFixed(2)}" fill="#475569">${l3}</text>\n`;
@@ -353,7 +353,7 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
   for (const item of (r.placed || [])) {
     const p = item.pattern;
     if (!p) continue;
-    const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
+    const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror));
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
     const d = polyToSmoothSvgPath(
       pts.map(([x, y]) => [padL + (item.xCm + x) * scale, padT + (item.yCm + selvCm + y) * scale]),
@@ -593,7 +593,7 @@ export function exportDXF(showToast) {
   addText(checkX, 12.5, 12, '1:1 SCALE CHECK 100x100mm (10x10cm)', 'DIMENSIONS');
 
   for (const item of r.placed) {
-    const pts = transformPoly(item.pattern.poly, item.pattern.widthCm, item.pattern.heightCm, item.angle)
+    const pts = transformPoly(item.pattern.poly, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror))
       .map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]);
     addPoly(pts, item.pattern.id);
   }

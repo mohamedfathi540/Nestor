@@ -411,24 +411,86 @@ export function renderGroupPills() {
 const manualMove = {
   active: false,
   selectedIdx: -1,
+  selectedIndices: new Set(),
+  multiSelectMode: false,
   history: [],
   originalSnapshot: null,
   originalBadge: '',
   listenersBound: false,
-  drag: null
+  drag: null,
+  marquee: null
 };
+
+function getSelectedIndicesList(res) {
+  const maxLen = res?.placed?.length || 0;
+  const out = [];
+  for (const idx of manualMove.selectedIndices) {
+    if (idx >= 0 && idx < maxLen) out.push(idx);
+  }
+  if (out.length === 0 && manualMove.selectedIdx >= 0 && manualMove.selectedIdx < maxLen) {
+    manualMove.selectedIndices.add(manualMove.selectedIdx);
+    out.push(manualMove.selectedIdx);
+  }
+  return out;
+}
+
+function clearManualSelection() {
+  manualMove.selectedIdx = -1;
+  manualMove.selectedIndices.clear();
+}
+
+function setSingleSelection(idx) {
+  manualMove.selectedIndices.clear();
+  if (idx >= 0) {
+    manualMove.selectedIdx = idx;
+    manualMove.selectedIndices.add(idx);
+  } else {
+    manualMove.selectedIdx = -1;
+  }
+}
+
+function toggleSelectionIdx(idx) {
+  if (manualMove.selectedIndices.has(idx)) {
+    manualMove.selectedIndices.delete(idx);
+    if (manualMove.selectedIdx === idx) {
+      const next = manualMove.selectedIndices.values().next();
+      manualMove.selectedIdx = next.done ? -1 : next.value;
+    }
+  } else {
+    manualMove.selectedIndices.add(idx);
+    manualMove.selectedIdx = idx;
+  }
+}
+
+function getGroupBounds(res, indices) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const idx of indices) {
+    const it = res.placed?.[idx];
+    if (!it) continue;
+    const { w, h } = getRotatedDims(it.pattern.widthCm, it.pattern.heightCm, it.angle);
+    const x0 = Number(it.xCm) || 0;
+    const y0 = Number(it.yCm) || 0;
+    if (x0 < minX) minX = x0;
+    if (y0 < minY) minY = y0;
+    if (x0 + w > maxX) maxX = x0 + w;
+    if (y0 + h > maxY) maxY = y0 + h;
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
 
 function snapshotPlaced(placed) {
   return (placed || []).map(it => ({
     xCm: Number(it.xCm) || 0,
     yCm: Number(it.yCm) || 0,
-    angle: Number(it.angle) || 0
+    angle: Number(it.angle) || 0,
+    mirror: Boolean(it.mirror)
   }));
 }
 
 function getPlacedWorldPoly(item) {
   const p = item.pattern;
-  const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle);
+  const pts = transformPoly(p.poly, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror));
   const x0 = Number(item.xCm) || 0;
   const y0 = Number(item.yCm) || 0;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -556,6 +618,8 @@ function updateManualMoveUI(res, pairCount = 0) {
   const selLbl = document.getElementById('manual-selected-label');
   const ovBadge = document.getElementById('manual-overlap-badge');
   const undoBtn = document.getElementById('btn-manual-undo');
+  const multiBtn = document.getElementById('btn-manual-multiselect');
+  const clearSelBtn = document.getElementById('btn-manual-clear-sel');
 
   if (btn) {
     btn.classList.toggle('bg-indigo-600', manualMove.active);
@@ -567,6 +631,19 @@ function updateManualMoveUI(res, pairCount = 0) {
   }
   if (bar) {
     bar.classList.toggle('hidden', !manualMove.active);
+  }
+  if (multiBtn) {
+    const on = Boolean(manualMove.multiSelectMode);
+    multiBtn.classList.toggle('bg-indigo-600', on);
+    multiBtn.classList.toggle('text-white', on);
+    multiBtn.classList.toggle('border-indigo-600', on);
+    multiBtn.classList.toggle('bg-white', !on);
+    multiBtn.classList.toggle('text-indigo-800', !on);
+    multiBtn.classList.toggle('border-indigo-300', !on);
+  }
+  const selList = getSelectedIndicesList(res);
+  if (clearSelBtn) {
+    clearSelBtn.classList.toggle('hidden', selList.length < 2);
   }
   if (undoBtn) {
     undoBtn.disabled = manualMove.history.length === 0;
@@ -582,48 +659,153 @@ function updateManualMoveUI(res, pairCount = 0) {
     }
   }
   if (selLbl && res) {
-    const it = res.placed?.[manualMove.selectedIdx];
-    if (it) {
+    if (selList.length > 1) {
+      const gb = getGroupBounds(res, selList);
+      const dimTxt = gb ? ` (${gb.w.toFixed(1)}×${gb.h.toFixed(1)} cm)` : '';
+      selLbl.textContent = `Selected: ${selList.length} pieces${dimTxt} · Drag any selected piece or use Arrows to move together`;
+    } else if (selList.length === 1) {
+      const it = res.placed?.[selList[0]];
       const p = it.pattern;
       const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, it.angle);
-      selLbl.textContent = `Selected: ${p.id} (${rotW.toFixed(1)}×${rotH.toFixed(1)} cm · ${it.angle}°) @ X=${it.xCm.toFixed(1)}, Y=${it.yCm.toFixed(1)} cm`;
+      selLbl.textContent = `Selected: ${p.id} (${rotW.toFixed(1)}×${rotH.toFixed(1)} cm · ${it.angle}°) @ X=${it.xCm.toFixed(1)}, Y=${it.yCm.toFixed(1)} cm · Shift+Click or drag box to multi-select`;
     } else {
-      selLbl.textContent = 'Drag any piece · R = Rotate 90° · F = Flip 180° · Arrows = Nudge';
+      selLbl.textContent = 'Drag piece · Shift+Click or drag box on background to select multiple · R = +90° · F = 180° · Arrows = Nudge';
     }
   }
 }
 
 function rotateSelectedPiece(deltaDeg) {
   const res = state.lastResult;
-  if (!manualMove.active || !res || manualMove.selectedIdx < 0 || manualMove.selectedIdx >= res.placed.length) {
-    showToast('Click a piece on the marker first to rotate it');
+  const selList = getSelectedIndicesList(res);
+  if (!manualMove.active || !res || selList.length === 0) {
+    showToast('Click or box-select piece(s) on the marker first to rotate');
     return;
   }
-  const it = res.placed[manualMove.selectedIdx];
-  const p = it.pattern;
   const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
-  const nextAngle = ((Number(it.angle) || 0) + deltaDeg + 360) % 360;
-  const { h: newH } = getRotatedDims(p.widthCm, p.heightCm, nextAngle);
-  if (newH > usableW + 0.05) {
-    showToast(`Cannot rotate ${p.id} to ${nextAngle}° — height (${newH.toFixed(1)} cm) exceeds usable width (${usableW.toFixed(1)} cm)`);
+
+  if (selList.length === 1) {
+    const it = res.placed[selList[0]];
+    const p = it.pattern;
+    const nextAngle = ((Number(it.angle) || 0) + deltaDeg + 360) % 360;
+    const { h: newH } = getRotatedDims(p.widthCm, p.heightCm, nextAngle);
+    if (newH > usableW + 0.05) {
+      showToast(`Cannot rotate ${p.id} to ${nextAngle}° — height (${newH.toFixed(1)} cm) exceeds usable width (${usableW.toFixed(1)} cm)`);
+      return;
+    }
+    const prevSnap = snapshotPlaced(res.placed);
+    it.angle = nextAngle;
+    it.yCm = Number(Math.max(0, Math.min(usableW - newH, it.yCm)).toFixed(2));
+    recomputeAndCommitManualLayout(res, true, prevSnap);
     return;
   }
+
+  // Group rotation around the group's bounding-box center
+  const gb = getGroupBounds(res, selList);
+  if (!gb) return;
+  const normDelta = ((deltaDeg % 360) + 360) % 360;
+  const proposals = [];
+  for (const idx of selList) {
+    const it = res.placed[idx];
+    const p = it.pattern;
+    const { w: oldW, h: oldH } = getRotatedDims(p.widthCm, p.heightCm, it.angle);
+    const nextAngle = ((Number(it.angle) || 0) + normDelta) % 360;
+    const { w: newW, h: newH } = getRotatedDims(p.widthCm, p.heightCm, nextAngle);
+    const lx = (Number(it.xCm) || 0) - gb.minX;
+    const ly = (Number(it.yCm) || 0) - gb.minY;
+    let nx, ny;
+    if (normDelta === 180) {
+      nx = gb.minX + (gb.w - lx - oldW);
+      ny = gb.minY + (gb.h - ly - oldH);
+    } else if (normDelta === 90) {
+      nx = gb.minX + (gb.h - ly - oldH);
+      ny = gb.minY + lx;
+    } else if (normDelta === 270) {
+      nx = gb.minX + ly;
+      ny = gb.minY + (gb.w - lx - oldW);
+    } else {
+      nx = Number(it.xCm) || 0;
+      ny = Number(it.yCm) || 0;
+    }
+    proposals.push({ idx, nx, ny, nextAngle, newW, newH });
+  }
+
+  const newMinX = Math.min(...proposals.map(pr => pr.nx));
+  const newMinY = Math.min(...proposals.map(pr => pr.ny));
+  const newMaxY = Math.max(...proposals.map(pr => pr.ny + pr.newH));
+  if (newMaxY - newMinY > usableW + 0.05) {
+    showToast(`Cannot rotate ${selList.length} pieces by ${normDelta}° — rotated group height (${(newMaxY - newMinY).toFixed(1)} cm) exceeds usable width (${usableW.toFixed(1)} cm)`);
+    return;
+  }
+  const shiftX = newMinX < 0 ? -newMinX : 0;
+  let shiftY = 0;
+  if (newMinY < 0) shiftY = -newMinY;
+  else if (newMaxY > usableW) shiftY = usableW - newMaxY;
+
   const prevSnap = snapshotPlaced(res.placed);
-  it.angle = nextAngle;
-  it.yCm = Number(Math.max(0, Math.min(usableW - newH, it.yCm)).toFixed(2));
+  for (const pr of proposals) {
+    const it = res.placed[pr.idx];
+    it.angle = pr.nextAngle;
+    it.xCm = Number(Math.max(0, pr.nx + shiftX).toFixed(2));
+    it.yCm = Number(Math.max(0, Math.min(Math.max(0, usableW - pr.newH), pr.ny + shiftY)).toFixed(2));
+  }
   recomputeAndCommitManualLayout(res, true, prevSnap);
 }
 
 function nudgeSelectedPiece(dxCm, dyCm) {
   const res = state.lastResult;
-  if (!manualMove.active || !res || manualMove.selectedIdx < 0 || manualMove.selectedIdx >= res.placed.length) return;
-  const it = res.placed[manualMove.selectedIdx];
-  const p = it.pattern;
+  const selList = getSelectedIndicesList(res);
+  if (!manualMove.active || !res || selList.length === 0) return;
+  const gb = getGroupBounds(res, selList);
+  if (!gb) return;
   const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
-  const { h: rotH } = getRotatedDims(p.widthCm, p.heightCm, it.angle);
+  const clampedDx = Math.max(-gb.minX, dxCm);
+  const clampedDy = Math.max(-gb.minY, Math.min(Math.max(0, usableW - gb.maxY), dyCm));
+  if (Math.abs(clampedDx) < 1e-6 && Math.abs(clampedDy) < 1e-6) return;
+
   const prevSnap = snapshotPlaced(res.placed);
-  it.xCm = Number(Math.max(0, (Number(it.xCm) || 0) + dxCm).toFixed(2));
-  it.yCm = Number(Math.max(0, Math.min(Math.max(0, usableW - rotH), (Number(it.yCm) || 0) + dyCm)).toFixed(2));
+  for (const idx of selList) {
+    const it = res.placed[idx];
+    it.xCm = Number(Math.max(0, (Number(it.xCm) || 0) + clampedDx).toFixed(2));
+    it.yCm = Number(Math.max(0, (Number(it.yCm) || 0) + clampedDy).toFixed(2));
+  }
+  recomputeAndCommitManualLayout(res, true, prevSnap);
+}
+
+function mirrorSelectedPieces(axis = 'x') {
+  const res = state.lastResult;
+  const selList = getSelectedIndicesList(res);
+  if (!manualMove.active || !res || selList.length === 0) {
+    showToast('Click or box-select piece(s) on the marker first to mirror');
+    return;
+  }
+  const prevSnap = snapshotPlaced(res.placed);
+  const gb = selList.length > 1 ? getGroupBounds(res, selList) : null;
+
+  for (const idx of selList) {
+    const it = res.placed[idx];
+    const p = it.pattern;
+    const curAng = ((Number(it.angle) || 0) % 360 + 360) % 360;
+    const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, curAng);
+
+    it.mirror = !Boolean(it.mirror);
+    if (axis === 'x') {
+      if (curAng === 90 || curAng === 270) {
+        it.angle = (curAng + 180) % 360;
+      }
+      if (gb) {
+        const lx = (Number(it.xCm) || 0) - gb.minX;
+        it.xCm = Number(Math.max(0, gb.minX + (gb.w - lx - rotW)).toFixed(2));
+      }
+    } else {
+      if (curAng === 0 || curAng === 180) {
+        it.angle = (curAng + 180) % 360;
+      }
+      if (gb) {
+        const ly = (Number(it.yCm) || 0) - gb.minY;
+        it.yCm = Number(Math.max(0, gb.minY + (gb.h - ly - rotH)).toFixed(2));
+      }
+    }
+  }
   recomputeAndCommitManualLayout(res, true, prevSnap);
 }
 
@@ -636,6 +818,7 @@ function undoManualMove() {
       res.placed[i].xCm = st.xCm;
       res.placed[i].yCm = st.yCm;
       res.placed[i].angle = st.angle;
+      res.placed[i].mirror = Boolean(st.mirror);
     }
   });
   recomputeAndCommitManualLayout(res, false);
@@ -658,15 +841,28 @@ function bindManualMoveControlsOnce() {
       manualMove.originalBadge = document.getElementById('marker-engine-badge')?.textContent || res.engine || '';
     }
     if (!next) {
-      manualMove.selectedIdx = -1;
+      clearManualSelection();
+      manualMove.multiSelectMode = false;
     }
     renderMarkerSVG(res);
   };
 
   document.getElementById('btn-manual-move')?.addEventListener('click', () => toggleManual());
   document.getElementById('btn-manual-done')?.addEventListener('click', () => toggleManual(false));
+  document.getElementById('btn-manual-multiselect')?.addEventListener('click', () => {
+    manualMove.multiSelectMode = !manualMove.multiSelectMode;
+    const res = state.lastResult;
+    if (res) updateManualMoveUI(res, findOverlappingIndices(res).pairCount);
+    showToast(manualMove.multiSelectMode ? 'Multi-Select ON — click parts to add/remove, then drag any selected part to move together' : 'Multi-Select OFF');
+  });
+  document.getElementById('btn-manual-clear-sel')?.addEventListener('click', () => {
+    clearManualSelection();
+    if (state.lastResult) renderMarkerSVG(state.lastResult);
+  });
   document.getElementById('btn-piece-rot90')?.addEventListener('click', () => rotateSelectedPiece(90));
   document.getElementById('btn-piece-rot180')?.addEventListener('click', () => rotateSelectedPiece(180));
+  document.getElementById('btn-piece-mirror-x')?.addEventListener('click', () => mirrorSelectedPieces('x'));
+  document.getElementById('btn-piece-mirror-y')?.addEventListener('click', () => mirrorSelectedPieces('y'));
   document.getElementById('btn-manual-undo')?.addEventListener('click', () => undoManualMove());
   document.getElementById('btn-manual-reset')?.addEventListener('click', () => {
     const res = state.lastResult;
@@ -677,6 +873,7 @@ function bindManualMoveControlsOnce() {
         res.placed[i].xCm = st.xCm;
         res.placed[i].yCm = st.yCm;
         res.placed[i].angle = st.angle;
+        res.placed[i].mirror = Boolean(st.mirror);
       }
     });
     manualMove.history.push(prevSnap);
@@ -699,8 +896,11 @@ function bindManualMoveControlsOnce() {
     } else if (e.key === 'f' || e.key === 'F') {
       e.preventDefault();
       rotateSelectedPiece(180);
+    } else if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      mirrorSelectedPieces(e.shiftKey ? 'y' : 'x');
     } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-      if (manualMove.selectedIdx >= 0) {
+      if (getSelectedIndicesList(state.lastResult).length > 0) {
         e.preventDefault();
         const step = e.shiftKey ? 0.1 : 0.5;
         if (e.key === 'ArrowLeft') nudgeSelectedPiece(-step, 0);
@@ -709,18 +909,24 @@ function bindManualMoveControlsOnce() {
         if (e.key === 'ArrowDown') nudgeSelectedPiece(0, step);
       }
     } else if (e.key === 'Escape') {
-      toggleManual(false);
+      if (getSelectedIndicesList(state.lastResult).length > 0) {
+        clearManualSelection();
+        if (state.lastResult) renderMarkerSVG(state.lastResult);
+      } else {
+        toggleManual(false);
+      }
     }
   });
 }
 
-function snapDraggedPosition(res, idx, rawX, rawY, rotW, rotH) {
+function snapDraggedPosition(res, excludedSet, rawX, rawY, rotW, rotH) {
   const snapEnabled = document.getElementById('chk-manual-snap')?.checked !== false;
   const usableW = Number(res.usableW || (res.rollWidthCm - 2 * (res.selvageCm || 0)));
   let x = Math.max(0, rawX);
   let y = Math.max(0, Math.min(Math.max(0, usableW - rotH), rawY));
   if (!snapEnabled) return { x, y };
 
+  const skip = excludedSet instanceof Set ? excludedSet : new Set([excludedSet]);
   const gap = Math.max(0, Number(state.spacingCm) || 0);
   const thresh = 1.8;
   let bestDx = thresh + 1, snapX = x;
@@ -744,7 +950,7 @@ function snapDraggedPosition(res, idx, rawX, rawY, rotW, rotH) {
 
   // Snap to neighbor edges (+/- blade gap) and flush alignments
   for (let j = 0; j < res.placed.length; j++) {
-    if (j === idx) continue;
+    if (skip.has(j)) continue;
     const o = res.placed[j];
     const { w: ow, h: oh } = getRotatedDims(o.pattern.widthCm, o.pattern.heightCm, o.angle);
     const ox = Number(o.xCm) || 0;
@@ -774,8 +980,12 @@ export function renderNestingResult(res, badgeOverride = null, opts = {}) {
     manualMove.history = [];
     manualMove.originalSnapshot = snapshotPlaced(res?.placed || []);
     manualMove.originalBadge = badgeOverride || res?.engine || '';
-    if (manualMove.selectedIdx >= (res?.placed?.length || 0)) {
+    const maxLen = res?.placed?.length || 0;
+    if (manualMove.selectedIdx >= maxLen) {
       manualMove.selectedIdx = -1;
+    }
+    for (const idx of [...manualMove.selectedIndices]) {
+      if (idx >= maxLen) manualMove.selectedIndices.delete(idx);
     }
   }
   state.lastResult = res;
@@ -846,7 +1056,7 @@ export function runAndRenderNesting(quality = 'standard') {
     state.spacingCm,
     state.truePoly,
     state.allow180Global,
-    { quality, allow90Global: state.allow90Global, groupByProduct: state.groupByProduct, largePartsAtEdges: state.largePartsAtEdges, rectSnap: state.rectSnap }
+    { quality, allow90Global: state.allow90Global, allowMirrorGlobal: state.allowMirrorGlobal, groupByProduct: state.groupByProduct, largePartsAtEdges: state.largePartsAtEdges, rectSnap: state.rectSnap }
   );
   const badge = res.engine || (
     state.truePoly
@@ -966,7 +1176,7 @@ function renderMarkerSVG(res) {
   res.placed.forEach((item, idx) => {
     const p = item.pattern;
     seenPatterns.set(p.id, p);
-    const pts = transformPoly(p.poly, p.widthCm * scale, p.heightCm * scale, item.angle);
+    const pts = transformPoly(p.poly, p.widthCm * scale, p.heightCm * scale, item.angle, Boolean(item.mirror));
     const { w: rotW, h: rotH } = getRotatedDims(p.widthCm * scale, p.heightCm * scale, item.angle);
     const ox = padL + item.xCm * scale;
     const oy = padT + selvPx + item.yCm * scale;
@@ -977,7 +1187,7 @@ function renderMarkerSVG(res) {
     const partNo = partNumInProduct.get(p.id) || 1;
     const codeLabel = `${p.product} #${partNo}`;
     const rawName = String(p.name || p.id || '').trim();
-    const isSelected = manualMove.active && manualMove.selectedIdx === idx;
+    const isSelected = manualMove.active && (manualMove.selectedIndices.has(idx) || manualMove.selectedIdx === idx);
     const isOverlapping = overlapping.has(idx);
     const strokeCol = isOverlapping ? '#ef4444' : (isSelected ? '#f59e0b' : p.color);
     const strokeW = isSelected ? '2.6' : (isOverlapping ? '2.2' : '1.5');
@@ -1006,7 +1216,7 @@ function renderMarkerSVG(res) {
         const line2 = escapeHtml(clipText(rawName, Math.max(5, Math.floor((availW - 8) / (fs2 * 0.58)))));
         html += `<text x="${cx.toFixed(1)}" y="${(cy - fs2 * 0.85).toFixed(1)}" text-anchor="middle" font-size="${fs1.toFixed(1)}" font-weight="700" fill="${labelPrimary}">${line1}</text>`;
         html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs2.toFixed(1)}" font-weight="500" fill="${labelPrimary}">${line2}</text>`;
-        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(1)}" text-anchor="middle" font-size="${fs3.toFixed(1)}" fill="${labelSecondary}">${arrow} ${item.angle}°</text>`;
+        html += `<text x="${cx.toFixed(1)}" y="${(cy + fs2 * 0.35 + fs3 * 1.25).toFixed(1)}" text-anchor="middle" font-size="${fs3.toFixed(1)}" fill="${labelSecondary}">${arrow} ${item.angle}°${item.mirror ? ' · M' : ''}</text>`;
       } else if (availH >= 22 && availW >= 28) {
         const fs1 = Math.max(7.5, Math.min(9.8, availH * 0.38));
         const fs2 = Math.max(7, Math.min(8.5, availH * 0.32));
@@ -1090,39 +1300,167 @@ function renderMarkerSVG(res) {
   }
 
   svg.innerHTML = html;
+
+  const pieceElByIdx = new Map();
+  svg.querySelectorAll('.placed-piece').forEach(el => {
+    pieceElByIdx.set(parseInt(el.dataset.pidx, 10), el);
+  });
+
+  // Marquee Box-Select on empty roll background in Manual Move Mode
+  svg.onpointerdown = (e) => {
+    if (!manualMove.active || e.button !== 0) return;
+    if (e.target.closest && e.target.closest('.placed-piece')) return;
+    e.preventDefault();
+    const svgRect = svg.getBoundingClientRect();
+    const pxPerUnit = svgRect.width > 0 ? (svgRect.width / svgW) : 1;
+    const startX = (e.clientX - svgRect.left) / pxPerUnit;
+    const startY = (e.clientY - svgRect.top) / pxPerUnit;
+
+    const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    box.setAttribute('x', startX.toFixed(1));
+    box.setAttribute('y', startY.toFixed(1));
+    box.setAttribute('width', '0');
+    box.setAttribute('height', '0');
+    box.setAttribute('fill', 'rgba(99, 102, 241, 0.16)');
+    box.setAttribute('stroke', '#6366f1');
+    box.setAttribute('stroke-width', '1.5');
+    box.setAttribute('stroke-dasharray', '4 3');
+    box.setAttribute('pointer-events', 'none');
+    svg.appendChild(box);
+
+    manualMove.marquee = {
+      startX,
+      startY,
+      curX: startX,
+      curY: startY,
+      pxPerUnit,
+      svgRect,
+      additive: Boolean(e.shiftKey || e.ctrlKey || e.metaKey || manualMove.multiSelectMode),
+      moved: false,
+      box
+    };
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+  };
+
+  svg.onpointermove = (e) => {
+    const mq = manualMove.marquee;
+    if (!mq) return;
+    mq.curX = (e.clientX - mq.svgRect.left) / mq.pxPerUnit;
+    mq.curY = (e.clientY - mq.svgRect.top) / mq.pxPerUnit;
+    const x = Math.min(mq.startX, mq.curX);
+    const y = Math.min(mq.startY, mq.curY);
+    const w = Math.abs(mq.curX - mq.startX);
+    const h = Math.abs(mq.curY - mq.startY);
+    if (w > 4 || h > 4) mq.moved = true;
+    mq.box.setAttribute('x', x.toFixed(1));
+    mq.box.setAttribute('y', y.toFixed(1));
+    mq.box.setAttribute('width', w.toFixed(1));
+    mq.box.setAttribute('height', h.toFixed(1));
+  };
+
+  const finishMarquee = (e) => {
+    const mq = manualMove.marquee;
+    if (!mq) return;
+    manualMove.marquee = null;
+    mq.box.remove();
+    try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+
+    if (!mq.moved) {
+      if (!mq.additive) {
+        clearManualSelection();
+        renderMarkerSVG(res);
+      }
+      return;
+    }
+
+    const bx0 = (Math.min(mq.startX, mq.curX) - padL) / scale;
+    const bx1 = (Math.max(mq.startX, mq.curX) - padL) / scale;
+    const by0 = (Math.min(mq.startY, mq.curY) - padT - selvPx) / scale;
+    const by1 = (Math.max(mq.startY, mq.curY) - padT - selvPx) / scale;
+
+    if (!mq.additive) manualMove.selectedIndices.clear();
+    let lastHit = manualMove.selectedIdx;
+    res.placed.forEach((item, i) => {
+      const { w: rw, h: rh } = getRotatedDims(item.pattern.widthCm, item.pattern.heightCm, item.angle);
+      const px0 = Number(item.xCm) || 0;
+      const py0 = Number(item.yCm) || 0;
+      if (px0 + rw >= bx0 && px0 <= bx1 && py0 + rh >= by0 && py0 <= by1) {
+        manualMove.selectedIndices.add(i);
+        lastHit = i;
+      }
+    });
+    manualMove.selectedIdx = manualMove.selectedIndices.size > 0 ? lastHit : -1;
+    renderMarkerSVG(res);
+  };
+  svg.onpointerup = finishMarquee;
+  svg.onpointercancel = finishMarquee;
+
   svg.querySelectorAll('.placed-piece').forEach(g => {
     const pidx = parseInt(g.dataset.pidx, 10);
 
-    // Interactive Drag-and-Drop in Manual Move Mode
+    // Interactive Drag-and-Drop (Single & Multi-Select Group Move) in Manual Move Mode
     g.addEventListener('pointerdown', (e) => {
       if (!manualMove.active || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
       const item = res.placed[pidx];
       if (!item) return;
-      manualMove.selectedIdx = pidx;
-      const p = item.pattern;
-      const { w: rotW, h: rotH } = getRotatedDims(p.widthCm, p.heightCm, item.angle);
+
+      const isMultiGesture = Boolean(e.shiftKey || e.ctrlKey || e.metaKey || manualMove.multiSelectMode);
+      const wasAlreadySelected = manualMove.selectedIndices.has(pidx);
+
+      if (isMultiGesture) {
+        if (!wasAlreadySelected) {
+          manualMove.selectedIndices.add(pidx);
+          manualMove.selectedIdx = pidx;
+        }
+      } else if (!wasAlreadySelected) {
+        setSingleSelection(pidx);
+      } else {
+        manualMove.selectedIdx = pidx;
+      }
+
+      const activeIndices = getSelectedIndicesList(res);
+      const activeSet = new Set(activeIndices);
+      const gb = getGroupBounds(res, activeIndices);
+      if (!gb) return;
+
       const svgRect = svg.getBoundingClientRect();
       const pxPerUnit = svgRect.width > 0 ? (svgRect.width / svgW) : 1;
 
+      const itemsMeta = activeIndices.map(idx => ({
+        idx,
+        origX: Number(res.placed[idx].xCm) || 0,
+        origY: Number(res.placed[idx].yCm) || 0,
+        el: pieceElByIdx.get(idx) || null
+      }));
+
       manualMove.drag = {
         idx: pidx,
+        activeIndices,
+        activeSet,
+        itemsMeta,
+        toggleOffOnClick: isMultiGesture && wasAlreadySelected,
         startClientX: e.clientX,
         startClientY: e.clientY,
-        origX: Number(item.xCm) || 0,
-        origY: Number(item.yCm) || 0,
-        curX: Number(item.xCm) || 0,
-        curY: Number(item.yCm) || 0,
-        rotW,
-        rotH,
+        groupOrigX: gb.minX,
+        groupOrigY: gb.minY,
+        groupW: gb.w,
+        groupH: gb.h,
+        dxApplied: 0,
+        dyApplied: 0,
         pxPerCmScreen: scale * pxPerUnit,
         prevSnap: snapshotPlaced(res.placed),
         moved: false,
         el: g
       };
-      g.classList.add('cursor-grabbing');
-      svg.appendChild(g); // Bring dragged piece to front
+
+      for (const m of itemsMeta) {
+        if (m.el) {
+          m.el.classList.add('cursor-grabbing');
+          svg.appendChild(m.el); // Bring all dragged pieces to front
+        }
+      }
       try { g.setPointerCapture(e.pointerId); } catch (_) {}
       updateManualMoveUI(res, pairCount);
     });
@@ -1133,16 +1471,33 @@ function renderMarkerSVG(res) {
       const dxCm = (e.clientX - dr.startClientX) / dr.pxPerCmScreen;
       const dyCm = (e.clientY - dr.startClientY) / dr.pxPerCmScreen;
       if (Math.hypot(dxCm, dyCm) > 0.15) dr.moved = true;
-      const snapped = snapDraggedPosition(res, pidx, dr.origX + dxCm, dr.origY + dyCm, dr.rotW, dr.rotH);
-      dr.curX = snapped.x;
-      dr.curY = snapped.y;
-      const txPx = (snapped.x - dr.origX) * scale;
-      const tyPx = (snapped.y - dr.origY) * scale;
-      g.setAttribute('transform', `translate(${txPx.toFixed(2)}, ${tyPx.toFixed(2)})`);
+
+      const snapped = snapDraggedPosition(
+        res,
+        dr.activeSet,
+        dr.groupOrigX + dxCm,
+        dr.groupOrigY + dyCm,
+        dr.groupW,
+        dr.groupH
+      );
+      dr.dxApplied = snapped.x - dr.groupOrigX;
+      dr.dyApplied = snapped.y - dr.groupOrigY;
+
+      const txPx = dr.dxApplied * scale;
+      const tyPx = dr.dyApplied * scale;
+      const tfStr = `translate(${txPx.toFixed(2)}, ${tyPx.toFixed(2)})`;
+      for (const m of dr.itemsMeta) {
+        if (m.el) m.el.setAttribute('transform', tfStr);
+      }
+
       const selLbl = document.getElementById('manual-selected-label');
       if (selLbl) {
-        const it = res.placed[pidx];
-        selLbl.textContent = `Moving: ${it.pattern.id} (${dr.rotW.toFixed(1)}×${dr.rotH.toFixed(1)} cm · ${it.angle}°) @ X=${snapped.x.toFixed(1)}, Y=${snapped.y.toFixed(1)} cm`;
+        if (dr.activeIndices.length > 1) {
+          selLbl.textContent = `Moving ${dr.activeIndices.length} pieces (${dr.groupW.toFixed(1)}×${dr.groupH.toFixed(1)} cm) @ X=${snapped.x.toFixed(1)}, Y=${snapped.y.toFixed(1)} cm`;
+        } else {
+          const it = res.placed[pidx];
+          selLbl.textContent = `Moving: ${it.pattern.id} (${dr.groupW.toFixed(1)}×${dr.groupH.toFixed(1)} cm · ${it.angle}°) @ X=${snapped.x.toFixed(1)}, Y=${snapped.y.toFixed(1)} cm`;
+        }
       }
     });
 
@@ -1150,13 +1505,20 @@ function renderMarkerSVG(res) {
       const dr = manualMove.drag;
       if (!dr || dr.idx !== pidx) return;
       manualMove.drag = null;
-      g.classList.remove('cursor-grabbing');
+      for (const m of dr.itemsMeta) {
+        if (m.el) m.el.classList.remove('cursor-grabbing');
+      }
       try { g.releasePointerCapture(e.pointerId); } catch (_) {}
       if (dr.moved) {
-        res.placed[pidx].xCm = Number(dr.curX.toFixed(2));
-        res.placed[pidx].yCm = Number(dr.curY.toFixed(2));
+        for (const m of dr.itemsMeta) {
+          res.placed[m.idx].xCm = Number(Math.max(0, m.origX + dr.dxApplied).toFixed(2));
+          res.placed[m.idx].yCm = Number(Math.max(0, m.origY + dr.dyApplied).toFixed(2));
+        }
         recomputeAndCommitManualLayout(res, true, dr.prevSnap);
       } else {
+        if (dr.toggleOffOnClick) {
+          toggleSelectionIdx(pidx);
+        }
         renderMarkerSVG(res);
       }
     };

@@ -767,6 +767,10 @@
                 <input id="chk-allow-90" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                 <span>Allow 90° Rotation (non-directional)</span>
               </label>
+              <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none" title="Allow mirroring (left/right reflection) of asymmetric parts during auto-nesting for tighter interlocking">
+                <input id="chk-allow-mirror" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                <span>Allow Mirror Flip (left/right reflection)</span>
+              </label>
               <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none" title="Keep all pieces of the same product clustered close together on multi-product markers">
                 <input id="chk-group-product" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
                 <span>Keep Same-Product Parts Together</span>
@@ -963,8 +967,12 @@
                 <span id="manual-overlap-badge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold text-[11px]">✓ 0 Overlaps</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" id="btn-piece-rot90" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Rotate selected piece +90° (Shortcut: R)">↻ +90°</button>
-                <button type="button" id="btn-piece-rot180" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Flip selected piece 180° (Shortcut: F)">⇄ 180°</button>
+                <button type="button" id="btn-manual-multiselect" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Toggle click-to-add multi-select (or hold Shift/Ctrl + click, or drag a box on empty space)">☑ Multi-Select</button>
+                <button type="button" id="btn-manual-clear-sel" class="hidden px-2 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition" title="Clear selected pieces">Clear Sel</button>
+                <button type="button" id="btn-piece-rot90" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Rotate selected piece(s) +90° (Shortcut: R)">↻ +90°</button>
+                <button type="button" id="btn-piece-rot180" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Flip selected piece(s) 180° (Shortcut: F)">⇄ 180°</button>
+                <button type="button" id="btn-piece-mirror-x" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Mirror selected piece(s) left/right (Shortcut: M)">⮂ Mirror ↔</button>
+                <button type="button" id="btn-piece-mirror-y" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-800 font-semibold transition" title="Mirror selected piece(s) top/bottom">⮃ Mirror ↕</button>
                 <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900 font-semibold cursor-pointer select-none" title="Magnetically snap dragged pieces flush to roll edges and neighbors with exact blade gap">
                   <input id="chk-manual-snap" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
                   <span>Snap Edges</span>
@@ -1346,6 +1354,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261227a"></script>
+  <script type="module" src="js/app.js?v=20261227c"></script>
 </body>
 </html>
