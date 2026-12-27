@@ -16,6 +16,24 @@ export function getTodayDateStr() {
   return `${y}-${m}-${d}`;
 }
 
+function suggestNextVersionName(originalName) {
+  const raw = String(originalName || 'Saved Nest').trim();
+  const match = raw.match(/^(.*?)\s*\(v(\d+)\)\s*$/i);
+  const base = (match ? match[1] : raw).trim() || 'Saved Nest';
+  let maxVer = match ? Math.max(1, parseInt(match[2], 10) || 1) : 1;
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escapedBase}\\s*\\(v(\\d+)\\)$`, 'i');
+  for (const item of (state.savedNests || [])) {
+    const nm = String(item?.name || '').trim();
+    const m = nm.match(re);
+    if (m) {
+      const v = parseInt(m[1], 10) || 1;
+      if (v > maxVer) maxVer = v;
+    }
+  }
+  return `${base} (v${maxVer + 1})`.slice(0, 120);
+}
+
 export function serializeNestResultSnapshot(res, badgeText = null) {
   if (!res || !Array.isArray(res.placed)) return null;
   const resolvedBadge =
@@ -336,7 +354,7 @@ export function openSaveNestModal({ mode = 'create', record = null } = {}) {
   }
 
   if (mode === 'edit' && record) {
-    _modalState = { mode: 'edit', recordId: record.id };
+    _modalState = { mode: 'edit', recordId: record.id, sourceRecord: null };
     if (titleEl) titleEl.textContent = 'Edit Saved Result & Notes';
     if (confirmLbl) confirmLbl.textContent = 'Save Changes';
     if (nameIn) nameIn.value = record.name || '';
@@ -348,13 +366,31 @@ export function openSaveNestModal({ mode = 'create', record = null } = {}) {
       summaryBar.textContent =
         `${r.label || r.groupKey || 'Marker'} · ${(Number(r.markerLengthCm) || 0).toFixed(1)} × ${r.rollWidthCm || 150} cm · ${r.layers || 1} layers · Util ${(Number(r.utilization) || 0).toFixed(1)}%`;
     }
+  } else if (mode === 'version' && record) {
+    const useLive = state.activeSavedNestId === record.id && state.lastResult && Array.isArray(state.lastResult.placed) && state.lastResult.placed.length > 0;
+    const r = useLive ? state.lastResult : record.result;
+    if (!r || !Array.isArray(r.placed) || r.placed.length === 0) {
+      _callbacks.showToast?.('No nesting result available to save as a new version');
+      return;
+    }
+    _modalState = { mode: 'version', recordId: record.id, sourceRecord: useLive ? null : record };
+    if (titleEl) titleEl.textContent = 'Save New Version of Saved Nest';
+    if (confirmLbl) confirmLbl.textContent = 'Save New Version';
+    if (nameIn) nameIn.value = suggestNextVersionName(record.name);
+    if (dateIn) dateIn.value = getTodayDateStr();
+    if (notesIn) notesIn.value = record.notes || '';
+
+    if (summaryBar) {
+      summaryBar.textContent =
+        `New version from "${record.name}" · ${(Number(r.markerLengthCm) || 0).toFixed(1)} × ${r.rollWidthCm || 150} cm · ${r.layers || 1} layers · Util ${(Number(r.utilization) || 0).toFixed(1)}%`;
+    }
   } else {
     const r = state.lastResult;
     if (!r || !Array.isArray(r.placed) || r.placed.length === 0) {
       _callbacks.showToast?.('Run a nesting layout first before saving');
       return;
     }
-    _modalState = { mode: 'create', recordId: null };
+    _modalState = { mode: 'create', recordId: null, sourceRecord: null };
     if (titleEl) titleEl.textContent = 'Save Nesting Result';
     if (confirmLbl) confirmLbl.textContent = 'Save Result';
     const suggestedName = r.label || r.groupKey || 'Nesting Result';
@@ -812,7 +848,17 @@ export function renderSavedNestsView() {
       });
     });
 
-    leftActions.append(btnOpen, btnPrintSheet, btnPrint1to1);
+    const btnNewVer = document.createElement('button');
+    btnNewVer.type = 'button';
+    btnNewVer.className = 'px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center gap-1 transition';
+    btnNewVer.title = 'Save a new version copy of this saved nest';
+    btnNewVer.append(createIcon('copy-plus', 'w-3.5 h-3.5'));
+    const btnNewVerTxt = document.createElement('span');
+    btnNewVerTxt.textContent = 'New Version';
+    btnNewVer.appendChild(btnNewVerTxt);
+    btnNewVer.addEventListener('click', () => openSaveNestModal({ mode: 'version', record }));
+
+    leftActions.append(btnOpen, btnNewVer, btnPrintSheet, btnPrint1to1);
 
     const rightActions = document.createElement('div');
     rightActions.className = 'flex items-center gap-1.5';
@@ -923,8 +969,10 @@ export function initSavedNestsUI(callbacks) {
         renderSavedNestsView();
         _callbacks.showToast?.(`Updated "${updated?.name || name}"`);
       } else {
-        const snapshot = serializeNestResultSnapshot(state.lastResult);
-        if (!snapshot || snapshot.placed.length === 0) {
+        const snapshot = _modalState.mode === 'version' && _modalState.sourceRecord?.result
+          ? structuredClone(_modalState.sourceRecord.result)
+          : serializeNestResultSnapshot(state.lastResult);
+        if (!snapshot || !Array.isArray(snapshot.placed) || snapshot.placed.length === 0) {
           throw new Error('No nesting result available to save.');
         }
         const created = await createSavedNestRecord({
@@ -933,11 +981,17 @@ export function initSavedNestsUI(callbacks) {
           notes,
           result: snapshot,
         });
-        state.activeSavedNestId = created.id;
+        if (_modalState.mode !== 'version' || !_modalState.sourceRecord) {
+          state.activeSavedNestId = created.id;
+        }
         closeSaveNestModal();
         renderActiveSavedBanner();
         renderSavedNestsView();
-        _callbacks.showToast?.(`Saved "${created.name}" (${created.savedDate})`);
+        _callbacks.showToast?.(
+          _modalState.mode === 'version'
+            ? `Saved new version "${created.name}" (${created.savedDate})`
+            : `Saved "${created.name}" (${created.savedDate})`
+        );
       }
     } catch (err) {
       if (errEl) {
@@ -970,6 +1024,11 @@ export function initSavedNestsUI(callbacks) {
     } finally {
       if (btn) btn.disabled = false;
     }
+  });
+
+  document.getElementById('btn-active-saved-save-version')?.addEventListener('click', () => {
+    const active = getActiveSavedNest();
+    if (active) openSaveNestModal({ mode: 'version', record: active });
   });
 
   document.getElementById('btn-active-saved-edit-meta')?.addEventListener('click', () => {
