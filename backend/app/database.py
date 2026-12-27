@@ -146,6 +146,19 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
 
         CREATE INDEX IF NOT EXISTS ix_saved_nests_user_date
             ON saved_nests(user_id, saved_date DESC, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS nest_best_cache (
+            user_id INTEGER NOT NULL,
+            problem_hash TEXT NOT NULL,
+            marker_length_cm REAL NOT NULL,
+            placed_count INTEGER NOT NULL DEFAULT 0,
+            rng_seed INTEGER,
+            sparrow_solution_json TEXT NOT NULL DEFAULT '',
+            result_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, problem_hash),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -924,3 +937,79 @@ def delete_saved_nest(user_id: int, nest_id: str) -> bool:
     conn.commit()
     conn.close()
     return deleted
+
+
+def get_best_nest_cache(user_id: int, problem_hash: str) -> Dict[str, Any] | None:
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        """
+        SELECT problem_hash, marker_length_cm, placed_count, rng_seed,
+               sparrow_solution_json, result_json, updated_at
+        FROM nest_best_cache
+        WHERE user_id = ? AND problem_hash = ?
+        """,
+        (user_id, problem_hash),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    try:
+        parsed_result = json.loads(row["result_json"])
+    except Exception:
+        return None
+    sparrow_sol = None
+    if row["sparrow_solution_json"]:
+        try:
+            sparrow_sol = json.loads(row["sparrow_solution_json"])
+        except Exception:
+            sparrow_sol = None
+    return {
+        "problemHash": row["problem_hash"],
+        "markerLengthCm": float(row["marker_length_cm"]),
+        "placedCount": int(row["placed_count"]),
+        "rngSeed": row["rng_seed"],
+        "sparrowSolution": sparrow_sol,
+        "result": parsed_result,
+        "updatedAt": row["updated_at"],
+    }
+
+
+def upsert_best_nest_cache(
+    user_id: int,
+    problem_hash: str,
+    marker_length_cm: float,
+    placed_count: int,
+    rng_seed: int | None,
+    sparrow_solution: Dict[str, Any] | None,
+    result: Dict[str, Any],
+) -> None:
+    result_str = json.dumps(result, ensure_ascii=False)
+    if len(result_str.encode("utf-8")) > _MAX_SAVED_NEST_JSON_BYTES:
+        return
+    sol_str = json.dumps(sparrow_solution, ensure_ascii=False) if sparrow_solution else ""
+    if len(sol_str.encode("utf-8")) > _MAX_SAVED_NEST_JSON_BYTES:
+        sol_str = ""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO nest_best_cache
+            (user_id, problem_hash, marker_length_cm, placed_count,
+             rng_seed, sparrow_solution_json, result_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            problem_hash,
+            float(marker_length_cm),
+            int(placed_count),
+            int(rng_seed) if rng_seed is not None else None,
+            sol_str,
+            result_str,
+            now_iso,
+        ),
+    )
+    conn.commit()
+    conn.close()

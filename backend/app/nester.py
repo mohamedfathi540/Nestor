@@ -544,6 +544,7 @@ def nest_batch(
     time_limit_sec: int = 15,
     parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
+    user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Unified nesting dispatcher: runs Sparrow (jagua-rs) when available, competes with RectPack on pure rectangles, with automatic Python fallback."""
     rect_res: Optional[Dict[str, Any]] = None
@@ -592,6 +593,7 @@ def nest_batch(
                     time_limit_sec=time_limit_sec,
                     parallel_runs=parallel_runs,
                     cancel_event=cancel_event,
+                    user_id=user_id,
                 )
                 if rect_res is not None:
                     sp_res = snap_compact_rectangular_result(sp_res, spacing_cm)

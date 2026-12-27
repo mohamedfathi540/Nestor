@@ -1,12 +1,15 @@
+import hashlib
 import json
 import logging
 import math
 import os
+import random
 import signal
 import subprocess
 import tempfile
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from typing import Any, Dict, List, Optional, Tuple
@@ -17,6 +20,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
 from .config import get_settings
+from .database import get_best_nest_cache, list_saved_nests, upsert_best_nest_cache
 
 logger = logging.getLogger("nestor.sparrow")
 
@@ -785,11 +789,121 @@ def parse_sparrow_solution(
     }
 
 
+def compute_sparrow_instance_hash(instance_dict: Dict[str, Any]) -> str:
+    """Deterministic SHA-256 fingerprint of a Sparrow strip-packing instance."""
+    canonical = json.dumps(instance_dict, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _expected_piece_signature(item_map: Dict[int, Dict[str, Any]], items: List[Dict[str, Any]]) -> Counter:
+    """Multiset of (pattern_id, round(w,1), round(h,1)) expected in the final unpacked layout."""
+    sig: Counter = Counter()
+    for it in items:
+        meta = item_map.get(int(it["id"]))
+        if not meta:
+            continue
+        dem = int(it.get("demand", 0))
+        bulk = meta.get("bulk_meta")
+        if bulk:
+            src = bulk["source_pattern"]
+            sig[(str(src["id"]), round(float(src["widthCm"]), 1), round(float(src["heightCm"]), 1))] += dem * int(bulk["count"])
+        else:
+            p = meta["pattern"]
+            sig[(str(p["id"]), round(float(p["widthCm"]), 1), round(float(p["heightCm"]), 1))] += dem
+    return sig
+
+
+def _find_best_matching_saved_result(
+    user_id: int,
+    roll_width_cm: float,
+    selvage_cm: float,
+    expected_sig: Counter,
+    expected_count: int,
+) -> Optional[Dict[str, Any]]:
+    """Find the shortest Saved Nesting Result for this user that matches the exact roll & parts."""
+    if not expected_count:
+        return None
+    try:
+        saved_items = list_saved_nests(user_id)
+    except Exception:
+        return None
+
+    best_res: Optional[Dict[str, Any]] = None
+    best_len = float("inf")
+    best_name = ""
+    for rec in saved_items:
+        r = rec.get("result")
+        if not isinstance(r, dict):
+            continue
+        placed = r.get("placed")
+        if not isinstance(placed, list) or len(placed) != expected_count:
+            continue
+        if abs(float(r.get("rollWidthCm") or 0.0) - float(roll_width_cm)) > 0.05:
+            continue
+        if abs(float(r.get("selvageCm") or 0.0) - float(selvage_cm)) > 0.05:
+            continue
+        sig: Counter = Counter()
+        for pl in placed:
+            pat = pl.get("pattern") or {}
+            sig[(str(pat.get("id", "")), round(float(pat.get("widthCm") or 0.0), 1), round(float(pat.get("heightCm") or 0.0), 1))] += 1
+        if sig != expected_sig:
+            continue
+        mlen = float(r.get("markerLengthCm") or 1e9)
+        if mlen > 0.0 and mlen < best_len:
+            best_len = mlen
+            best_res = r
+            best_name = str(rec.get("name") or "Saved")
+
+    if best_res is not None:
+        return {**best_res, "_savedName": best_name}
+    return None
+
+
+def _rehydrate_cached_result(
+    cached_res: Dict[str, Any],
+    *,
+    mode: str,
+    group_key: str,
+    label: str,
+    roll_width_cm: float,
+    usable_w: float,
+    selvage_cm: float,
+    layers: int,
+    sets_summary: str,
+    units_cut: int,
+    unfit_count: int,
+    engine_label: str,
+    rng_seed: Optional[int] = None,
+) -> Dict[str, Any]:
+    marker_len = float(cached_res.get("markerLengthCm") or 0.0)
+    out = {
+        **cached_res,
+        "mode": mode,
+        "groupKey": group_key,
+        "label": label,
+        "rollWidthCm": roll_width_cm,
+        "usableW": usable_w,
+        "selvageCm": selvage_cm,
+        "layers": layers,
+        "totalRollLengthCm": round(marker_len * layers, 2),
+        "setsSummary": sets_summary,
+        "unitsCut": units_cut,
+        "unfitCount": unfit_count,
+        "engine": engine_label,
+    }
+    if rng_seed is not None:
+        out["rngSeed"] = int(rng_seed)
+    out.pop("_savedName", None)
+    return out
+
+
 def run_sparrow_subprocess(
     instance_dict: Dict[str, Any],
     time_limit_sec: int,
     cancel_event: Optional[threading.Event] = None,
     workers: Optional[int] = None,
+    rng_seed: Optional[int] = None,
+    warm_start_solution: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute the compiled Sparrow binary in an isolated temp directory and return its solution JSON."""
     settings = get_settings()
@@ -799,15 +913,21 @@ def run_sparrow_subprocess(
 
     clamped_time = max(2, min(int(settings.SPARROW_MAX_TIME_SEC), int(time_limit_sec)))
     inst_name = str(instance_dict.get("name") or "nestor")
+    effective_seed = int(rng_seed) if rng_seed is not None else random.randint(1, 2_147_483_647)
 
     with tempfile.TemporaryDirectory(prefix="nestor_sparrow_") as tmpdir:
-        in_path = os.path.join(tmpdir, "instance.json")
-        with open(in_path, "w", encoding="utf-8") as fh:
-            json.dump(instance_dict, fh)
+        if warm_start_solution is not None:
+            in_path = os.path.join(tmpdir, "warm_start.json")
+            with open(in_path, "w", encoding="utf-8") as fh:
+                json.dump(warm_start_solution, fh)
+        else:
+            in_path = os.path.join(tmpdir, "instance.json")
+            with open(in_path, "w", encoding="utf-8") as fh:
+                json.dump(instance_dict, fh)
 
         stdout_path = os.path.join(tmpdir, "sparrow_stdout.log")
         stderr_path = os.path.join(tmpdir, "sparrow_stderr.log")
-        cmd = [sparrow_bin, "-i", in_path, "-t", str(clamped_time)]
+        cmd = [sparrow_bin, "-i", in_path, "-t", str(clamped_time), "-s", str(effective_seed)]
         if workers is not None and int(workers) >= 1:
             cmd.extend(["--workers", str(int(workers))])
 
@@ -897,8 +1017,9 @@ def nest_batch_sparrow(
     time_limit_sec: int = 15,
     parallel_runs: int = 1,
     cancel_event: Optional[threading.Event] = None,
+    user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Run continuous-geometry strip packing via Sparrow and return Nestor's result dict."""
+    """Run continuous-geometry strip packing via Sparrow with Warm-Start & Best-Known Learning Memory."""
     ctx = resolve_group_context(
         patterns=patterns,
         order_items=order_items,
@@ -943,13 +1064,33 @@ def nest_batch_sparrow(
             "engine": "Sparrow (jagua-rs Continuous)",
         }
 
+    # Look up learned best-known layout & Sparrow warm-start solution for this exact problem
+    problem_hash = compute_sparrow_instance_hash(instance_dict)
+    cached_entry: Optional[Dict[str, Any]] = None
+    saved_benchmark: Optional[Dict[str, Any]] = None
+    if user_id is not None:
+        try:
+            cached_entry = get_best_nest_cache(user_id, problem_hash)
+        except Exception as exc:
+            logger.warning("Failed to read nest_best_cache: %s", exc)
+        expected_sig = _expected_piece_signature(item_map, instance_dict["items"])
+        expected_count = sum(expected_sig.values())
+        saved_benchmark = _find_best_matching_saved_result(
+            user_id=user_id,
+            roll_width_cm=roll_width_cm,
+            selvage_cm=selvage_cm,
+            expected_sig=expected_sig,
+            expected_count=expected_count,
+        )
+
+    warm_sol = cached_entry.get("sparrowSolution") if cached_entry else None
     cpu_total = os.cpu_count() or 2
     max_safe_workers = max(1, min(3, cpu_total - 1))
     effective_runs = max(1, min(int(parallel_runs or 1), max_safe_workers))
     workers_per_proc = max(1, cpu_total // effective_runs)
 
-    def _parse(sol_data: Dict[str, Any]) -> Dict[str, Any]:
-        return parse_sparrow_solution(
+    def _parse(sol_data: Dict[str, Any], seed_val: int) -> Dict[str, Any]:
+        parsed = parse_sparrow_solution(
             solution_data=sol_data,
             item_map=item_map,
             mode=mode,
@@ -963,59 +1104,153 @@ def nest_batch_sparrow(
             units_cut=ctx["units_cut"],
             unfit_count=ctx["unfit_count"],
         )
+        parsed["rngSeed"] = seed_val
+        return parsed
+
+    def _is_strictly_better(cand: Dict[str, Any], baseline: Optional[Dict[str, Any]]) -> bool:
+        if not cand or not cand.get("placed"):
+            return False
+        if not baseline or not baseline.get("placed"):
+            return True
+        c_cnt = len(cand["placed"])
+        b_cnt = len(baseline["placed"])
+        if c_cnt != b_cnt:
+            return c_cnt > b_cnt
+        return float(cand.get("markerLengthCm") or 1e9) < float(baseline.get("markerLengthCm") or 1e9) - 0.01
+
+    best_parsed: Optional[Dict[str, Any]] = None
+    best_raw_sol: Optional[Dict[str, Any]] = None
+    best_seed: Optional[int] = None
+    best_worker_idx = 1
+    used_warm_start = False
 
     if effective_runs <= 1:
-        solution_data = run_sparrow_subprocess(
-            instance_dict=instance_dict,
-            time_limit_sec=time_limit_sec,
-            cancel_event=cancel_event,
-            workers=workers_per_proc,
-        )
-        return _parse(solution_data)
+        seed = random.randint(1, 2_147_483_647)
+        try:
+            sol_data = run_sparrow_subprocess(
+                instance_dict=instance_dict,
+                time_limit_sec=time_limit_sec,
+                cancel_event=cancel_event,
+                workers=workers_per_proc,
+                rng_seed=seed,
+                warm_start_solution=warm_sol,
+            )
+            used_warm_start = warm_sol is not None
+        except Exception:
+            if warm_sol is None:
+                raise
+            # Fallback to cold start if warm-start JSON fails for any reason
+            sol_data = run_sparrow_subprocess(
+                instance_dict=instance_dict,
+                time_limit_sec=time_limit_sec,
+                cancel_event=cancel_event,
+                workers=workers_per_proc,
+                rng_seed=seed,
+                warm_start_solution=None,
+            )
+            used_warm_start = False
+        best_parsed = _parse(sol_data, seed)
+        best_raw_sol = sol_data
+        best_seed = seed
+    else:
+        first_error: Optional[Exception] = None
 
-    # Run multiple independent Sparrow processes concurrently across CPU cores
-    # and pick the layout with the most placed parts and shortest marker length.
-    best_parsed: Optional[Dict[str, Any]] = None
-    best_worker_idx = 1
-    first_error: Optional[Exception] = None
-
-    def _run_worker(worker_idx: int) -> Tuple[int, Dict[str, Any]]:
-        sol_data = run_sparrow_subprocess(
-            instance_dict=instance_dict,
-            time_limit_sec=time_limit_sec,
-            cancel_event=cancel_event,
-            workers=workers_per_proc,
-        )
-        return worker_idx, _parse(sol_data)
-
-    with ThreadPoolExecutor(max_workers=effective_runs, thread_name_prefix="sparrow") as pool:
-        futures = [pool.submit(_run_worker, i + 1) for i in range(effective_runs)]
-        for fut in as_completed(futures):
+        def _run_worker(worker_idx: int) -> Tuple[int, int, Dict[str, Any], Dict[str, Any], bool]:
+            seed = random.randint(1, 2_147_483_647)
+            use_warm = (worker_idx == 1 and warm_sol is not None)
             try:
-                w_idx, parsed = fut.result()
-                if best_parsed is None:
-                    best_parsed = parsed
-                    best_worker_idx = w_idx
-                else:
-                    c_placed = len(parsed.get("placed") or [])
-                    b_placed = len(best_parsed.get("placed") or [])
-                    if c_placed > b_placed or (
-                        c_placed == b_placed
-                        and c_placed > 0
-                        and float(parsed.get("markerLengthCm") or 1e9)
-                        < float(best_parsed.get("markerLengthCm") or 1e9)
-                    ):
+                sol_data = run_sparrow_subprocess(
+                    instance_dict=instance_dict,
+                    time_limit_sec=time_limit_sec,
+                    cancel_event=cancel_event,
+                    workers=workers_per_proc,
+                    rng_seed=seed,
+                    warm_start_solution=warm_sol if use_warm else None,
+                )
+            except Exception:
+                if not use_warm:
+                    raise
+                use_warm = False
+                sol_data = run_sparrow_subprocess(
+                    instance_dict=instance_dict,
+                    time_limit_sec=time_limit_sec,
+                    cancel_event=cancel_event,
+                    workers=workers_per_proc,
+                    rng_seed=seed,
+                    warm_start_solution=None,
+                )
+            return worker_idx, seed, sol_data, _parse(sol_data, seed), use_warm
+
+        with ThreadPoolExecutor(max_workers=effective_runs, thread_name_prefix="sparrow") as pool:
+            futures = [pool.submit(_run_worker, i + 1) for i in range(effective_runs)]
+            for fut in as_completed(futures):
+                try:
+                    w_idx, seed, raw_sol, parsed, was_warm = fut.result()
+                    if _is_strictly_better(parsed, best_parsed):
                         best_parsed = parsed
+                        best_raw_sol = raw_sol
+                        best_seed = seed
                         best_worker_idx = w_idx
-            except Exception as exc:
-                if first_error is None:
-                    first_error = exc
-                logger.warning("Parallel Sparrow worker failed: %s", exc)
+                        used_warm_start = was_warm
+                except Exception as exc:
+                    if first_error is None:
+                        first_error = exc
+                    logger.warning("Parallel Sparrow worker failed: %s", exc)
 
-    if best_parsed is not None:
-        best_parsed["engine"] = f"Sparrow Parallel ({effective_runs}×{time_limit_sec}s · Seed #{best_worker_idx})"
-        return best_parsed
+        if best_parsed is None:
+            if first_error is not None:
+                raise first_error
+            best_parsed = _parse({"solution": {"layout": {"placed_items": []}}}, 0)
 
-    if first_error is not None:
-        raise first_error
-    return _parse({"solution": {"layout": {"placed_items": []}}})
+    # Compare against learned best-known cache & matching Saved Results (Never-Worse Guarantee)
+    prev_best_res: Optional[Dict[str, Any]] = cached_entry["result"] if cached_entry else None
+    prev_best_source = "Learned Best"
+    if saved_benchmark is not None and _is_strictly_better(saved_benchmark, prev_best_res):
+        prev_best_res = saved_benchmark
+        prev_best_source = f"Saved: {saved_benchmark.get('_savedName') or 'Benchmark'}"
+
+    if best_parsed and best_parsed.get("placed"):
+        if _is_strictly_better(best_parsed, prev_best_res):
+            # Learned a new record! Persist to nest_best_cache for future warm-starts
+            if user_id is not None:
+                try:
+                    upsert_best_nest_cache(
+                        user_id=user_id,
+                        problem_hash=problem_hash,
+                        marker_length_cm=float(best_parsed["markerLengthCm"]),
+                        placed_count=len(best_parsed["placed"]),
+                        rng_seed=best_seed,
+                        sparrow_solution=best_raw_sol,
+                        result=best_parsed,
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to save nest_best_cache: %s", exc)
+            if prev_best_res is not None:
+                best_parsed["engine"] = (
+                    f"★ New Record (Warm-Start · Seed #{best_worker_idx})"
+                    if used_warm_start
+                    else f"★ New Record (Seed #{best_worker_idx})"
+                )
+            elif effective_runs > 1:
+                best_parsed["engine"] = f"Sparrow Parallel ({effective_runs}×{time_limit_sec}s · Seed #{best_worker_idx})"
+            return best_parsed
+
+        # Previous learned or saved layout is strictly better or equal -> return it!
+        if prev_best_res is not None:
+            return _rehydrate_cached_result(
+                prev_best_res,
+                mode=mode,
+                group_key=group_key,
+                label=ctx["label"],
+                roll_width_cm=roll_width_cm,
+                usable_w=ctx["usable_w"],
+                selvage_cm=selvage_cm,
+                layers=ctx["layers"],
+                sets_summary=ctx["sets_summary"],
+                units_cut=ctx["units_cut"],
+                unfit_count=ctx["unfit_count"],
+                engine_label=f"★ {prev_best_source} ({float(prev_best_res['markerLengthCm']):.1f} cm)",
+                rng_seed=cached_entry.get("rngSeed") if cached_entry else None,
+            )
+
+    return best_parsed
