@@ -1137,15 +1137,15 @@ function renderMarkerSVG(res) {
   svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
 
   const isDark = document.documentElement.classList.contains('dark');
-  const rollBg = isDark ? '#172235' : '#f1f5f9';
-  const rollStroke = isDark ? '#64748b' : '#334155';
-  const selvFill = isDark ? '#26354d' : '#cbd5e1';
-  const selvLine = isDark ? '#64748b' : '#64748b';
-  const axisColor = isDark ? '#cbd5e1' : '#1e293b';
-  const labelPrimary = isDark ? '#f8fafc' : '#090d16';
-  const labelSecondary = isDark ? '#cbd5e1' : '#334155';
-  const gridMinor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
-  const gridMajor = isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(15, 23, 42, 0.20)';
+  const rollBg = isDark ? '#1c1c1c' : '#f1f5f9';
+  const rollStroke = isDark ? '#525252' : '#334155';
+  const selvFill = isDark ? '#2b2b2b' : '#cbd5e1';
+  const selvLine = isDark ? '#525252' : '#64748b';
+  const axisColor = isDark ? '#d4d4d4' : '#1e293b';
+  const labelPrimary = isDark ? '#fafafa' : '#090d16';
+  const labelSecondary = isDark ? '#d4d4d4' : '#334155';
+  const gridMinor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+  const gridMajor = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.20)';
 
   const selvPx = res.selvageCm * scale;
   let html = `<rect x="${padL}" y="${padT}" width="${rollWpx}" height="${rollHpx}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.5" rx="3"/>`;

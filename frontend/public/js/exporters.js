@@ -311,16 +311,16 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
   const svgH = padT + rollHpx + padB;
   const selvPx = selvCm * scale;
 
-  const canvasBg = darkMode ? '#0d1424' : '#ffffff';
-  const rollBg = darkMode ? '#172235' : '#f1f5f9';
-  const rollStroke = darkMode ? '#64748b' : '#334155';
-  const selvFill = darkMode ? '#26354d' : '#cbd5e1';
-  const selvLine = darkMode ? '#64748b' : '#64748b';
-  const axisText = darkMode ? '#cbd5e1' : '#1e293b';
-  const pieceText = darkMode ? '#f8fafc' : '#090d16';
+  const canvasBg = darkMode ? '#111111' : '#ffffff';
+  const rollBg = darkMode ? '#1c1c1c' : '#f1f5f9';
+  const rollStroke = darkMode ? '#525252' : '#334155';
+  const selvFill = darkMode ? '#2b2b2b' : '#cbd5e1';
+  const selvLine = darkMode ? '#525252' : '#64748b';
+  const axisText = darkMode ? '#d4d4d4' : '#1e293b';
+  const pieceText = darkMode ? '#fafafa' : '#090d16';
   const fillOpacity = darkMode ? '0.32' : '0.24';
-  const gridMinor = darkMode ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.08)';
-  const gridMajor = darkMode ? 'rgba(148, 163, 184, 0.30)' : 'rgba(15, 23, 42, 0.22)';
+  const gridMinor = darkMode ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.08)';
+  const gridMajor = darkMode ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.22)';
 
   let body = `<rect x="0" y="0" width="${svgW.toFixed(1)}" height="${svgH.toFixed(1)}" fill="${canvasBg}"/>`;
   body += `<rect x="${padL}" y="${padT}" width="${rollWpx.toFixed(1)}" height="${rollHpx.toFixed(1)}" fill="${rollBg}" stroke="${rollStroke}" stroke-width="1.4" rx="3"/>`;

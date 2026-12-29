@@ -206,123 +206,148 @@ html:not(.dark) #marker-svg {
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14) !important;
 }
 
-/* ==================== DARK MODE ==================== */
+/* ==================== DARK MODE (NEUTRAL BLACK & CHARCOAL ELEVATIONS) ==================== */
 html.dark {
   color-scheme: dark;
 }
 
+/* Level 0: Page Canvas */
 html.dark body {
-  background-color: #090e1a !important;
-  color: #f1f5f9 !important;
+  background-color: #0a0a0a !important;
+  color: #f5f5f5 !important;
 }
 
+/* Level 1: Top Header & Primary Window Cards */
 html.dark header,
 html.dark .bg-white,
 html.dark .bg-white\/85,
 html.dark .bg-white\/90 {
-  background-color: #111827 !important;
+  background-color: #171717 !important;
 }
 
 html.dark header {
-  border-color: #263244 !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  border-color: #2c2c2c !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 html.dark .shadow-sm {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5) !important;
 }
 
+html.dark .shadow-xl,
+html.dark .shadow-2xl {
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Modal Backdrops */
+html.dark .bg-slate-900\/50,
+html.dark .bg-slate-900\/60 {
+  background-color: rgba(0, 0, 0, 0.75) !important;
+}
+
+/* Level 2: Nested Sub-Panels & Recessed Trays inside Cards */
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/80 {
-  background-color: #1a2436 !important;
+  background-color: #202020 !important;
 }
 
+/* Level 0.5: Deep Recessed Wells */
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/70 {
-  background-color: #0d1424 !important;
+  background-color: #111111 !important;
 }
 
+/* Level 3: Elevated Pills, Badges & Interactive Surfaces */
 html.dark .bg-slate-200,
 html.dark .bg-slate-200\/80 {
-  background-color: #283548 !important;
+  background-color: #2b2b2b !important;
+}
+
+html.dark .bg-slate-800 {
+  background-color: #222222 !important;
+}
+
+html.dark .bg-slate-900 {
+  background-color: #121212 !important;
 }
 
 /* Ensure dark-surface buttons (bg-slate-900) stay clearly visible on dark cards */
 html.dark button.bg-slate-900,
 html.dark a.bg-slate-900 {
-  background-color: #26354d !important;
-  color: #f8fafc !important;
-  border: 1px solid #475569 !important;
+  background-color: #2a2a2a !important;
+  color: #fafafa !important;
+  border: 1px solid #444444 !important;
 }
 
 html.dark button.bg-slate-900:hover,
 html.dark a.bg-slate-900:hover {
-  background-color: #334663 !important;
+  background-color: #383838 !important;
 }
 
 /* Toast notification contrast in dark mode */
 html.dark #toast {
-  background-color: #1e293b !important;
-  color: #f8fafc !important;
-  border: 1px solid #475569 !important;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55) !important;
+  background-color: #242424 !important;
+  color: #fafafa !important;
+  border: 1px solid #444444 !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75) !important;
 }
 
+/* Crisp Neutral Elevation Borders */
 html.dark .border-slate-100 {
-  border-color: #222e42 !important;
+  border-color: #262626 !important;
 }
 
 html.dark .border-slate-200,
 html.dark .border-slate-200\/70,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-200\/90 {
-  border-color: #2c3a50 !important;
+  border-color: #303030 !important;
 }
 
 html.dark .border-slate-300,
 html.dark .border-slate-300\/80 {
-  border-color: #3f5069 !important;
+  border-color: #444444 !important;
 }
 
 html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #222e42 !important;
+  border-color: #262626 !important;
 }
 
-/* High-legibility dark mode typography */
+/* High-legibility neutral dark mode typography */
 html.dark .text-slate-900 {
-  color: #f8fafc !important;
+  color: #fafafa !important;
 }
 
 html.dark .text-slate-800 {
-  color: #e6edf6 !important;
+  color: #e5e5e5 !important;
 }
 
 html.dark .text-slate-700 {
-  color: #d1dce8 !important;
+  color: #d4d4d4 !important;
 }
 
 html.dark .text-slate-600 {
-  color: #b0c0d4 !important;
+  color: #b5b5b5 !important;
 }
 
 html.dark .text-slate-500 {
-  color: #9fb0c7 !important;
+  color: #9e9e9e !important;
 }
 
 html.dark .text-slate-400 {
-  color: #8596ad !important;
+  color: #858585 !important;
 }
 
-/* Form controls in dark mode (prevent focus:bg-white glare!) */
+/* Form controls in dark mode (recessed near-black, prevent focus:bg-white glare!) */
 html.dark input:not([type="checkbox"]):not([type="range"]),
 html.dark select,
 html.dark textarea,
 html.dark .focus\:bg-white:focus {
-  background-color: #0d1424 !important;
-  color: #f1f5f9 !important;
-  border-color: #3b4c66 !important;
+  background-color: #111111 !important;
+  color: #f5f5f5 !important;
+  border-color: #3d3d3d !important;
 }
 
 html.dark input:not([type="checkbox"]):not([type="range"]):focus,
@@ -333,13 +358,13 @@ html.dark textarea:focus {
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #7587a0 !important;
+  color: #737373 !important;
   opacity: 1;
 }
 
 html.dark input[readonly] {
-  background-color: #182234 !important;
-  color: #9fb0c7 !important;
+  background-color: #1b1b1b !important;
+  color: #a3a3a3 !important;
 }
 
 html.dark input[type="date"]::-webkit-calendar-picker-indicator {
@@ -349,19 +374,19 @@ html.dark input[type="date"]::-webkit-calendar-picker-indicator {
 /* Hover states in dark mode */
 html.dark .hover\:bg-slate-50:hover,
 html.dark .hover\:bg-slate-100:hover {
-  background-color: #223047 !important;
+  background-color: #292929 !important;
 }
 
 html.dark .hover\:bg-slate-200:hover,
 html.dark .hover\:bg-slate-200\/70:hover {
-  background-color: #33445e !important;
+  background-color: #363636 !important;
 }
 
 html.dark .hover\:text-slate-900:hover,
 html.dark .hover\:text-slate-800:hover,
 html.dark .hover\:text-slate-700:hover,
 html.dark .hover\:text-slate-600:hover {
-  color: #f8fafc !important;
+  color: #fafafa !important;
 }
 
 html.dark .tab-btn.active {
@@ -376,14 +401,14 @@ html.dark .mode-btn.active {
 }
 
 html.dark .fabric-pill:not(.active) {
-  background-color: #1a2436 !important;
-  color: #e2e8f0 !important;
-  border-color: #364761 !important;
+  background-color: #202020 !important;
+  color: #e5e5e5 !important;
+  border-color: #3b3b3b !important;
 }
 
 html.dark .fabric-pill:not(.active):hover {
-  background-color: #25344d !important;
-  border-color: #4f6587 !important;
+  background-color: #2c2c2c !important;
+  border-color: #525252 !important;
 }
 
 /* Blue tinted surfaces & borders */
@@ -581,36 +606,36 @@ html.dark .hover\:text-amber-950:hover {
 
 /* Marker SVG & Preview Containers */
 html.dark #marker-svg {
-  background-color: #0d1424 !important;
-  border-color: #2f3f58 !important;
+  background-color: #111111 !important;
+  border-color: #363636 !important;
 }
 
 html.dark .part-preview-box {
-  background-color: #0d1424 !important;
-  border-color: #263348 !important;
+  background-color: #111111 !important;
+  border-color: #2e2e2e !important;
 }
 
 html.dark .part-dim-badge {
-  background-color: rgba(15, 23, 42, 0.92) !important;
-  color: #e2e8f0 !important;
-  border-color: #3f5069 !important;
+  background-color: rgba(20, 20, 20, 0.92) !important;
+  color: #e5e5e5 !important;
+  border-color: #444444 !important;
 }
 
 html.dark .checkerboard {
-  background-color: #0d1424 !important;
+  background-color: #111111 !important;
   background-image:
-    linear-gradient(45deg, #1b263b 25%, transparent 25%),
-    linear-gradient(-45deg, #1b263b 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #1b263b 75%),
-    linear-gradient(-45deg, transparent 75%, #1b263b 75%) !important;
+    linear-gradient(45deg, #1f1f1f 25%, transparent 25%),
+    linear-gradient(-45deg, #1f1f1f 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1f1f1f 75%),
+    linear-gradient(-45deg, transparent 75%, #1f1f1f 75%) !important;
 }
 
 html.dark ::-webkit-scrollbar-thumb {
-  background: #334155 !important;
+  background: #3a3a3a !important;
 }
 
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569 !important;
+  background: #525252 !important;
 }
 
 @media print {
