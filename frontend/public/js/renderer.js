@@ -3,7 +3,7 @@ import {
   getOrderItem, createDefaultOrderItem, calcItemLayers, applyBestMatchedLayers, getUniqueFabrics, getMaterialObj, isProductPinned, togglePinProduct,
   getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory, getProductColor
 } from './state.js?v=20261219a';
-import { nestBatch, transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
+import { nestBatch, transformPoly, getRotatedDims, polyToSmoothSvgPath, buildDirectionMarkSvg } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
@@ -82,6 +82,10 @@ export function rotatePattern90(patternId) {
   p.widthCm = p.heightCm;
   p.heightCm = prevW;
   p.orientation = p.orientation === 'vertical' ? 'horizontal' : 'vertical';
+  const rotDirMap = { up: 'right', right: 'down', down: 'left', left: 'up' };
+  if (p.directionMark && rotDirMap[p.directionMark]) {
+    p.directionMark = rotDirMap[p.directionMark];
+  }
   saveState();
   renderPatternLibrary();
   runAndRenderNesting();
@@ -1254,6 +1258,18 @@ function renderMarkerSVG(res) {
 
     html += `<g class="placed-piece ${cursorCls}" data-pidx="${idx}">`;
     html += `<path d="${d}" fill="${isOverlapping ? '#ef4444' : prodColor}" fill-opacity="${isOverlapping ? '0.35' : (isDark ? '0.32' : '0.24')}" stroke="${strokeCol}" stroke-width="${strokeW}"${isSelected ? ' stroke-dasharray="5 3"' : ''}/>`;
+    if (p.directionMark) {
+      html += buildDirectionMarkSvg(
+        p.directionMark,
+        ox,
+        oy,
+        p.widthCm * scale,
+        p.heightCm * scale,
+        item.angle,
+        Boolean(item.mirror),
+        { color: isDark ? '#fbbf24' : '#dc2626' }
+      );
+    }
 
     // Rotate text -90° along tall narrow vertical strips so every piece gets a clear label
     const showLabels = state.userSettings?.showMarkerLabels !== false;
@@ -1774,7 +1790,10 @@ function buildPartSvg(p, svgW = 164, svgH = 116, pad = 12) {
     1
   );
   const safeColor = escapeHtml(p.color || '#2563eb');
-  return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[${svgW}px] h-[${svgH}px] block"><path d="${d}" fill="${safeColor}" fill-opacity="0.22" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  const dirMarkSvg = p.directionMark
+    ? buildDirectionMarkSvg(p.directionMark, ox, oy, boxW, boxH, 0, false, { color: '#dc2626' })
+    : '';
+  return `<svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full max-w-[${svgW}px] h-[${svgH}px] block"><path d="${d}" fill="${safeColor}" fill-opacity="0.22" stroke="${safeColor}" stroke-width="1.8" stroke-linejoin="round"/>${dirMarkSvg}</svg>`;
 }
 
 let savedLibraryScrollY = null;
@@ -2568,6 +2587,13 @@ export function renderPatternLibrary() {
             <option value="horizontal" ${p.orientation === 'horizontal' ? 'selected' : ''}>↔ Horizontal</option>
             <option value="vertical" ${p.orientation === 'vertical' ? 'selected' : ''}>↕ Vertical</option>
           </select>
+          <select data-edit-dirmark="${safeId}" title="Handle / Direction mark drawn on the part so the cutting operator knows which edge is the handle/top" class="rounded-md border ${p.directionMark ? 'border-rose-300 bg-rose-50 text-rose-700 font-semibold' : 'border-slate-200 bg-white text-slate-600'} px-1.5 py-0.5 text-[11px]">
+            <option value="" ${!p.directionMark ? 'selected' : ''}>Direction: None</option>
+            <option value="up" ${p.directionMark === 'up' ? 'selected' : ''}>↑ Handle Up</option>
+            <option value="down" ${p.directionMark === 'down' ? 'selected' : ''}>↓ Handle Down</option>
+            <option value="right" ${p.directionMark === 'right' ? 'selected' : ''}>→ Handle Right</option>
+            <option value="left" ${p.directionMark === 'left' ? 'selected' : ''}>← Handle Left</option>
+          </select>
           <div class="flex items-center gap-2">
             <label class="flex items-center gap-1 text-slate-700 cursor-pointer whitespace-nowrap" title="Allow 180° flip when fabric permits">
               <input type="checkbox" ${p.allow180 ? 'checked' : ''} data-edit-180="${safeId}" class="rounded border-slate-300 text-blue-600">
@@ -2798,6 +2824,23 @@ export function renderPatternLibrary() {
   grid.querySelectorAll('[data-edit-orient]').forEach(el => el.addEventListener('change', () => {
     const p = state.patterns.find(x => x.id === el.dataset.editOrient);
     if (p) { p.orientation = el.value; saveState(); runAndRenderNesting(); }
+  }));
+  grid.querySelectorAll('[data-edit-dirmark]').forEach(el => el.addEventListener('change', () => {
+    const p = state.patterns.find(x => x.id === el.dataset.editDirmark);
+    if (p) {
+      p.directionMark = ['up', 'down', 'left', 'right'].includes(el.value) ? el.value : '';
+      saveState();
+      renderPatternLibrary();
+      if (state.lastResult) {
+        const badge = document.getElementById('marker-engine-badge')?.textContent || null;
+        // Update matching placed items in current result immediately
+        (state.lastResult.placed || []).forEach(it => {
+          if (it.pattern && it.pattern.id === p.id) it.pattern.directionMark = p.directionMark;
+        });
+        renderNestingResult(state.lastResult, badge, { keepManualHistory: true });
+      }
+      showToast(p.directionMark ? `Set handle direction mark (${p.directionMark}) on "${p.name}"` : `Cleared direction mark on "${p.name}"`);
+    }
   }));
   grid.querySelectorAll('[data-edit-180]').forEach(el => el.addEventListener('change', () => {
     const p = state.patterns.find(x => x.id === el.dataset.edit180);

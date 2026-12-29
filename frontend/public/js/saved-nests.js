@@ -99,6 +99,7 @@ export function serializeNestResultSnapshot(res, badgeText = null) {
           orientation: p.orientation === 'vertical' ? 'vertical' : 'horizontal',
           allow180: p.allow180 !== false,
           pairOpposite: Boolean(p.pairOpposite),
+          directionMark: ['up', 'down', 'left', 'right'].includes(p.directionMark) ? p.directionMark : '',
           color: typeof p.color === 'string' ? p.color : '#2563eb',
           poly: Array.isArray(p.poly) && p.poly.length >= 3
             ? p.poly.map((pt) => [Number(pt?.[0]) || 0, Number(pt?.[1]) || 0])
@@ -123,6 +124,7 @@ export function hydrateSavedNestResult(raw) {
             ...it.pattern,
             widthCm: Number(it.pattern.widthCm) || 10,
             heightCm: Number(it.pattern.heightCm) || 10,
+            directionMark: ['up', 'down', 'left', 'right'].includes(it.pattern.directionMark) ? it.pattern.directionMark : '',
             poly: Array.isArray(it.pattern.poly) && it.pattern.poly.length >= 3
               ? it.pattern.poly
               : [[0, 0], [1, 0], [1, 1], [0, 1]],

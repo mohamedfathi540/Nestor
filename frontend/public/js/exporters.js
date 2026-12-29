@@ -1,5 +1,5 @@
 import { state, getProductColor } from './state.js?v=20261219a';
-import { transformPoly, getRotatedDims, polyToSmoothSvgPath } from './nesting-engine.js?v=20261219a';
+import { transformPoly, getRotatedDims, polyToSmoothSvgPath, getDirectionMarkArrow, buildDirectionMarkSvg } from './nesting-engine.js?v=20261219a';
 import { calculateWeightCost } from './cost-calculator.js?v=20261215l';
 
 export function downloadBlob(content, filename, mime) {
@@ -150,6 +150,9 @@ function buildMarkerSVG1to1(r, meta = null) {
 
     body += `<g>\n`;
     body += `  <path d="${d}" fill="none" stroke="#2563eb" stroke-width="0.15" stroke-linejoin="round"/>\n`;
+    if (p.directionMark) {
+      body += `  ${buildDirectionMarkSvg(p.directionMark, ox + item.xCm, oy + item.yCm + selvCm, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror), { color: '#dc2626', strokeWidth: 0.22 })}\n`;
+    }
 
     // Rotate text -90° along tall narrow vertical strips to match preview
     const rotateLabel = rotH > rotW * 1.65 && rotH > 8;
@@ -362,6 +365,18 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
     );
     const col = getSafeColor(p.product ? getProductColor(p.product, previewProducts) : p.color);
     body += `<path d="${d}" fill="${col}" fill-opacity="${fillOpacity}" stroke="${col}" stroke-width="1.4" stroke-linejoin="round"/>`;
+    if (p.directionMark) {
+      body += buildDirectionMarkSvg(
+        p.directionMark,
+        padL + item.xCm * scale,
+        padT + (item.yCm + selvCm) * scale,
+        p.widthCm * scale,
+        p.heightCm * scale,
+        item.angle,
+        Boolean(item.mirror),
+        { color: darkMode ? '#fbbf24' : '#dc2626' }
+      );
+    }
 
     if (showLabels) {
       const cx = padL + (item.xCm + rotW / 2) * scale;
@@ -597,6 +612,15 @@ export function exportDXF(showToast) {
     const pts = transformPoly(item.pattern.poly, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror))
       .map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]);
     addPoly(pts, item.pattern.id);
+    if (item.pattern.directionMark) {
+      const arr = getDirectionMarkArrow(item.pattern.directionMark, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror));
+      if (arr) {
+        const ox = item.xCm;
+        const oy = item.yCm + r.selvageCm;
+        addPoly([[ox + arr.x1, oy + arr.y1], [ox + arr.x2, oy + arr.y2]], 'DIRECTION_MARK');
+        addPoly([[ox + arr.x2, oy + arr.y2], [ox + arr.wing1[0], oy + arr.wing1[1]], [ox + arr.wing2[0], oy + arr.wing2[1]]], 'DIRECTION_MARK');
+      }
+    }
   }
   lines.push('0', 'ENDSEC', '0', 'EOF');
   downloadBlob(
@@ -1131,6 +1155,7 @@ function buildSinglePartSVG1to1(part) {
   <text x="${padX.toFixed(2)}" y="1.40" font-family="Inter, Arial, sans-serif" font-size="0.38" fill="#475569">${fabricText}</text>
   <rect x="${offsetX.toFixed(3)}" y="${padTop.toFixed(3)}" width="${wCm.toFixed(3)}" height="${hCm.toFixed(3)}" fill="none" stroke="#cbd5e1" stroke-width="0.05" stroke-dasharray="0.25 0.25"/>
   <path d="${d}" fill="none" stroke="#0f172a" stroke-width="0.12" stroke-linejoin="round" stroke-linecap="round"/>
+  ${part.directionMark ? buildDirectionMarkSvg(part.directionMark, offsetX, padTop, wCm, hCm, 0, false, { color: '#dc2626', strokeWidth: 0.18 }) : ''}
   <g>
     <rect x="${barX.toFixed(2)}" y="${barY.toFixed(2)}" width="5" height="0.45" fill="none" stroke="#0f172a" stroke-width="0.06"/>
     ${ticks}
@@ -1344,6 +1369,9 @@ function buildWholeProductUnitSVG1to1(productName) {
 
     body += `<g>\n`;
     body += `  <path d="${d}" fill="#eff6ff" fill-opacity="0.45" stroke="#2563eb" stroke-width="0.16" stroke-linejoin="round"/>\n`;
+    if (item.part.directionMark) {
+      body += `  ${buildDirectionMarkSvg(item.part.directionMark, ox, oy, item.wCm, item.hCm, 0, false, { color: '#dc2626', strokeWidth: 0.22 })}\n`;
+    }
     const rotateLabel = item.hCm > item.wCm * 1.65 && item.hCm > 8;
     const availW = rotateLabel ? item.hCm : item.wCm;
     const availH = rotateLabel ? item.wCm : item.hCm;
@@ -1420,6 +1448,13 @@ export function exportWholeProductUnitDXF1to1(productName, showToast) {
     const worldPts = item.pts.map(([x, y]) => [item.xCm + x, item.yCm + y]);
     const layer = sanitizeFilename(item.part.id || `PART_${item.partNo}`, 'PART');
     addPoly(worldPts, layer);
+    if (item.part.directionMark) {
+      const arr = getDirectionMarkArrow(item.part.directionMark, item.wCm, item.hCm, 0, false);
+      if (arr) {
+        addPoly([[item.xCm + arr.x1, item.yCm + arr.y1], [item.xCm + arr.x2, item.yCm + arr.y2]], 'DIRECTION_MARK');
+        addPoly([[item.xCm + arr.x2, item.yCm + arr.y2], [item.xCm + arr.wing1[0], item.yCm + arr.wing1[1]], [item.xCm + arr.wing2[0], item.yCm + arr.wing2[1]]], 'DIRECTION_MARK');
+      }
+    }
     const copyTag = item.qty > 1 ? ` (${item.copyNo}/${item.qty})` : '';
     addText(item.xCm + 1.0, item.yCm + Math.min(item.hCm / 2, 4.0), 10, `${item.part.name || item.part.id}${copyTag} ${item.wCm}x${item.hCm}cm`, 'LABELS');
   }

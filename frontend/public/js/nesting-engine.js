@@ -167,6 +167,102 @@ export function transformPoly(poly, w, h, angleDeg, mirror = false) {
 }
 
 /**
+ * Transform a part's handle/direction mark ('up'|'down'|'left'|'right') through the exact
+ * same mirror + rotation math as transformPoly(), returning local arrow coordinates inside
+ * [0..rotW] x [0..rotH] so the cutting man always sees the true handle direction.
+ */
+export function getDirectionMarkArrow(directionMark, w, h, angleDeg = 0, mirror = false) {
+  const dir = String(directionMark || '').toLowerCase();
+  if (!['up', 'down', 'left', 'right'].includes(dir)) return null;
+
+  // Local normalized arrow positioned cleanly near the marked edge (avoids covering center text)
+  let pTail, pTip;
+  if (dir === 'up') {
+    pTail = [0.5, 0.30];
+    pTip = [0.5, 0.06];
+  } else if (dir === 'down') {
+    pTail = [0.5, 0.70];
+    pTip = [0.5, 0.94];
+  } else if (dir === 'right') {
+    pTail = [0.70, 0.5];
+    pTip = [0.94, 0.5];
+  } else {
+    pTail = [0.30, 0.5];
+    pTip = [0.06, 0.5];
+  }
+
+  const mapPt = ([nx, ny]) => {
+    const mx = mirror ? (1 - nx) : nx;
+    const my = ny;
+    const norm = ((Number(angleDeg) || 0) % 360 + 360) % 360;
+    if (Math.abs(norm) < 1e-6 || Math.abs(norm - 360) < 1e-6) return [mx * w, my * h];
+    if (Math.abs(norm - 90) < 1e-6) return [(1 - my) * h, mx * w];
+    if (Math.abs(norm - 180) < 1e-6) return [(1 - mx) * w, (1 - my) * h];
+    if (Math.abs(norm - 270) < 1e-6) return [my * h, (1 - mx) * w];
+    const rad = (norm * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const corners = [[0, 0], [w, 0], [w, h], [0, h]].map(([cx, cy]) => [cx * c - cy * s, cx * s + cy * c]);
+    const minX = Math.min(...corners.map(pt => pt[0]));
+    const minY = Math.min(...corners.map(pt => pt[1]));
+    const x = mx * w;
+    const y = my * h;
+    return [x * c - y * s - minX, x * s + y * c - minY];
+  };
+
+  const [x1, y1] = mapPt(pTail);
+  const [x2, y2] = mapPt(pTip);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-5) return null;
+
+  const ux = dx / len;
+  const uy = dy / len;
+  // Perpendicular unit vector
+  const px = -uy;
+  const py = ux;
+  const headLen = Math.min(len * 0.45, Math.max(len * 0.28, Math.min(w, h) * 0.14));
+  const headHalfW = headLen * 0.65;
+  const bx = x2 - ux * headLen;
+  const by = y2 - uy * headLen;
+
+  return {
+    x1,
+    y1,
+    x2,
+    y2,
+    wing1: [bx + px * headHalfW, by + py * headHalfW],
+    wing2: [bx - px * headHalfW, by - py * headHalfW],
+    len,
+  };
+}
+
+export function buildDirectionMarkSvg(directionMark, ox, oy, w, h, angleDeg = 0, mirror = false, opts = {}) {
+  const arrow = getDirectionMarkArrow(directionMark, w, h, angleDeg, mirror);
+  if (!arrow) return '';
+  const color = opts.color || '#dc2626';
+  const strokeW = opts.strokeWidth || Math.max(1.2, Math.min(2.6, arrow.len * 0.14));
+  const x1 = (ox + arrow.x1).toFixed(2);
+  const y1 = (oy + arrow.y1).toFixed(2);
+  const x2 = (ox + arrow.x2).toFixed(2);
+  const y2 = (oy + arrow.y2).toFixed(2);
+  const w1x = (ox + arrow.wing1[0]).toFixed(2);
+  const w1y = (oy + arrow.wing1[1]).toFixed(2);
+  const w2x = (ox + arrow.wing2[0]).toFixed(2);
+  const w2y = (oy + arrow.wing2[1]).toFixed(2);
+  const dotR = (strokeW * 0.95).toFixed(2);
+
+  return (
+    `<g class="dir-mark" pointer-events="none">` +
+    `<circle cx="${x1}" cy="${y1}" r="${dotR}" fill="${color}"/>` +
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${strokeW.toFixed(2)}" stroke-linecap="round"/>` +
+    `<polygon points="${x2},${y2} ${w1x},${w1y} ${w2x},${w2y}" fill="${color}"/>` +
+    `</g>`
+  );
+}
+
+/**
  * Pure-JS exact scanline polygon rasterizer with exact Euclidean disk spacing dilation.
  * Eliminates HTML5 canvas anti-aliasing halo bloat so parts can nest down to exact spacingCm.
  */

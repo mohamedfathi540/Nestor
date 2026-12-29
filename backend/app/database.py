@@ -76,6 +76,7 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             orientation TEXT NOT NULL DEFAULT 'horizontal',
             allow_180 INTEGER NOT NULL DEFAULT 1,
             pair_opposite INTEGER NOT NULL DEFAULT 0,
+            direction_mark TEXT NOT NULL DEFAULT '',
             color TEXT NOT NULL DEFAULT '#2563eb',
             poly_json TEXT NOT NULL,
             PRIMARY KEY (user_id, id),
@@ -459,6 +460,8 @@ def init_db() -> None:
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_together INTEGER NOT NULL DEFAULT 0")
         if "bulk_blocks" not in _table_columns(cur, "order_items"):
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
+        if "direction_mark" not in _table_columns(cur, "patterns"):
+            cur.execute("ALTER TABLE patterns ADD COLUMN direction_mark TEXT NOT NULL DEFAULT ''")
         conn.commit()
     else:
         _create_user_scoped_data_tables(cur)
@@ -467,6 +470,8 @@ def init_db() -> None:
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_together INTEGER NOT NULL DEFAULT 0")
         if "bulk_blocks" not in _table_columns(cur, "order_items"):
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
+        if "direction_mark" not in _table_columns(cur, "patterns"):
+            cur.execute("ALTER TABLE patterns ADD COLUMN direction_mark TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
     conn.close()
@@ -516,6 +521,11 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
             "orientation": r["orientation"],
             "allow180": bool(r["allow_180"]),
             "pairOpposite": bool(r["pair_opposite"]) if "pair_opposite" in r.keys() else False,
+            "directionMark": (
+                str(r["direction_mark"])
+                if ("direction_mark" in r.keys() and r["direction_mark"] in ("up", "down", "left", "right"))
+                else ""
+            ),
             "color": r["color"],
             "poly": json.loads(r["poly_json"]),
         }
@@ -640,8 +650,8 @@ def save_full_state(
             """
             INSERT OR REPLACE INTO patterns
                 (user_id, id, name, product, fabric, width_cm, height_cm,
-                 qty_per_unit, orientation, allow_180, pair_opposite, color, poly_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 qty_per_unit, orientation, allow_180, pair_opposite, direction_mark, color, poly_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -655,6 +665,7 @@ def save_full_state(
                 p.get("orientation", "horizontal"),
                 1 if p.get("allow180", True) else 0,
                 1 if p.get("pairOpposite", False) else 0,
+                p.get("directionMark") if p.get("directionMark") in ("up", "down", "left", "right") else "",
                 p.get("color", "#2563eb"),
                 json.dumps(p["poly"]),
             ),
