@@ -2034,12 +2034,159 @@ function openCopyPatternModal({ mode, partId = null, productName = null }) {
   document.body.appendChild(overlay);
 }
 
+let librarySelectMode = false;
+const librarySelectedProducts = new Set();
+let libraryBulkDeleteConfirm = false;
+let libraryBulkListenersBound = false;
+let lastRenderedLibraryFilteredProds = [];
+
+function syncLibrarySelectionBar() {
+  const selectModeBtn = document.getElementById('btn-library-select-mode');
+  const bulkBar = document.getElementById('library-bulk-bar');
+  const countEl = document.getElementById('lbl-library-sel-count');
+  const delLbl = document.getElementById('lbl-lib-bulk-delete');
+  const delBtn = document.getElementById('btn-lib-bulk-delete');
+
+  const count = librarySelectedProducts.size;
+  const inDetail = Boolean(state.selectedLibraryProduct);
+
+  if (selectModeBtn) {
+    const active = librarySelectMode || count > 0;
+    selectModeBtn.classList.toggle('bg-blue-600', active);
+    selectModeBtn.classList.toggle('text-white', active);
+    selectModeBtn.classList.toggle('border-blue-600', active);
+    selectModeBtn.classList.toggle('bg-blue-50', !active);
+    selectModeBtn.classList.toggle('text-blue-700', !active);
+    selectModeBtn.classList.toggle('border-blue-200', !active);
+  }
+  if (bulkBar) {
+    bulkBar.classList.toggle('hidden', inDetail || (!librarySelectMode && count === 0));
+  }
+  if (countEl) {
+    countEl.textContent = `${count} selected`;
+  }
+  if (delLbl && delBtn) {
+    delLbl.textContent = libraryBulkDeleteConfirm ? `Confirm Delete (${count})` : 'Delete';
+    delBtn.classList.toggle('bg-rose-600', libraryBulkDeleteConfirm);
+    delBtn.classList.toggle('text-white', libraryBulkDeleteConfirm);
+    delBtn.classList.toggle('bg-rose-50', !libraryBulkDeleteConfirm);
+    delBtn.classList.toggle('text-rose-700', !libraryBulkDeleteConfirm);
+  }
+}
+
+function bindLibraryBulkActionsOnce() {
+  if (libraryBulkListenersBound) return;
+  libraryBulkListenersBound = true;
+
+  document.getElementById('btn-library-select-mode')?.addEventListener('click', () => {
+    librarySelectMode = !librarySelectMode;
+    libraryBulkDeleteConfirm = false;
+    if (!librarySelectMode) librarySelectedProducts.clear();
+    renderPatternLibrary();
+  });
+
+  document.getElementById('btn-lib-sel-all')?.addEventListener('click', () => {
+    libraryBulkDeleteConfirm = false;
+    for (const p of lastRenderedLibraryFilteredProds) librarySelectedProducts.add(p);
+    renderPatternLibrary();
+  });
+
+  document.getElementById('btn-lib-sel-clear')?.addEventListener('click', () => {
+    libraryBulkDeleteConfirm = false;
+    librarySelectedProducts.clear();
+    renderPatternLibrary();
+  });
+
+  document.getElementById('btn-lib-bulk-add-order')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    let added = 0;
+    for (const prod of librarySelectedProducts) {
+      if (!getOrderItem(prod)) {
+        state.orderItems.push(createDefaultOrderItem(prod));
+        added++;
+      }
+    }
+    if (added > 0) {
+      saveState();
+      renderOrderInputs();
+      renderGroupPills();
+      renderPatternLibrary();
+      runAndRenderNesting();
+      showToast(`Added ${added} model${added === 1 ? '' : 's'} to Production Order`);
+    } else {
+      showToast('All selected models are already in the Production Order');
+    }
+  });
+
+  document.getElementById('btn-lib-bulk-set-cat')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    const cat = (document.getElementById('in-lib-bulk-cat')?.value || '').trim();
+    for (const prod of librarySelectedProducts) {
+      setProductCategory(prod, cat);
+    }
+    saveState();
+    renderPatternLibrary();
+    showToast(cat ? `Assigned ${librarySelectedProducts.size} models to "${cat}"` : `Cleared category on ${librarySelectedProducts.size} models`);
+  });
+
+  document.getElementById('btn-lib-bulk-pin')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    if (!Array.isArray(state.pinnedProducts)) state.pinnedProducts = [];
+    for (const prod of librarySelectedProducts) {
+      if (!state.pinnedProducts.includes(prod)) state.pinnedProducts.unshift(prod);
+    }
+    saveState();
+    renderPatternLibrary();
+    showToast(`Pinned ${librarySelectedProducts.size} model${librarySelectedProducts.size === 1 ? '' : 's'}`);
+  });
+
+  document.getElementById('btn-lib-bulk-unpin')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    state.pinnedProducts = (state.pinnedProducts || []).filter(p => !librarySelectedProducts.has(p));
+    saveState();
+    renderPatternLibrary();
+    showToast(`Unpinned ${librarySelectedProducts.size} model${librarySelectedProducts.size === 1 ? '' : 's'}`);
+  });
+
+  document.getElementById('btn-lib-bulk-delete')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    if (!libraryBulkDeleteConfirm) {
+      libraryBulkDeleteConfirm = true;
+      syncLibrarySelectionBar();
+      return;
+    }
+    const toDelete = new Set(librarySelectedProducts);
+    state.patterns = state.patterns.filter(p => !toDelete.has(p.product));
+    state.orderItems = state.orderItems.filter(o => !toDelete.has(o.product));
+    state.pinnedProducts = (state.pinnedProducts || []).filter(p => !toDelete.has(p));
+    for (const prod of toDelete) {
+      if (state.productCovers) delete state.productCovers[prod];
+      if (state.productCategories) delete state.productCategories[prod];
+    }
+    librarySelectedProducts.clear();
+    libraryBulkDeleteConfirm = false;
+    saveState();
+    renderOrderInputs();
+    renderGroupPills();
+    renderPatternLibrary();
+    runAndRenderNesting();
+    showToast(`Deleted ${toDelete.size} model${toDelete.size === 1 ? '' : 's'}`);
+  });
+}
+
 export function renderPatternLibrary() {
+  bindLibraryBulkActionsOnce();
   renderMaterialsBar();
   const fabrics = getUniqueFabrics();
   const prods = getUniqueProducts();
   const grid = document.getElementById('pattern-grid');
   if (!grid) return;
+
+  const existingSet = new Set(prods);
+  for (const sp of [...librarySelectedProducts]) {
+    if (!existingSet.has(sp)) librarySelectedProducts.delete(sp);
+  }
+  syncLibrarySelectionBar();
 
   if (state.selectedLibraryProduct && !prods.includes(state.selectedLibraryProduct)) {
     state.selectedLibraryProduct = null;
@@ -2311,11 +2458,14 @@ export function renderPatternLibrary() {
       return;
     }
 
+    lastRenderedLibraryFilteredProds = filteredProds;
+
     const renderProductCard = (prod) => {
       const parts = state.patterns.filter(p => p.product === prod);
       const totalCutsPerUnit = parts.reduce((s, p) => s + (Number(p.qtyPerUnit) || 1), 0);
       const inOrder = Boolean(getOrderItem(prod));
       const isPinned = pinnedSet.has(prod);
+      const isSelected = librarySelectedProducts.has(prod);
       const category = getProductCategory(prod);
       const prodFabrics = [...new Set(parts.map(p => p.fabric).filter(Boolean))];
       const coverUrl = state.productCovers?.[prod];
@@ -2334,11 +2484,18 @@ export function renderPatternLibrary() {
         `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium truncate max-w-[140px]">${escapeHtml(f)}</span>`
       ).join('') + (prodFabrics.length > 2 ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium">+${prodFabrics.length - 2}</span>` : '');
 
+      const cardBorderCls = isSelected
+        ? 'border-blue-500 ring-2 ring-blue-500/35'
+        : (isPinned ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-slate-200 hover:border-blue-400');
+
       return `
-        <article data-open-prod="${safeProd}" class="group bg-white rounded-2xl border ${isPinned ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-slate-200 hover:border-blue-400'} shadow-sm hover:shadow-md transition overflow-hidden flex flex-col cursor-pointer">
+        <article data-open-prod="${safeProd}" class="group bg-white rounded-2xl border ${cardBorderCls} shadow-sm hover:shadow-md transition overflow-hidden flex flex-col cursor-pointer">
           <div class="relative aspect-[16/10] bg-slate-100 overflow-hidden border-b border-slate-100">
             ${coverMediaHtml}
             <div class="absolute top-2.5 left-2.5 flex items-center gap-1.5 flex-wrap">
+              <label data-sel-prod-wrap="${safeProd}" title="Select ${safeProd}" class="inline-flex items-center justify-center w-6 h-6 rounded-lg ${isSelected ? 'bg-blue-600 border-blue-600' : 'bg-white/90 border-slate-300 hover:border-blue-500'} border shadow-xs cursor-pointer transition">
+                <input type="checkbox" data-sel-prod="${safeProd}" ${isSelected ? 'checked' : ''} class="w-3.5 h-3.5 rounded text-blue-600 focus:ring-blue-500 cursor-pointer">
+              </label>
               ${isPinned
                 ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500 text-white font-semibold shadow-xs flex items-center gap-1"><i data-lucide="pin" class="w-2.5 h-2.5"></i>Pinned</span>'
                 : ''}
@@ -2482,11 +2639,34 @@ export function renderPatternLibrary() {
       });
     });
 
+    grid.querySelectorAll('[data-sel-prod-wrap]').forEach(wrap => {
+      wrap.addEventListener('click', (e) => e.stopPropagation());
+    });
+    grid.querySelectorAll('[data-sel-prod]').forEach(chk => {
+      chk.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const prod = chk.dataset.selProd;
+        libraryBulkDeleteConfirm = false;
+        if (chk.checked) librarySelectedProducts.add(prod);
+        else librarySelectedProducts.delete(prod);
+        renderPatternLibrary();
+      });
+    });
+
     grid.querySelectorAll('[data-open-prod]').forEach(card => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', (e) => {
+        const prod = card.dataset.openProd;
+        if (librarySelectMode || librarySelectedProducts.size > 0 || e.shiftKey || e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          libraryBulkDeleteConfirm = false;
+          if (librarySelectedProducts.has(prod)) librarySelectedProducts.delete(prod);
+          else librarySelectedProducts.add(prod);
+          renderPatternLibrary();
+          return;
+        }
         savedLibraryScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-        lastOpenedLibraryProduct = card.dataset.openProd;
-        state.selectedLibraryProduct = card.dataset.openProd;
+        lastOpenedLibraryProduct = prod;
+        state.selectedLibraryProduct = prod;
         saveUiSession();
         renderPatternLibrary();
         document.getElementById('view-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });

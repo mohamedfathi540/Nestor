@@ -1257,6 +1257,10 @@
             </button>
           </div>
           <div class="flex items-center gap-2 flex-wrap">
+            <button type="button" id="btn-library-select-mode" class="px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 transition flex items-center gap-1.5" title="Select multiple product models to add to order, categorize, pin, or delete together">
+              <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+              <span>Select Models</span>
+            </button>
             <button type="button" id="btn-manage-categories" class="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 transition flex items-center gap-1.5" title="Add, rename, delete, or bulk-assign product categories">
               <i data-lucide="folder-cog" class="w-3.5 h-3.5"></i>
               <span>Manage Categories</span>
@@ -1275,6 +1279,34 @@
         </div>
         <div id="library-category-pills" class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100"></div>
         <datalist id="product-category-suggestions"></datalist>
+      </div>
+
+      <!-- Contextual Multi-Select Bulk Action Bar for Product Models -->
+      <div id="library-bulk-bar" class="hidden bg-blue-50 border border-blue-200 rounded-2xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="lbl-library-sel-count" class="px-2.5 py-1 rounded-full bg-blue-600 text-white text-xs font-bold tabular-nums">0 selected</span>
+          <button type="button" id="btn-lib-sel-all" class="px-2.5 py-1 rounded-lg bg-white border border-blue-200 hover:bg-blue-100 text-xs font-semibold text-blue-800 transition">Select All Shown</button>
+          <button type="button" id="btn-lib-sel-clear" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition">Clear</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" id="btn-lib-bulk-add-order" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs transition">
+            <i data-lucide="package-plus" class="w-3.5 h-3.5"></i>
+            <span>Add to Order</span>
+          </button>
+          <div class="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
+            <input id="in-lib-bulk-cat" type="text" dir="auto" list="product-category-suggestions" placeholder="Category..." class="w-28 rounded-md px-2 py-1 text-xs text-slate-800 focus:outline-none">
+            <button type="button" id="btn-lib-bulk-set-cat" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition">Set Category</button>
+          </div>
+          <button type="button" id="btn-lib-bulk-pin" class="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="pin" class="w-3.5 h-3.5"></i>
+            <span>Pin</span>
+          </button>
+          <button type="button" id="btn-lib-bulk-unpin" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">Unpin</button>
+          <button type="button" id="btn-lib-bulk-delete" class="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-300 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span id="lbl-lib-bulk-delete">Delete</span>
+          </button>
+        </div>
       </div>
 
       <!-- Merged Product Containers (Each product holds all its parts with whole-product & per-part editing) -->
@@ -1371,6 +1403,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261229a"></script>
+  <script type="module" src="js/app.js?v=20261229b"></script>
 </body>
 </html>
