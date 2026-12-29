@@ -1297,6 +1297,10 @@
             <input id="in-lib-bulk-cat" type="text" dir="auto" list="product-category-suggestions" placeholder="Category..." class="w-28 rounded-md px-2 py-1 text-xs text-slate-800 focus:outline-none">
             <button type="button" id="btn-lib-bulk-set-cat" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition">Set Category</button>
           </div>
+          <button type="button" id="btn-lib-bulk-copy-cat" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs transition" title="Duplicate selected models and add copies into a new or existing category">
+            <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i>
+            <span>Copy to Category</span>
+          </button>
           <button type="button" id="btn-lib-bulk-pin" class="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-amber-800 text-xs font-semibold flex items-center gap-1 transition">
             <i data-lucide="pin" class="w-3.5 h-3.5"></i>
             <span>Pin</span>
@@ -1403,6 +1407,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261229c"></script>
+  <script type="module" src="js/app.js?v=20261229d"></script>
 </body>
 </html>

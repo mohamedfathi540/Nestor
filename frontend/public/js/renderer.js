@@ -2038,6 +2038,219 @@ function openCopyPatternModal({ mode, partId = null, productName = null }) {
   document.body.appendChild(overlay);
 }
 
+function openBulkCopyProductsModal(selectedProds, presetCat = '') {
+  document.getElementById('bulk-copy-products-modal')?.remove();
+  const prodsToCopy = (selectedProds || []).filter(p => state.patterns.some(pat => pat.product === p));
+  if (prodsToCopy.length === 0) {
+    showToast('Select at least one model first');
+    return;
+  }
+
+  const fabrics = getUniqueFabrics();
+  const categories = getUniqueCategories();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'bulk-copy-products-modal';
+  overlay.className = 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4';
+
+  const card = document.createElement('div');
+  card.className = 'bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden';
+
+  const header = document.createElement('div');
+  header.className = 'px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2';
+  const hTitle = document.createElement('h3');
+  hTitle.className = 'text-sm font-bold';
+  hTitle.textContent = `Copy ${prodsToCopy.length} Model${prodsToCopy.length === 1 ? '' : 's'} to Category`;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'text-slate-300 hover:text-white px-1.5 py-0.5 rounded-lg text-sm font-bold';
+  closeBtn.textContent = '✕';
+  closeBtn.addEventListener('click', () => overlay.remove());
+  header.append(hTitle, closeBtn);
+
+  const form = document.createElement('form');
+  form.className = 'p-5 space-y-4 text-xs';
+
+  const previewBox = document.createElement('div');
+  previewBox.className = 'rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600';
+  const previewNames = prodsToCopy.slice(0, 5).join(', ') + (prodsToCopy.length > 5 ? ` +${prodsToCopy.length - 5} more` : '');
+  previewBox.textContent = `Selected: ${previewNames}`;
+
+  const makeField = (labelText, inputEl, hintText = '') => {
+    const wrap = document.createElement('div');
+    wrap.className = 'space-y-1';
+    const lbl = document.createElement('label');
+    lbl.className = 'block text-xs font-semibold text-slate-700';
+    lbl.textContent = labelText;
+    wrap.append(lbl, inputEl);
+    if (hintText) {
+      const hint = document.createElement('p');
+      hint.className = 'text-[11px] text-slate-500';
+      hint.textContent = hintText;
+      wrap.appendChild(hint);
+    }
+    return wrap;
+  };
+
+  // Target Category input (creates a new category automatically if it doesn't exist yet)
+  const catDlId = 'bulk-copy-cat-datalist';
+  const catDl = document.createElement('datalist');
+  catDl.id = catDlId;
+  for (const c of categories) {
+    const opt = document.createElement('option');
+    opt.value = c;
+    catDl.appendChild(opt);
+  }
+  const catInput = document.createElement('input');
+  catInput.type = 'text';
+  catInput.required = true;
+  catInput.dir = 'auto';
+  catInput.maxLength = 80;
+  catInput.setAttribute('list', catDlId);
+  catInput.placeholder = 'e.g., Summer Collection, شنط كبيرة...';
+  catInput.value = String(presetCat || '').trim();
+  catInput.className = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+
+  // Optional name suffix so copied models get distinct names
+  const suffixInput = document.createElement('input');
+  suffixInput.type = 'text';
+  suffixInput.dir = 'auto';
+  suffixInput.maxLength = 60;
+  suffixInput.placeholder = 'e.g., - Category Name (leave blank for "(Copy)")';
+  suffixInput.value = catInput.value ? ` - ${catInput.value}` : '';
+  suffixInput.className = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+
+  let suffixEdited = false;
+  suffixInput.addEventListener('input', () => { suffixEdited = true; });
+  catInput.addEventListener('input', () => {
+    if (!suffixEdited) {
+      const v = catInput.value.trim();
+      suffixInput.value = v ? ` - ${v}` : '';
+    }
+  });
+
+  // Optional Fabric Material override
+  const fabSel = document.createElement('select');
+  fabSel.className = 'w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500';
+  const keepOpt = document.createElement('option');
+  keepOpt.value = '__KEEP__';
+  keepOpt.textContent = 'Keep original fabric for each part';
+  fabSel.appendChild(keepOpt);
+  for (const f of fabrics) {
+    const opt = document.createElement('option');
+    opt.value = f;
+    opt.textContent = f;
+    fabSel.appendChild(opt);
+  }
+
+  const errMsg = document.createElement('p');
+  errMsg.className = 'hidden text-xs font-semibold text-rose-600';
+
+  const footer = document.createElement('div');
+  footer.className = 'flex items-center justify-end gap-2 pt-2 border-t border-slate-100';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => overlay.remove());
+
+  const submitBtn = document.createElement('button');
+  submitBtn.type = 'submit';
+  submitBtn.className = 'px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition';
+  submitBtn.textContent = `Copy ${prodsToCopy.length} Model${prodsToCopy.length === 1 ? '' : 's'}`;
+  footer.append(cancelBtn, submitBtn);
+
+  form.append(
+    previewBox,
+    makeField('Target Category (New or Existing)', catInput, 'Type a new category name to create it automatically, or pick an existing one.'),
+    catDl,
+    makeField('Name Suffix for Copied Models', suffixInput, 'Added to each copied model name so originals stay untouched (auto-numbered if duplicate).'),
+    makeField('Fabric Material for Copies', fabSel, 'All parts, curves, and handle direction marks are preserved.'),
+    errMsg,
+    footer
+  );
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const targetCat = catInput.value.trim();
+    if (!targetCat) {
+      errMsg.textContent = 'Please enter a target category name.';
+      errMsg.classList.remove('hidden');
+      catInput.focus();
+      return;
+    }
+
+    addCustomCategory(targetCat);
+    const rawSuffix = suffixInput.value;
+    const suffix = rawSuffix.trim() ? rawSuffix : ' (Copy)';
+    const targetFab = fabSel.value;
+    const keepOrigFab = targetFab === '__KEEP__';
+    const targetMat = keepOrigFab ? null : getMaterialObj(targetFab);
+
+    const existingNames = new Set(state.patterns.map(p => p.product));
+    let copiedModels = 0;
+    let copiedParts = 0;
+
+    for (const origProd of prodsToCopy) {
+      const srcParts = state.patterns.filter(p => p.product === origProd);
+      if (srcParts.length === 0) continue;
+
+      const baseNewName = `${origProd}${suffix}`.trim();
+      let newProd = baseNewName;
+      let counter = 2;
+      while (existingNames.has(newProd)) {
+        newProd = `${baseNewName} (${counter++})`;
+      }
+      existingNames.add(newProd);
+
+      srcParts.forEach((sp, idx) => {
+        const fab = keepOrigFab ? sp.fabric : targetFab;
+        const allow180 = keepOrigFab
+          ? Boolean(sp.allow180)
+          : (targetMat && targetMat.allow180 === false ? false : Boolean(sp.allow180));
+        const clone = {
+          ...sp,
+          id: makeUniquePatternId(`${newProd}-${idx + 1}`),
+          product: newProd,
+          fabric: fab,
+          allow180,
+          pairOpposite: allow180 ? Boolean(sp.pairOpposite) : false,
+          poly: Array.isArray(sp.poly) ? sp.poly.map(([x, y]) => [x, y]) : [[0, 0], [1, 0], [1, 1], [0, 1]]
+        };
+        state.patterns.push(clone);
+        copiedParts++;
+      });
+
+      if (state.productCovers && state.productCovers[origProd]) {
+        state.productCovers[newProd] = state.productCovers[origProd];
+      }
+      setProductCategory(newProd, targetCat);
+      copiedModels++;
+    }
+
+    librarySelectedProducts.clear();
+    libraryBulkDeleteConfirm = false;
+    state.libraryCategoryFilter = targetCat;
+    saveUiSession();
+    saveState();
+    renderMaterialsBar();
+    renderOrderInputs();
+    renderGroupPills();
+    renderPatternLibrary();
+    overlay.remove();
+    showToast(`Copied ${copiedModels} model${copiedModels === 1 ? '' : 's'} (${copiedParts} parts) into "${targetCat}"`);
+  });
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
+
+  card.append(header, form);
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+  setTimeout(() => catInput.focus(), 20);
+}
+
 let librarySelectMode = false;
 const librarySelectedProducts = new Set();
 let libraryBulkDeleteConfirm = false;
@@ -2131,6 +2344,12 @@ function bindLibraryBulkActionsOnce() {
     saveState();
     renderPatternLibrary();
     showToast(cat ? `Assigned ${librarySelectedProducts.size} models to "${cat}"` : `Cleared category on ${librarySelectedProducts.size} models`);
+  });
+
+  document.getElementById('btn-lib-bulk-copy-cat')?.addEventListener('click', () => {
+    if (librarySelectedProducts.size === 0) return showToast('Select at least one model first');
+    const presetCat = (document.getElementById('in-lib-bulk-cat')?.value || '').trim();
+    openBulkCopyProductsModal([...librarySelectedProducts], presetCat);
   });
 
   document.getElementById('btn-lib-bulk-pin')?.addEventListener('click', () => {
