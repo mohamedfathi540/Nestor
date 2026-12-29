@@ -1258,9 +1258,13 @@ function renderMarkerSVG(res) {
 
     html += `<g class="placed-piece ${cursorCls}" data-pidx="${idx}">`;
     html += `<path d="${d}" fill="${isOverlapping ? '#ef4444' : prodColor}" fill-opacity="${isOverlapping ? '0.35' : (isDark ? '0.32' : '0.24')}" stroke="${strokeCol}" stroke-width="${strokeW}"${isSelected ? ' stroke-dasharray="5 3"' : ''}/>`;
-    if (p.directionMark) {
+    const livePat =
+      (p.id ? state.patterns.find((x) => x && x.id === p.id) : null) ||
+      (p.product && p.name ? state.patterns.find((x) => x && x.product === p.product && x.name === p.name) : null);
+    const resolvedDirMark = livePat ? (livePat.directionMark || '') : (p.directionMark || '');
+    if (resolvedDirMark) {
       html += buildDirectionMarkSvg(
-        p.directionMark,
+        resolvedDirMark,
         ox,
         oy,
         p.widthCm * scale,

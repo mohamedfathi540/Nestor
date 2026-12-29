@@ -34,6 +34,17 @@ function suggestNextVersionName(originalName) {
   return `${base} (v${maxVer + 1})`.slice(0, 120);
 }
 
+function resolveLiveDirectionMark(pat) {
+  if (!pat) return '';
+  const valid = ['up', 'down', 'left', 'right'];
+  const patterns = Array.isArray(state.patterns) ? state.patterns : [];
+  const live =
+    (pat.id ? patterns.find((x) => x && x.id === pat.id) : null) ||
+    (pat.product && pat.name ? patterns.find((x) => x && x.product === pat.product && x.name === pat.name) : null);
+  if (live) return valid.includes(live.directionMark) ? live.directionMark : '';
+  return valid.includes(pat.directionMark) ? pat.directionMark : '';
+}
+
 export function serializeNestResultSnapshot(res, badgeText = null) {
   if (!res || !Array.isArray(res.placed)) return null;
   const resolvedBadge =
@@ -99,7 +110,7 @@ export function serializeNestResultSnapshot(res, badgeText = null) {
           orientation: p.orientation === 'vertical' ? 'vertical' : 'horizontal',
           allow180: p.allow180 !== false,
           pairOpposite: Boolean(p.pairOpposite),
-          directionMark: ['up', 'down', 'left', 'right'].includes(p.directionMark) ? p.directionMark : '',
+          directionMark: resolveLiveDirectionMark(p),
           color: typeof p.color === 'string' ? p.color : '#2563eb',
           poly: Array.isArray(p.poly) && p.poly.length >= 3
             ? p.poly.map((pt) => [Number(pt?.[0]) || 0, Number(pt?.[1]) || 0])
@@ -124,7 +135,7 @@ export function hydrateSavedNestResult(raw) {
             ...it.pattern,
             widthCm: Number(it.pattern.widthCm) || 10,
             heightCm: Number(it.pattern.heightCm) || 10,
-            directionMark: ['up', 'down', 'left', 'right'].includes(it.pattern.directionMark) ? it.pattern.directionMark : '',
+            directionMark: resolveLiveDirectionMark(it.pattern),
             poly: Array.isArray(it.pattern.poly) && it.pattern.poly.length >= 3
               ? it.pattern.poly
               : [[0, 0], [1, 0], [1, 1], [0, 1]],

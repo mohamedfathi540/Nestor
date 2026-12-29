@@ -14,6 +14,17 @@ export function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function resolveLiveDirectionMark(pat) {
+  if (!pat) return '';
+  const valid = ['up', 'down', 'left', 'right'];
+  const patterns = Array.isArray(state.patterns) ? state.patterns : [];
+  const live =
+    (pat.id ? patterns.find((x) => x && x.id === pat.id) : null) ||
+    (pat.product && pat.name ? patterns.find((x) => x && x.product === pat.product && x.name === pat.name) : null);
+  if (live) return valid.includes(live.directionMark) ? live.directionMark : '';
+  return valid.includes(pat.directionMark) ? pat.directionMark : '';
+}
+
 function buildMarkerSVG1to1(r, meta = null) {
   // Compute 1-based part number within each product
   const partNumInProduct = new Map();
@@ -150,8 +161,9 @@ function buildMarkerSVG1to1(r, meta = null) {
 
     body += `<g>\n`;
     body += `  <path d="${d}" fill="none" stroke="#2563eb" stroke-width="0.15" stroke-linejoin="round"/>\n`;
-    if (p.directionMark) {
-      body += `  ${buildDirectionMarkSvg(p.directionMark, ox + item.xCm, oy + item.yCm + selvCm, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror), { color: '#dc2626', strokeWidth: 0.22 })}\n`;
+    const dirMark = resolveLiveDirectionMark(p);
+    if (dirMark) {
+      body += `  ${buildDirectionMarkSvg(dirMark, ox + item.xCm, oy + item.yCm + selvCm, p.widthCm, p.heightCm, item.angle, Boolean(item.mirror), { color: '#dc2626', strokeWidth: 0.22 })}\n`;
     }
 
     // Rotate text -90° along tall narrow vertical strips to match preview
@@ -365,9 +377,10 @@ export function buildMarkerPreviewSVGString(r, { scale = 2.2, showLabels = true,
     );
     const col = getSafeColor(p.product ? getProductColor(p.product, previewProducts) : p.color);
     body += `<path d="${d}" fill="${col}" fill-opacity="${fillOpacity}" stroke="${col}" stroke-width="1.4" stroke-linejoin="round"/>`;
-    if (p.directionMark) {
+    const dirMark = resolveLiveDirectionMark(p);
+    if (dirMark) {
       body += buildDirectionMarkSvg(
-        p.directionMark,
+        dirMark,
         padL + item.xCm * scale,
         padT + (item.yCm + selvCm) * scale,
         p.widthCm * scale,
@@ -612,8 +625,9 @@ export function exportDXF(showToast) {
     const pts = transformPoly(item.pattern.poly, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror))
       .map(([x, y]) => [item.xCm + x, item.yCm + r.selvageCm + y]);
     addPoly(pts, item.pattern.id);
-    if (item.pattern.directionMark) {
-      const arr = getDirectionMarkArrow(item.pattern.directionMark, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror));
+    const dirMark = resolveLiveDirectionMark(item.pattern);
+    if (dirMark) {
+      const arr = getDirectionMarkArrow(dirMark, item.pattern.widthCm, item.pattern.heightCm, item.angle, Boolean(item.mirror));
       if (arr) {
         const ox = item.xCm;
         const oy = item.yCm + r.selvageCm;
