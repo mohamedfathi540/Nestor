@@ -209,35 +209,71 @@
 
         <!-- Contextual 4-Corner Phone Camera Perspective Fix Bar -->
         <div id="perspectiveBar" class="hidden rounded-xl bg-indigo-50 border border-indigo-200 p-2.5 space-y-2 text-xs">
+          <!-- Row 1: Status + Mode Switcher + Primary Actions -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2 min-w-0">
-              <span class="font-bold text-indigo-900">📷 Camera Perspective Fix:</span>
-              <span id="perspectiveReadout" class="font-mono text-indigo-800">Click 4 corners of any flat rectangle (A4 sheet, table/mat, tile, or rectangular part) — 0/4</span>
+              <span class="font-bold text-indigo-900">📷 Perspective Fix:</span>
+              <span id="perspectiveReadout" class="font-mono text-indigo-800">Click 4 corners of any flat rectangle — 0/4</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] font-semibold text-indigo-900">Ref:</span>
-              <input id="inputPerspW" type="number" step="0.1" min="1" placeholder="W cm" title="Optional real width (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
-              <span class="text-indigo-700 font-bold">×</span>
-              <input id="inputPerspH" type="number" step="0.1" min="1" placeholder="H cm" title="Optional real height (cm) of the 4-corner reference rectangle" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
-              <span class="text-[11px] font-semibold text-indigo-900 ml-1" title="Fine-tune camera lens scale factor (e.g. 102.5% to compensate for wide-angle phone lens barrel distortion; auto-saved)">Lens:</span>
-              <input id="inputTableScalePct" type="number" step="0.1" min="80" max="120" value="100" title="Camera lens scale correction % (saved automatically with your table frame; e.g. 102.6% adds +5mm on 19cm parts)" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
-              <span class="text-[11px] font-semibold text-indigo-700">%</span>
-              <button id="btnPerspPresetA4" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Set reference to standard A4 paper (auto-detects portrait 21×29.7 or landscape 29.7×21 cm)">A4 Auto</button>
-              <button id="btnPerspPresetTable" type="button" class="px-2 py-1 rounded bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-emerald-800 font-semibold" title="Use your saved 4-corner table frame dimensions (default 100×70 cm) and keep patterns inside the 4 corners">Table Frame</button>
-              <button id="btnPrintTableTargets" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold" title="Print 4 high-contrast corner targets (1:1 A4) to tape once onto the 4 corners of your cutting table">
-                <i data-lucide="printer" class="w-3 h-3"></i>
-                <span>Print 4 Targets</span>
-              </button>
-              <button id="btnPerspPresetAuto" type="button" class="px-2 py-1 rounded bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold" title="Keep automatic aspect ratio without forcing W×H">Free Aspect</button>
-              <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-900 cursor-pointer select-none px-1" title="Automatically hide the A4 reference sheet after dewarping so only your real patterns are detected">
-                <input id="chkPerspHideRef" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
-                <span>Hide Ref Sheet</span>
-              </label>
+              <!-- Mode Switcher -->
+              <div class="inline-flex items-center rounded-lg border border-indigo-300 bg-white p-0.5 gap-0.5" role="group" aria-label="Reference mode">
+                <button id="btnPerspPresetTable" type="button" class="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-semibold transition" title="Use your saved 4-corner table frame dimensions and keep patterns inside the 4 corners">Table Frame</button>
+                <button id="btnPerspPresetA4" type="button" class="px-2 py-0.5 rounded-md text-indigo-900 hover:bg-indigo-100 font-semibold transition" title="Set reference to standard A4 paper (29.7 × 21 cm)">A4 Paper</button>
+                <button id="btnPerspPresetAuto" type="button" class="px-2 py-0.5 rounded-md text-indigo-900 hover:bg-indigo-100 font-semibold transition" title="Keep automatic aspect ratio without forcing W×H">Free</button>
+              </div>
               <button id="btnApplyPerspective" type="button" disabled class="px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white font-bold">Apply Fix &amp; Calibrate</button>
-              <button id="btnUndoPerspective" type="button" class="hidden px-2 py-1 rounded-md bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 font-semibold">Undo Fix</button>
+              <button id="btnUndoPerspective" type="button" disabled class="px-2 py-1 rounded-md bg-white border border-rose-300 hover:bg-rose-50 disabled:opacity-40 text-rose-700 font-semibold" title="Restore original photo before perspective fix">Undo Fix</button>
               <button id="btnClearPerspective" type="button" class="px-2 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold">Clear</button>
               <button id="btnPerspectiveDone" type="button" class="px-2 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold">Done</button>
             </div>
+          </div>
+
+          <!-- Row 2: Simple W × H Box Size Editor + Quick Presets -->
+          <div id="perspSizeRow" class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-indigo-200/70">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span id="perspSizeLabel" class="text-[11px] font-bold text-indigo-900">Table Box (cm):</span>
+              <div class="inline-flex items-center gap-1">
+                <span class="text-[11px] font-semibold text-slate-500">W</span>
+                <input id="inputPerspW" type="number" inputmode="decimal" step="0.5" min="1" placeholder="100" title="Real width (cm) between left & right table corners (auto-saved)" class="w-20 px-2 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs font-semibold text-slate-900" />
+                <span class="text-indigo-700 font-bold">×</span>
+                <span class="text-[11px] font-semibold text-slate-500">H</span>
+                <input id="inputPerspH" type="number" inputmode="decimal" step="0.5" min="1" placeholder="70" title="Real height (cm) between top & bottom table corners (auto-saved)" class="w-20 px-2 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs font-semibold text-slate-900" />
+                <span class="text-[11px] font-semibold text-slate-500">cm</span>
+              </div>
+              <button id="btnSwapPerspWH" type="button" class="px-1.5 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-bold" title="Swap Width and Height (portrait ↔ landscape)">⇄</button>
+              <button id="btnReapplyPerspSize" type="button" class="hidden px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-bold" title="Re-apply perspective fix with the updated W × H dimensions">Update Size</button>
+              <span id="perspSavedBadge" class="hidden text-[11px] font-semibold text-emerald-700">Saved ✓</span>
+
+              <!-- Quick Table Box Presets -->
+              <div id="perspTablePresets" class="inline-flex flex-wrap items-center gap-1 ml-1">
+                <span class="text-[11px] text-slate-500">Presets:</span>
+                <button type="button" data-w="60" data-h="40" class="persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]">60×40</button>
+                <button type="button" data-w="80" data-h="60" class="persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]">80×60</button>
+                <button type="button" data-w="100" data-h="70" class="persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]">100×70</button>
+                <button type="button" data-w="120" data-h="80" class="persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]">120×80</button>
+                <button type="button" data-w="150" data-h="100" class="persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]">150×100</button>
+              </div>
+            </div>
+
+            <button id="btnTogglePerspAdvanced" type="button" class="px-2 py-1 rounded-md bg-white border border-indigo-300 hover:bg-indigo-100 text-indigo-900 font-semibold text-[11px]" title="Show Lens %, Print 4 Targets, and Hide Ref Sheet options">⚙ More</button>
+          </div>
+
+          <!-- Row 3: Collapsible Advanced Options (Lens %, Print Targets, Hide Ref Sheet) -->
+          <div id="perspAdvancedRow" class="hidden flex flex-wrap items-center gap-2 pt-1.5 border-t border-indigo-200/70">
+            <div class="inline-flex items-center gap-1">
+              <span class="text-[11px] font-semibold text-indigo-900" title="Fine-tune camera lens scale factor (e.g. 102.5% to compensate for wide-angle phone lens barrel distortion; auto-saved)">Lens Scale:</span>
+              <input id="inputTableScalePct" type="number" step="0.1" min="80" max="120" value="100" title="Camera lens scale correction % (saved automatically with your table frame; e.g. 102.6% adds +5mm on 19cm parts)" class="w-16 px-1.5 py-1 rounded-md border border-indigo-300 bg-white font-mono text-xs text-slate-900" />
+              <span class="text-[11px] font-semibold text-indigo-700">%</span>
+            </div>
+            <button id="btnPrintTableTargets" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold" title="Print 4 high-contrast corner targets (1:1 A4) to tape once onto the 4 corners of your cutting table">
+              <i data-lucide="printer" class="w-3 h-3"></i>
+              <span>Print 4 Targets</span>
+            </button>
+            <label class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-900 cursor-pointer select-none px-1" title="Automatically hide the A4 reference sheet after dewarping so only your real patterns are detected">
+              <input id="chkPerspHideRef" type="checkbox" checked class="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>Hide Ref Sheet</span>
+            </label>
           </div>
         </div>
 
@@ -618,6 +654,9 @@
     draggingPerspIdx: -1,
     originalImgBeforePerspective: null,
     originalDataUrlBeforePerspective: null,
+    lastPerspQuadFull: null,
+    lastPerspIsTableFrame: false,
+    perspMode: 'table',     // 'table' | 'a4' | 'free'
     toolMode: 'select',     // 'select' | 'manualBox' | 'ruler' | 'cornerMeasure' | 'perspective' | 'erase' | 'restore'
     dragStart: null,
     dragCurrent: null,
@@ -677,6 +716,14 @@
     chkPerspHideRef: document.getElementById('chkPerspHideRef'),
     perspectiveBar: document.getElementById('perspectiveBar'),
     perspectiveReadout: document.getElementById('perspectiveReadout'),
+    perspSizeRow: document.getElementById('perspSizeRow'),
+    perspSizeLabel: document.getElementById('perspSizeLabel'),
+    perspTablePresets: document.getElementById('perspTablePresets'),
+    perspSavedBadge: document.getElementById('perspSavedBadge'),
+    perspAdvancedRow: document.getElementById('perspAdvancedRow'),
+    btnSwapPerspWH: document.getElementById('btnSwapPerspWH'),
+    btnReapplyPerspSize: document.getElementById('btnReapplyPerspSize'),
+    btnTogglePerspAdvanced: document.getElementById('btnTogglePerspAdvanced'),
     inputPerspW: document.getElementById('inputPerspW'),
     inputPerspH: document.getElementById('inputPerspH'),
     inputTableScalePct: document.getElementById('inputTableScalePct'),
@@ -2071,16 +2118,65 @@
 
   function updatePerspectiveBar() {
     const n = state.perspectivePts.length;
+    const isFixed = Boolean(state.originalImgBeforePerspective);
+    const mode = state.perspMode || (state.perspIsTableFrame ? 'table' : (el.inputPerspW?.value || el.inputPerspH?.value ? 'a4' : 'free'));
+
     if (el.perspectiveReadout) {
-      if (n < 4) {
-        el.perspectiveReadout.textContent = `Click 4 corners of any flat rectangle (A4 sheet, mat, tile, or part) — ${n}/4 selected`;
+      if (n === 4) {
+        el.perspectiveReadout.textContent = `4/4 corners ready (drag to fine-tune) — click Apply Fix`;
+      } else if (isFixed && n === 0) {
+        const w = el.inputPerspW?.value;
+        const h = el.inputPerspH?.value;
+        el.perspectiveReadout.textContent = (w && h)
+          ? `Calibrated (${w} × ${h} cm) — edit W×H below to resize anytime`
+          : `Perspective fixed — photo is flat top-down`;
       } else {
-        el.perspectiveReadout.textContent = `4/4 corners ready (drag any corner to fine-tune) — click Apply Perspective Fix`;
+        el.perspectiveReadout.textContent = mode === 'table'
+          ? `Click 4 table corners — ${n}/4 selected`
+          : `Click 4 corners of reference rectangle — ${n}/4 selected`;
       }
     }
     if (el.btnApplyPerspective) el.btnApplyPerspective.disabled = n !== 4;
     if (el.btnUndoPerspective) {
-      el.btnUndoPerspective.classList.toggle('hidden', !state.originalImgBeforePerspective);
+      el.btnUndoPerspective.disabled = !isFixed;
+    }
+
+    // Highlight active mode button
+    const setModeBtn = (btn, active, activeClass) => {
+      if (!btn) return;
+      btn.className = active
+        ? `px-2 py-0.5 rounded-md ${activeClass} text-white font-semibold transition`
+        : 'px-2 py-0.5 rounded-md text-indigo-900 hover:bg-indigo-100 font-semibold transition';
+    };
+    setModeBtn(el.btnPerspPresetTable, mode === 'table', 'bg-emerald-600');
+    setModeBtn(el.btnPerspPresetA4, mode === 'a4', 'bg-indigo-600');
+    setModeBtn(el.btnPerspPresetAuto, mode === 'free', 'bg-indigo-600');
+
+    // Show/hide W×H row & presets based on mode
+    if (el.perspSizeRow) el.perspSizeRow.classList.toggle('hidden', mode === 'free');
+    if (el.perspSizeLabel) {
+      el.perspSizeLabel.textContent = mode === 'table' ? 'Table Box (cm):' : 'Ref Size (cm):';
+    }
+    if (el.perspTablePresets) {
+      el.perspTablePresets.classList.toggle('hidden', mode !== 'table');
+    }
+
+    // Highlight matching quick preset chip (exact W × H match)
+    const curW = Number(el.inputPerspW?.value || 0);
+    const curH = Number(el.inputPerspH?.value || 0);
+    document.querySelectorAll('.persp-table-preset').forEach(btn => {
+      const pw = Number(btn.dataset.w);
+      const ph = Number(btn.dataset.h);
+      const match = Math.abs(curW - pw) < 0.05 && Math.abs(curH - ph) < 0.05;
+      btn.className = match
+        ? 'persp-table-preset px-1.5 py-0.5 rounded border border-emerald-600 bg-emerald-600 text-white font-mono text-[11px] font-bold'
+        : 'persp-table-preset px-1.5 py-0.5 rounded border border-indigo-300 bg-white hover:bg-indigo-100 text-indigo-900 font-mono text-[11px]';
+    });
+
+    // Show "Update Size" button if already fixed and we have the original corners saved
+    if (el.btnReapplyPerspSize) {
+      const canReapply = Boolean(isFixed && state.lastPerspQuadFull && mode !== 'free');
+      el.btnReapplyPerspSize.classList.toggle('hidden', !canReapply);
     }
   }
 
@@ -2199,35 +2295,43 @@
       localStorage.setItem(TABLE_FRAME_STORAGE_KEY, JSON.stringify({ w: Number(w.toFixed(1)), h: Number(h.toFixed(1)), scalePct: s }));
     } catch (_) {}
   }
-  // Initialize Lens % input from saved table settings
-  if (el.inputTableScalePct) {
-    el.inputTableScalePct.value = String(loadTableFrameDims().scalePct);
+  // Initialize Table Frame W×H and Lens % inputs from saved table settings
+  {
+    const initDims = loadTableFrameDims();
+    if (el.inputPerspW && !el.inputPerspW.value) el.inputPerspW.value = String(initDims.w);
+    if (el.inputPerspH && !el.inputPerspH.value) el.inputPerspH.value = String(initDims.h);
+    if (el.inputTableScalePct) el.inputTableScalePct.value = String(initDims.scalePct);
   }
 
   function applyPerspectiveDewarp(opts = {}) {
     const isTableFrame = Boolean(opts.isTableFrame || state.perspIsTableFrame);
-    if (!state.img || (!opts.srcQuadFull && state.perspectivePts.length !== 4)) return;
+    const sourceImg = (opts.reApplyFromOriginal && state.originalImgBeforePerspective)
+      ? state.originalImgBeforePerspective
+      : state.img;
+    if (!sourceImg || (!opts.srcQuadFull && state.perspectivePts.length !== 4)) return;
     const invS = 1 / Math.max(1e-6, state.procScale || 1);
     const orderedProc = state.perspectivePts.length === 4 ? orderQuadCorners(state.perspectivePts) : null;
     let srcQuad = opts.srcQuadFull
       ? orderQuadCorners(opts.srcQuadFull)
       : orderedProc.map(p => ({ x: p.x * invS, y: p.y * invS }));
 
-    const imgW = state.img.naturalWidth;
-    const imgH = state.img.naturalHeight;
+    const imgW = sourceImg.naturalWidth;
+    const imgH = sourceImg.naturalHeight;
 
     // Read full-resolution source image pixels first
     const srcCanvas = document.createElement('canvas');
     srcCanvas.width = imgW;
     srcCanvas.height = imgH;
     const sctx = srcCanvas.getContext('2d');
-    sctx.drawImage(state.img, 0, 0);
+    sctx.drawImage(sourceImg, 0, 0);
     const srcData = sctx.getImageData(0, 0, imgW, imgH).data;
 
     // For A4 / flat sheet refs, refine the 4 sheet edges; for 4-corner table targets, centers are already sub-pixel refined
-    if (!isTableFrame) {
+    if (!isTableFrame && !opts.reApplyFromOriginal) {
       srcQuad = refineQuadEdgesFullRes(srcData, imgW, imgH, srcQuad);
     }
+    state.lastPerspQuadFull = srcQuad.map(p => ({ x: p.x, y: p.y }));
+    state.lastPerspIsTableFrame = isTableFrame;
 
     const topW = Math.hypot(srcQuad[1].x - srcQuad[0].x, srcQuad[1].y - srcQuad[0].y);
     const botW = Math.hypot(srcQuad[2].x - srcQuad[3].x, srcQuad[2].y - srcQuad[3].y);
@@ -2239,16 +2343,18 @@
     let refWcm = Number(opts.refWcm || el.inputPerspW?.value || 0);
     let refHcm = Number(opts.refHcm || el.inputPerspH?.value || 0);
     const hasRealRef = Number.isFinite(refWcm) && refWcm > 0 && Number.isFinite(refHcm) && refHcm > 0;
-    // Auto-match orientation of reference dimensions (e.g. 100×70 landscape vs 70×100 portrait)
+    // Auto-match orientation only for A4 auto-ref (never override explicit Table Frame W×H or manual swap)
     if (hasRealRef) {
-      const quadIsLandscape = avgW >= avgH;
-      const refIsLandscape = refWcm >= refHcm;
-      if (quadIsLandscape !== refIsLandscape) {
-        [refWcm, refHcm] = [refHcm, refWcm];
-        if (el.inputPerspW) el.inputPerspW.value = String(refWcm);
-        if (el.inputPerspH) el.inputPerspH.value = String(refHcm);
+      if (!isTableFrame && !opts.reApplyFromOriginal) {
+        const quadIsLandscape = avgW >= avgH;
+        const refIsLandscape = refWcm >= refHcm;
+        if (quadIsLandscape !== refIsLandscape) {
+          [refWcm, refHcm] = [refHcm, refWcm];
+          if (el.inputPerspW) el.inputPerspW.value = String(refWcm);
+          if (el.inputPerspH) el.inputPerspH.value = String(refHcm);
+        }
       }
-      if (isTableFrame) saveTableFrameDims(Math.max(refWcm, refHcm), Math.min(refWcm, refHcm));
+      if (isTableFrame) saveTableFrameDims(refWcm, refHcm);
     }
 
     const refWpx = avgW;
@@ -2409,7 +2515,7 @@
       if (hasRealRef) {
         const rawScalePct = Number(el.inputTableScalePct?.value || 100);
         const scalePct = (Number.isFinite(rawScalePct) && rawScalePct >= 80 && rawScalePct <= 120) ? rawScalePct : 100;
-        if (isTableFrame) saveTableFrameDims(Math.max(refWcm, refHcm), Math.min(refWcm, refHcm), scalePct);
+        if (isTableFrame) saveTableFrameDims(refWcm, refHcm, scalePct);
         const basePxPerCm = (refWpx * outScale) / refWcm;
         state.basePerspPxPerCm = basePxPerCm;
         const pxPerCm = basePxPerCm / (scalePct / 100);
@@ -4348,6 +4454,8 @@
         state.imgName = file.name;
         state.originalImgBeforePerspective = null;
         state.originalDataUrlBeforePerspective = null;
+        state.lastPerspQuadFull = null;
+        state.lastPerspIsTableFrame = false;
         state.perspectivePts = [];
         resetCanvasZoom();
         state.cornerMeasurePts = [];
@@ -4486,6 +4594,8 @@
       applyA4FromQuad(found.quad, found.isLandscape);
     } else {
       state.perspectivePts = [];
+      state.perspIsTableFrame = false;
+      state.perspMode = 'a4';
       if (el.inputPerspW) el.inputPerspW.value = '29.7';
       if (el.inputPerspH) el.inputPerspH.value = '21';
       if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
@@ -4516,8 +4626,10 @@
       if (el.inputPerspW) el.inputPerspW.value = String(dims.w);
       if (el.inputPerspH) el.inputPerspH.value = String(dims.h);
       state.perspIsTableFrame = true;
+      state.perspMode = 'table';
       el.perspectiveBar?.classList.remove('hidden');
-      showToast('Print the 4 Corner Targets first (button in bar below), tape them to your table, then upload a photo');
+      updatePerspectiveBar();
+      showToast('Set your Table Box W×H below or open ⚙ More → Print 4 Targets, then upload a photo');
       return;
     }
 
@@ -4529,6 +4641,7 @@
     if (el.inputPerspW) el.inputPerspW.value = String(useW);
     if (el.inputPerspH) el.inputPerspH.value = String(useH);
     state.perspIsTableFrame = true;
+    state.perspMode = 'table';
 
     const { procPts, fullPts } = detectTableCornerTargets();
     if (fullPts.length === 4) {
@@ -4543,26 +4656,97 @@
       showToast(
         procPts.length > 0
           ? `Found ${procPts.length}/4 table targets — click the remaining corner(s) and click Apply Fix`
-          : 'No 4-corner targets found — click "Print 4 Targets" to print them, or click the 4 table corners manually'
+          : 'No 4-corner targets found — click "⚙ More → Print 4 Targets" or click the 4 table corners manually'
       );
+    }
+  });
+
+  let perspSavedTimer = null;
+  function flashPerspSaved() {
+    if (!el.perspSavedBadge) return;
+    el.perspSavedBadge.classList.remove('hidden');
+    clearTimeout(perspSavedTimer);
+    perspSavedTimer = setTimeout(() => el.perspSavedBadge?.classList.add('hidden'), 1400);
+  }
+
+  function handlePerspDimEdit(shouldReapply = false) {
+    const w = Number(el.inputPerspW?.value || 0);
+    const h = Number(el.inputPerspH?.value || 0);
+    if (state.perspMode === 'table' && w >= 20 && h >= 20) {
+      saveTableFrameDims(w, h);
+      flashPerspSaved();
+    }
+    updatePerspectiveBar();
+    if (shouldReapply && state.originalImgBeforePerspective && state.lastPerspQuadFull && w > 0 && h > 0) {
+      applyPerspectiveDewarp({
+        reApplyFromOriginal: true,
+        isTableFrame: state.perspMode === 'table',
+        srcQuadFull: state.lastPerspQuadFull,
+        refWcm: w,
+        refHcm: h
+      });
+    }
+  }
+
+  el.inputPerspW?.addEventListener('focus', () => el.inputPerspW.select());
+  el.inputPerspH?.addEventListener('focus', () => el.inputPerspH.select());
+  el.inputPerspW?.addEventListener('input', () => handlePerspDimEdit(false));
+  el.inputPerspH?.addEventListener('input', () => handlePerspDimEdit(false));
+  el.inputPerspW?.addEventListener('change', () => handlePerspDimEdit(true));
+  el.inputPerspH?.addEventListener('change', () => handlePerspDimEdit(true));
+  el.inputPerspW?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); handlePerspDimEdit(true); } });
+  el.inputPerspH?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); handlePerspDimEdit(true); } });
+
+  el.btnSwapPerspWH?.addEventListener('click', () => {
+    const w = el.inputPerspW?.value || '';
+    const h = el.inputPerspH?.value || '';
+    if (el.inputPerspW) el.inputPerspW.value = h;
+    if (el.inputPerspH) el.inputPerspH.value = w;
+    handlePerspDimEdit(true);
+  });
+
+  el.btnReapplyPerspSize?.addEventListener('click', () => {
+    handlePerspDimEdit(true);
+  });
+
+  document.querySelectorAll('.persp-table-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.perspIsTableFrame = true;
+      state.perspMode = 'table';
+      if (el.inputPerspW) el.inputPerspW.value = btn.dataset.w;
+      if (el.inputPerspH) el.inputPerspH.value = btn.dataset.h;
+      if (el.chkPerspHideRef) el.chkPerspHideRef.checked = false;
+      handlePerspDimEdit(true);
+      showToast(`Table box set to ${btn.dataset.w} × ${btn.dataset.h} cm`);
+    });
+  });
+
+  el.btnTogglePerspAdvanced?.addEventListener('click', () => {
+    const hidden = el.perspAdvancedRow?.classList.toggle('hidden');
+    if (el.btnTogglePerspAdvanced) {
+      el.btnTogglePerspAdvanced.textContent = hidden ? '⚙ More' : '⚙ Less';
     }
   });
 
   el.btnPerspPresetA4?.addEventListener('click', () => {
     state.perspIsTableFrame = false;
+    state.perspMode = 'a4';
     if (el.inputPerspW) el.inputPerspW.value = '29.7';
     if (el.inputPerspH) el.inputPerspH.value = '21';
     if (el.chkPerspHideRef) el.chkPerspHideRef.checked = true;
+    updatePerspectiveBar();
     showToast('Reference set to A4 (29.7 × 21 cm) — will dewarp AND auto-calibrate scale');
   });
 
   el.btnPerspPresetTable?.addEventListener('click', () => {
     const dims = loadTableFrameDims();
     state.perspIsTableFrame = true;
+    state.perspMode = 'table';
     if (el.inputPerspW) el.inputPerspW.value = String(dims.w);
     if (el.inputPerspH) el.inputPerspH.value = String(dims.h);
     if (el.chkPerspHideRef) el.chkPerspHideRef.checked = false;
-    showToast(`Table Frame mode (${dims.w} × ${dims.h} cm) — click the 4 corner targets (edit W×H to match your table)`);
+    updatePerspectiveBar();
+    showToast(`Table Frame mode (${dims.w} × ${dims.h} cm) — edit W×H or pick a preset`);
   });
 
   el.btnPrintTableTargets?.addEventListener('click', () => {
@@ -4571,8 +4755,10 @@
 
   el.btnPerspPresetAuto?.addEventListener('click', () => {
     state.perspIsTableFrame = false;
+    state.perspMode = 'free';
     if (el.inputPerspW) el.inputPerspW.value = '';
     if (el.inputPerspH) el.inputPerspH.value = '';
+    updatePerspectiveBar();
   });
 
   el.inputTableScalePct?.addEventListener('change', () => {
@@ -4601,6 +4787,8 @@
     state.imgDataUrl = state.originalDataUrlBeforePerspective;
     state.originalImgBeforePerspective = null;
     state.originalDataUrlBeforePerspective = null;
+    state.lastPerspQuadFull = null;
+    state.lastPerspIsTableFrame = false;
     state.perspectivePts = [];
     state.eraseMask = null;
     state.keepMask = null;
