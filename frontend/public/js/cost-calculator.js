@@ -1,6 +1,7 @@
 export const DEFAULT_METERS_PER_KG = 3.0;
 export const DEFAULT_COST_PER_KG = 180;
 export const DEFAULT_ROLL_WIDTH_CM = 150;
+export const DEFAULT_FOAM_COST_PER_KG = 145;
 
 function toNonNegativeNumber(val, fallback) {
   const num = Number(val);
@@ -126,5 +127,35 @@ export function calculateWeightCost({
     usedCostEgp,
     wasteCostEgp,
     costPerUnit,
+  };
+}
+
+/**
+ * Calculate estimated molded / cut memory-foam core cost from 3D volume weight:
+ *   foamWeightKgPerUnit = estFoamWeightG / 1000
+ *   foamCostPerUnitEgp  = foamWeightKgPerUnit * foamCostPerKg
+ *   totalFoamCostEgp    = foamCostPerUnitEgp * unitsCut
+ */
+export function calculateFoamCoreCost({
+  estFoamWeightG = 0,
+  foamCostPerKg = DEFAULT_FOAM_COST_PER_KG,
+  unitsCut = 1,
+} = {}) {
+  const safeWeightG = toNonNegativeNumber(estFoamWeightG, 0);
+  const safeFoamRate = toNonNegativeNumber(foamCostPerKg, DEFAULT_FOAM_COST_PER_KG);
+  const safeUnits = toNonNegativeNumber(unitsCut, 0);
+
+  const foamWeightKgPerUnit = safeWeightG / 1000.0;
+  const foamCostPerUnitEgp = foamWeightKgPerUnit * safeFoamRate;
+  const totalFoamWeightKg = foamWeightKgPerUnit * safeUnits;
+  const totalFoamCostEgp = foamCostPerUnitEgp * safeUnits;
+
+  return {
+    estFoamWeightG: safeWeightG,
+    foamCostPerKg: safeFoamRate,
+    foamWeightKgPerUnit,
+    foamCostPerUnitEgp,
+    totalFoamWeightKg,
+    totalFoamCostEgp,
   };
 }

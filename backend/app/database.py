@@ -17,6 +17,7 @@ SEED_DIR = Path(__file__).resolve().parent.parent / "seed"
 _BOOTSTRAP_OWNER_EMAIL = "mo.fathi5090@gmail.com"
 _BOOTSTRAP_OWNER_PASSWORD = "123"
 _pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+_MIGRATED_MODEL3D_DBS: set[str] = set()
 
 
 def _resolve_db_path() -> str:
@@ -24,12 +25,98 @@ def _resolve_db_path() -> str:
     return raw
 
 
+def _migrate_model3d_tables_if_needed(conn: sqlite3.Connection) -> None:
+    """Upgrade legacy v0 draft 3D tables (which lacked bucket_depth_cm / metrics_json / job_id) cleanly."""
+    cur = conn.cursor()
+    m_cols = _table_columns(cur, "product_3d_models")
+    j_cols = _table_columns(cur, "model3d_batch_jobs")
+
+    needs_models_rebuild = bool(m_cols) and (
+        "bucket_depth_cm" not in m_cols
+        or "metrics_json" not in m_cols
+        or "photo_params_json" not in m_cols
+        or "foam_cost_per_kg" not in m_cols
+    )
+    needs_jobs_rebuild = bool(j_cols) and (
+        "job_id" not in j_cols
+        or "items_json" not in j_cols
+        or "generated_count" not in j_cols
+    )
+
+    if needs_models_rebuild:
+        cur.execute("DROP TABLE IF EXISTS product_3d_models")
+    if needs_jobs_rebuild:
+        cur.execute("DROP TABLE IF EXISTS model3d_batch_jobs")
+
+    if not m_cols or not j_cols or needs_models_rebuild or needs_jobs_rebuild:
+        cur.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS product_3d_models (
+                user_id INTEGER NOT NULL,
+                product TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT '',
+                geometry_family TEXT NOT NULL DEFAULT 'seat_coccyx',
+                source_type TEXT NOT NULL DEFAULT 'auto_generated',
+                generation_status TEXT NOT NULL DEFAULT 'ready',
+                seam_allowance_cm REAL NOT NULL DEFAULT 0.0,
+                bucket_depth_cm REAL NOT NULL DEFAULT 0.0,
+                rim_fillet_cm REAL NOT NULL DEFAULT 0.75,
+                foam_density_kg_m3 REAL NOT NULL DEFAULT 50.0,
+                foam_cost_per_kg REAL NOT NULL DEFAULT 145.0,
+                cover_color_hex TEXT NOT NULL DEFAULT '#283882',
+                has_cooling_gel INTEGER NOT NULL DEFAULT 1,
+                photo_params_json TEXT NOT NULL DEFAULT '{}',
+                contour_params_json TEXT NOT NULL DEFAULT '{}',
+                metrics_json TEXT NOT NULL DEFAULT '{}',
+                mesh_json TEXT NOT NULL DEFAULT '{}',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, product),
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_product_3d_models_user_status
+                ON product_3d_models(user_id, generation_status, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS model3d_batch_jobs (
+                user_id INTEGER NOT NULL,
+                job_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'queued',
+                categories_json TEXT NOT NULL DEFAULT '[]',
+                overwrite_existing INTEGER NOT NULL DEFAULT 0,
+                use_ai_photo INTEGER NOT NULL DEFAULT 0,
+                total_eligible INTEGER NOT NULL DEFAULT 0,
+                processed_count INTEGER NOT NULL DEFAULT 0,
+                generated_count INTEGER NOT NULL DEFAULT 0,
+                skipped_existing_count INTEGER NOT NULL DEFAULT 0,
+                skipped_no_pattern_count INTEGER NOT NULL DEFAULT 0,
+                failed_count INTEGER NOT NULL DEFAULT 0,
+                items_json TEXT NOT NULL DEFAULT '[]',
+                error_message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                finished_at TEXT,
+                PRIMARY KEY (user_id, job_id),
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.commit()
+
+
 def get_conn() -> sqlite3.Connection:
     db_path = _resolve_db_path()
+    resolved_key = str(Path(db_path).resolve())
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    if resolved_key not in _MIGRATED_MODEL3D_DBS:
+        if _table_exists(conn.cursor(), "users"):
+            _migrate_model3d_tables_if_needed(conn)
+            _MIGRATED_MODEL3D_DBS.add(resolved_key)
     return conn
 
 
@@ -158,6 +245,56 @@ def _create_user_scoped_data_tables(cur: sqlite3.Cursor) -> None:
             result_json TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             PRIMARY KEY (user_id, problem_hash),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS product_3d_models (
+            user_id INTEGER NOT NULL,
+            product TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT '',
+            geometry_family TEXT NOT NULL DEFAULT 'seat_coccyx',
+            source_type TEXT NOT NULL DEFAULT 'auto_generated',
+            generation_status TEXT NOT NULL DEFAULT 'ready',
+            seam_allowance_cm REAL NOT NULL DEFAULT 0.0,
+            bucket_depth_cm REAL NOT NULL DEFAULT 0.0,
+            rim_fillet_cm REAL NOT NULL DEFAULT 0.75,
+            foam_density_kg_m3 REAL NOT NULL DEFAULT 50.0,
+            foam_cost_per_kg REAL NOT NULL DEFAULT 145.0,
+            cover_color_hex TEXT NOT NULL DEFAULT '#283882',
+            has_cooling_gel INTEGER NOT NULL DEFAULT 1,
+            photo_params_json TEXT NOT NULL DEFAULT '{}',
+            contour_params_json TEXT NOT NULL DEFAULT '{}',
+            metrics_json TEXT NOT NULL DEFAULT '{}',
+            mesh_json TEXT NOT NULL DEFAULT '{}',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, product),
+            FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS ix_product_3d_models_user_status
+            ON product_3d_models(user_id, generation_status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS model3d_batch_jobs (
+            user_id INTEGER NOT NULL,
+            job_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            categories_json TEXT NOT NULL DEFAULT '[]',
+            overwrite_existing INTEGER NOT NULL DEFAULT 0,
+            use_ai_photo INTEGER NOT NULL DEFAULT 0,
+            total_eligible INTEGER NOT NULL DEFAULT 0,
+            processed_count INTEGER NOT NULL DEFAULT 0,
+            generated_count INTEGER NOT NULL DEFAULT 0,
+            skipped_existing_count INTEGER NOT NULL DEFAULT 0,
+            skipped_no_pattern_count INTEGER NOT NULL DEFAULT 0,
+            failed_count INTEGER NOT NULL DEFAULT 0,
+            items_json TEXT NOT NULL DEFAULT '[]',
+            error_message TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            finished_at TEXT,
+            PRIMARY KEY (user_id, job_id),
             FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
         """
@@ -462,6 +599,7 @@ def init_db() -> None:
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
         if "direction_mark" not in _table_columns(cur, "patterns"):
             cur.execute("ALTER TABLE patterns ADD COLUMN direction_mark TEXT NOT NULL DEFAULT ''")
+        _migrate_model3d_tables_if_needed(conn)
         conn.commit()
     else:
         _create_user_scoped_data_tables(cur)
@@ -472,6 +610,7 @@ def init_db() -> None:
             cur.execute("ALTER TABLE order_items ADD COLUMN bulk_blocks INTEGER NOT NULL DEFAULT 2")
         if "direction_mark" not in _table_columns(cur, "patterns"):
             cur.execute("ALTER TABLE patterns ADD COLUMN direction_mark TEXT NOT NULL DEFAULT ''")
+        _migrate_model3d_tables_if_needed(conn)
         conn.commit()
 
     conn.close()
@@ -487,6 +626,8 @@ def reset_user_state(user_id: int) -> None:
     cur.execute("DELETE FROM pinned_products WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM product_categories WHERE user_id = ?", (user_id,))
     cur.execute("DELETE FROM custom_categories WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM product_3d_models WHERE user_id = ?", (user_id,))
+    cur.execute("DELETE FROM model3d_batch_jobs WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
@@ -588,6 +729,7 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
         except Exception:
             user_settings = {}
     conn.close()
+    model3d_summaries = list_product_3d_models(user_id, include_mesh=False)
     return {
         "materials": materials,
         "patterns": patterns,
@@ -597,6 +739,7 @@ def load_full_state(user_id: int) -> Dict[str, Any]:
         "productCategories": product_categories,
         "customCategories": custom_categories,
         "userSettings": user_settings,
+        "model3dSummaries": model3d_summaries,
     }
 
 
@@ -1024,3 +1167,334 @@ def upsert_best_nest_cache(
     )
     conn.commit()
     conn.close()
+
+
+_MAX_MODEL3D_MESH_JSON_BYTES = 8 * 1024 * 1024  # 8 MB max per 3D mesh record
+
+
+def _safe_json_obj(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return {}
+
+
+def _safe_json_list(raw: Any) -> List[Any]:
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            pass
+    return []
+
+
+def _format_product_3d_row(row: sqlite3.Row, include_mesh: bool = True) -> Dict[str, Any]:
+    photo_params = _safe_json_obj(row["photo_params_json"])
+    contour_params = _safe_json_obj(row["contour_params_json"])
+    metrics = _safe_json_obj(row["metrics_json"])
+    out: Dict[str, Any] = {
+        "schemaVersion": "1.0",
+        "modelCode": row["product"],
+        "product": row["product"],
+        "category": row["category"] or "",
+        "geometryFamily": row["geometry_family"] or "seat_coccyx",
+        "sourceType": row["source_type"] or "auto_generated",
+        "generationStatus": row["generation_status"] or "ready",
+        "seamAllowanceCm": float(row["seam_allowance_cm"]),
+        "bucketDepthCm": float(row["bucket_depth_cm"]),
+        "rimFilletCm": float(row["rim_fillet_cm"]),
+        "foamDensityKgM3": float(row["foam_density_kg_m3"]),
+        "foamCostPerKg": float(row["foam_cost_per_kg"]),
+        "coverColorHex": row["cover_color_hex"] or "#283882",
+        "hasCoolingGel": bool(row["has_cooling_gel"]),
+        "contourParams": contour_params or {
+            "bucketDepth": float(row["bucket_depth_cm"]),
+            "rimFillet": float(row["rim_fillet_cm"]),
+            "hasGelWell": bool(row["has_cooling_gel"]),
+        },
+        "photoParams": photo_params,
+        "metrics": metrics,
+        "notes": row["notes"] or "",
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+    if include_mesh:
+        out["meshJson"] = _safe_json_obj(row["mesh_json"])
+    return out
+
+
+def list_product_3d_models(
+    user_id: int,
+    *,
+    include_mesh: bool = False,
+    only_ready: bool = False,
+) -> List[Dict[str, Any]]:
+    conn = get_conn()
+    cur = conn.cursor()
+    cols = (
+        "*"
+        if include_mesh
+        else (
+            "user_id, product, category, geometry_family, source_type, generation_status, "
+            "seam_allowance_cm, bucket_depth_cm, rim_fillet_cm, foam_density_kg_m3, foam_cost_per_kg, "
+            "cover_color_hex, has_cooling_gel, photo_params_json, contour_params_json, metrics_json, "
+            "notes, created_at, updated_at"
+        )
+    )
+    if only_ready:
+        rows = cur.execute(
+            f"SELECT {cols} FROM product_3d_models WHERE user_id = ? AND generation_status = 'ready' ORDER BY product ASC",
+            (user_id,),
+        ).fetchall()
+    else:
+        rows = cur.execute(
+            f"SELECT {cols} FROM product_3d_models WHERE user_id = ? ORDER BY product ASC",
+            (user_id,),
+        ).fetchall()
+    conn.close()
+    return [_format_product_3d_row(r, include_mesh=include_mesh) for r in rows]
+
+
+def get_product_3d_model(
+    user_id: int,
+    product: str,
+    *,
+    include_mesh: bool = True,
+) -> Dict[str, Any] | None:
+    clean_prod = str(product or "").strip()
+    if not clean_prod:
+        return None
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM product_3d_models WHERE user_id = ? AND product = ?",
+        (user_id, clean_prod),
+    ).fetchone()
+    if row is None:
+        row = cur.execute(
+            "SELECT * FROM product_3d_models WHERE user_id = ? AND LOWER(TRIM(product)) = LOWER(?)",
+            (user_id, clean_prod),
+        ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return _format_product_3d_row(row, include_mesh=include_mesh)
+
+
+def upsert_product_3d_model(
+    user_id: int,
+    product: str,
+    data: Dict[str, Any],
+) -> Dict[str, Any]:
+    clean_prod = str(product or "").strip()[:120]
+    if not clean_prod:
+        raise ValueError("Product code is required")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    mesh_str = json.dumps(data.get("meshJson") or {}, ensure_ascii=False)
+    if len(mesh_str.encode("utf-8")) > _MAX_MODEL3D_MESH_JSON_BYTES:
+        raise ValueError("Generated 3D mesh JSON exceeds maximum allowed size")
+
+    photo_params = data.get("photoParams") or {}
+    seam_cm = float(data.get("seamAllowanceCm", 0.0))
+    bucket_cm = float(data.get("bucketDepthCm", 0.0))
+    rim_cm = float(data.get("rimFilletCm", photo_params.get("rimFilletCm", 0.75)))
+    density = float(data.get("foamDensityKgM3", 50.0))
+    foam_cost = float(data.get("foamCostPerKg", 145.0))
+    has_gel = bool(data.get("hasCoolingGel", photo_params.get("hasCoolingGel", True)))
+    cover_hex = str(data.get("coverColorHex") or photo_params.get("coverColorHex") or "#283882").strip()[:16]
+    if not (len(cover_hex) == 7 and cover_hex.startswith("#")):
+        cover_hex = "#283882"
+
+    contour_params = data.get("contourParams") or {
+        "bucketDepth": round(bucket_cm, 2),
+        "rimFillet": round(rim_cm, 2),
+        "hasGelWell": has_gel,
+    }
+    metrics = data.get("metrics") or {}
+
+    conn = get_conn()
+    cur = conn.cursor()
+    existing = cur.execute(
+        "SELECT created_at FROM product_3d_models WHERE user_id = ? AND product = ?",
+        (user_id, clean_prod),
+    ).fetchone()
+    created_at = existing["created_at"] if existing else now_iso
+
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO product_3d_models (
+            user_id, product, category, geometry_family, source_type, generation_status,
+            seam_allowance_cm, bucket_depth_cm, rim_fillet_cm, foam_density_kg_m3, foam_cost_per_kg,
+            cover_color_hex, has_cooling_gel, photo_params_json, contour_params_json,
+            metrics_json, mesh_json, notes, created_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            clean_prod,
+            str(data.get("category") or "").strip()[:80],
+            str(data.get("geometryFamily") or "seat_coccyx").strip()[:60],
+            str(data.get("sourceType") or "auto_generated").strip()[:60],
+            str(data.get("generationStatus") or "ready").strip()[:40],
+            seam_cm,
+            bucket_cm,
+            rim_cm,
+            density,
+            foam_cost,
+            cover_hex,
+            1 if has_gel else 0,
+            json.dumps(photo_params, ensure_ascii=False),
+            json.dumps(contour_params, ensure_ascii=False),
+            json.dumps(metrics, ensure_ascii=False),
+            mesh_str,
+            str(data.get("notes") or "").strip()[:2000],
+            created_at,
+            now_iso,
+        ),
+    )
+    conn.commit()
+    row = cur.execute(
+        "SELECT * FROM product_3d_models WHERE user_id = ? AND product = ?",
+        (user_id, clean_prod),
+    ).fetchone()
+    conn.close()
+    return _format_product_3d_row(row, include_mesh=True)
+
+
+def delete_product_3d_model(user_id: int, product: str) -> bool:
+    clean_prod = str(product or "").strip()
+    if not clean_prod:
+        return False
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "DELETE FROM product_3d_models WHERE user_id = ? AND product = ?",
+        (user_id, clean_prod),
+    )
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def resolve_sync_user_id(sync_email: str | None = None) -> int | None:
+    """Resolve the authoritative factory account user_id for service-to-service Inspecto sync."""
+    target_email = (
+        str(sync_email or os.getenv("NESTOR_SYNC_USER_EMAIL") or get_settings().NESTOR_SYNC_USER_EMAIL or "")
+        .strip()
+        .lower()
+    )
+    conn = get_conn()
+    cur = conn.cursor()
+    if target_email:
+        row = cur.execute(
+            "SELECT user_id FROM users WHERE LOWER(email) = ? AND is_active = 1",
+            (target_email,),
+        ).fetchone()
+        conn.close()
+        return int(row["user_id"]) if row else None
+
+    row = cur.execute(
+        """
+        SELECT u.user_id,
+               (SELECT COUNT(*) FROM product_3d_models m WHERE m.user_id = u.user_id) AS m3d_cnt,
+               (SELECT COUNT(*) FROM patterns p WHERE p.user_id = u.user_id) AS pat_cnt
+        FROM users u
+        WHERE u.is_active = 1
+        ORDER BY m3d_cnt DESC, pat_cnt DESC, u.user_id ASC
+        LIMIT 1
+        """
+    ).fetchone()
+    conn.close()
+    return int(row["user_id"]) if row else None
+
+
+def upsert_model3d_batch_job(user_id: int, job_data: Dict[str, Any]) -> Dict[str, Any]:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    job_id = str(job_data["jobId"])
+    conn = get_conn()
+    cur = conn.cursor()
+    existing = cur.execute(
+        "SELECT created_at FROM model3d_batch_jobs WHERE user_id = ? AND job_id = ?",
+        (user_id, job_id),
+    ).fetchone()
+    created_at = existing["created_at"] if existing else str(job_data.get("createdAt") or now_iso)
+    cur.execute(
+        """
+        INSERT OR REPLACE INTO model3d_batch_jobs (
+            user_id, job_id, status, categories_json, overwrite_existing, use_ai_photo,
+            total_eligible, processed_count, generated_count, skipped_existing_count,
+            skipped_no_pattern_count, failed_count, items_json, error_message,
+            created_at, updated_at, finished_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            user_id,
+            job_id,
+            str(job_data.get("status") or "queued"),
+            json.dumps(job_data.get("categories") or [], ensure_ascii=False),
+            1 if job_data.get("overwriteExisting") else 0,
+            1 if job_data.get("useAiPhoto") else 0,
+            int(job_data.get("totalEligible", 0)),
+            int(job_data.get("processedCount", 0)),
+            int(job_data.get("generatedCount", 0)),
+            int(job_data.get("skippedExistingCount", 0)),
+            int(job_data.get("skippedNoPatternCount", 0)),
+            int(job_data.get("failedCount", 0)),
+            json.dumps(job_data.get("items") or [], ensure_ascii=False),
+            str(job_data.get("errorMessage") or "")[:1000],
+            created_at,
+            now_iso,
+            job_data.get("finishedAt"),
+        ),
+    )
+    conn.commit()
+    conn.close()
+    return get_model3d_batch_job(user_id, job_id) or job_data
+
+
+def get_model3d_batch_job(user_id: int, job_id: str) -> Dict[str, Any] | None:
+    conn = get_conn()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT * FROM model3d_batch_jobs WHERE user_id = ? AND job_id = ?",
+        (user_id, str(job_id)),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    total = int(row["total_eligible"])
+    proc = int(row["processed_count"])
+    pct = 100 if row["status"] == "completed" else (int(round(100 * proc / total)) if total > 0 else 0)
+    return {
+        "jobId": row["job_id"],
+        "status": row["status"],
+        "progressPct": min(100, max(0, pct)),
+        "categories": _safe_json_list(row["categories_json"]),
+        "overwriteExisting": bool(row["overwrite_existing"]),
+        "useAiPhoto": bool(row["use_ai_photo"]),
+        "totalEligible": total,
+        "processedCount": proc,
+        "generatedCount": int(row["generated_count"]),
+        "skippedExistingCount": int(row["skipped_existing_count"]),
+        "skippedNoPatternCount": int(row["skipped_no_pattern_count"]),
+        "failedCount": int(row["failed_count"]),
+        "items": _safe_json_list(row["items_json"]),
+        "errorMessage": row["error_message"] or "",
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+        "finishedAt": row["finished_at"],
+    }

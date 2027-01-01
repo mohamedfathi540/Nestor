@@ -17,11 +17,12 @@ import {
   runAndRenderNesting, renderNestingResult, renderMaterialsBar, renderPatternLibrary,
   runRollWidthOptimizer, renderFullSummary, renderCategoryManagerModal, renderOrderPickerModal,
   applyMaterialToRollControls, setEditMaterialHandler,
-  setEditPartShapeHandler, deleteMaterialByName
+  setEditPartShapeHandler, setOpenModel3DHandler, deleteMaterialByName
 } from './renderer.js?v=20261227b';
 import { renderMaterialsView } from './materials-view.js?v=20261219e';
 import { openPartEditor, bindPartEditorEvents } from './part-editor.js?v=20261219e';
 import { makePartSourceKey, savePartSource } from './part-sources.js?v=20261214c';
+import { initModel3DStudioUI, onActivateModel3DTab, openProductIn3DStudio } from './model3d-view.js?v=20270101d';
 
 let editingMaterialName = null;
 let deleteMaterialConfirmPending = false;
@@ -103,10 +104,11 @@ function switchTab(tabName, { preserveLibraryProduct = false } = {}) {
     b.classList.toggle('active', active);
     b.classList.toggle('text-slate-600', !active);
   });
-  ['nesting', 'saved', 'library', 'materials', 'optimizer', 'summary'].forEach(t => {
+  ['nesting', 'saved', 'library', 'model3d', 'materials', 'optimizer', 'summary'].forEach(t => {
     document.getElementById(`view-${t}`)?.classList.toggle('hidden', t !== tabName);
   });
   if (tabName === 'saved') renderSavedNestsView();
+  if (tabName === 'model3d') onActivateModel3DTab();
   if (tabName === 'optimizer') runRollWidthOptimizer(switchTab);
   if (tabName === 'summary') renderFullSummary();
   if (tabName === 'library') {
@@ -2500,6 +2502,18 @@ async function init() {
     renderOrderInputs,
     renderGroupPills,
     syncRollLabels,
+  });
+  setOpenModel3DHandler((prod) => openProductIn3DStudio(prod));
+  initModel3DStudioUI({
+    showToast,
+    switchTab,
+    onSummariesChanged: () => {
+      if (state.activeTab === 'library') renderPatternLibrary();
+      if (state.lastResult && state.activeTab === 'nesting') {
+        const badge = document.getElementById('marker-engine-badge')?.textContent || null;
+        renderNestingResult(state.lastResult, badge, { keepManualHistory: true });
+      }
+    },
   });
   await loadSavedNests();
   renderActiveSavedBanner();

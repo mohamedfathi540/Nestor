@@ -27,6 +27,7 @@ from .database import (
     update_saved_nest,
 )
 from .digitizer import extract_polygon_from_bytes
+from .model3d_router import internal_model3d_router, model3d_router
 from .nest_jobs import cancel_job, create_job, get_job
 from .nester import nest_batch
 from .routes.auth import auth_router, limiter
@@ -41,7 +42,7 @@ from .sparrow_engine import is_sparrow_available
 
 settings = get_settings()
 
-app = FastAPI(title="Nestor API", version="2.1.0")
+app = FastAPI(title="Nestor API", version="2.2.0")
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -50,7 +51,7 @@ app.add_middleware(
     allow_origins=settings.get_cors_origins(),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Internal-Sync-Key"],
 )
 
 
@@ -94,7 +95,7 @@ class ParseOrderRequest(BaseModel):
 def health():
     return {
         "status": "ok",
-        "backend": "Python FastAPI + OpenCV + Shapely + SQLite",
+        "backend": "Python FastAPI + OpenCV + Shapely + SciPy 3D + SQLite",
         "aiEnabled": is_ai_configured(),
         "authEnabled": True,
         "sparrowEnabled": is_sparrow_available(),
@@ -376,3 +377,5 @@ def api_ai_parse_order(
 
 
 app.include_router(protected_router)
+app.include_router(model3d_router)
+app.include_router(internal_model3d_router)

@@ -1,3 +1,4 @@
+import hmac
 import logging
 import secrets
 from functools import lru_cache
@@ -35,11 +36,25 @@ class Settings(BaseSettings):
     SPARROW_DEFAULT_TIME_SEC: int = 15
     SPARROW_MAX_TIME_SEC: int = 120
 
+    # Nestor <-> Inspecto Internal 3D Sync Bridge
+    INTERNAL_SYNC_KEY: Optional[str] = None
+    NESTOR_SYNC_USER_EMAIL: Optional[str] = None
+    INSPECTO_API_URL: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=str(_ROOT_ENV),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    def verify_internal_sync_key(self, provided_key: Optional[str]) -> bool:
+        import os
+
+        expected = (os.getenv("INTERNAL_SYNC_KEY") or self.INTERNAL_SYNC_KEY or "").strip()
+        candidate = (provided_key or "").strip()
+        if not expected or not candidate:
+            return False
+        return hmac.compare_digest(expected.encode("utf-8"), candidate.encode("utf-8"))
 
     def get_jwt_secret(self) -> str:
         global _EPHEMERAL_JWT_SECRET

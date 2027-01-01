@@ -269,3 +269,73 @@ Return ONLY valid JSON:
 }}"""
 
     return _generate_json_with_fallback(prompt)
+
+
+def calibrate_3d_from_cover(
+    image_parts: List[Any],
+    product_code: str,
+    geometry_family: str,
+    part_summary: List[Dict[str, Any]],
+    baseline_params: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Use Gemini Vision to infer product-specific 3D contour & through-hole parameters from THIS SKU's cover photo."""
+    if types is None:
+        raise RuntimeError("google-genai types module is unavailable")
+
+    baseline_json = json.dumps(baseline_params or {}, ensure_ascii=False)
+    prompt = f"""You are a 3D orthopedic memory-foam CAD engineer reconstructing the exact 3D shape of SKU "{product_code}" from its own product cover photo and 2D pattern parts.
+Product code: {product_code}
+Geometry family: {geometry_family}
+2D pattern parts (cm): {json.dumps(part_summary, ensure_ascii=False)}
+2D pattern-derived baseline: {baseline_json}
+
+CRITICAL RULE: Every product has a DIFFERENT 3D shape! Do NOT copy another product's shape. Carefully inspect ONLY the attached cover photo of "{product_code}":
+1. Surface profile type ("surfaceProfile"):
+   - "smooth_dome": round or oval flat/domed seat pad with NO rear horns and NO hole (e.g. smooth circular/oval pads).
+   - "donut_ring": oval or round hemorrhoid ring cushion with an OPEN THROUGH-HOLE in the center.
+   - "keyhole_slotted": seat cushion with an OPEN central oval/keyhole cutout hole in the middle and a rear coccyx groove/slot.
+   - "flat_contoured": relatively flat-topped U-cutout seat cushion with uniform side walls and subtle thigh contours (NO tall rear horns).
+   - "wedge_seat": wide car/office seat wedge with gentle raised side/rear rim and smooth top (no U-cutout, no hole).
+   - "coccyx_horned": sculpted orthopedic coccyx seat with a rear U-cutout AND prominent raised twin rear bolsters/horns.
+   - "bolstered_backrest": tall lumbar backrest with flared lateral wings.
+   - "hourglass_knee_pillow": heart/hourglass knee/leg spacer pillow with a concave center saddle.
+   - "leg_channel_support": leg/knee support block with two raised side ridges and a deep central longitudinal leg valley.
+   - "u_neck_pillow": U-shaped horseshoe cervical travel neck pillow.
+2. Center through-hole check:
+   - Set "hasCenterHole": true ONLY if the cushion in the photo has a real open through-hole / donut hole / central keyhole cutout all the way through the middle (NOTE: an open U-notch on the outer edge like a coccyx U-cutout or U-neck pillow is already in the 2D outer polygon, so set "hasCenterHole": false for outer-edge U-cutouts; set "hasCenterHole": true ONLY for an enclosed or semi-enclosed interior hole/slot inside the footprint!).
+   - If "hasCenterHole" is true, estimate "holeWidthCm" (inner X width in cm, typically 7.0..13.0), "holeDepthCm" (inner Z length in cm, typically 11.0..18.0), and "holeOffsetZRatio" (0.35 = shifted toward rear, 0.50 = dead center).
+3. Height & contour parameters (in cm, scaled realistically to the 2D pattern dimensions):
+   - "baseWedgeCm": base foam thickness in cm (typically 6.0..10.5; match side-strip width if present).
+   - "rearHornGain": height of twin rear horns ABOVE baseWedgeCm. MUST be 0.0..0.6 for smooth_dome, donut_ring, flat_contoured, or keyhole_slotted cushions that have a flat/even top! Only use 3.5..6.0 if tall twin rear horns clearly rise up in the photo.
+   - "outerSlopeGain": lateral side-wing bolster lift in cm (0.0 for flat/round pads, 0.8..2.6 for bolstered seats).
+   - "domeCrownCm": smooth convex dome puffiness across the center/top in cm (1.4..2.6 for smooth round/oval pads or plump donut rings; 0.0 for recessed bucket seats).
+   - "uSaddleDepth": rear center coccyx saddle drop in cm (0.0 for round/oval/wedge pads without a rear coccyx dip; 1.5..5.6 when a rear coccyx dip/slot is visible).
+   - "wellDepth": central pelvic recess depth in cm (0.0 for smooth domed pads; 0.8..3.0 for recessed seats).
+   - "thighChannelDepth": front dual thigh-groove depth in cm (0.0 for round/oval/donut pads without front W-grooves; 0.5..1.8 when front thigh channels are visible).
+   - "centerChannelDepth": longitudinal center groove/channel depth in cm (0.0 normally; 1.5..4.5 if a deep central leg channel or rear keyhole bridge slot is visible).
+   - "rimFilletCm": top edge roundness radius in cm (0.5..1.4).
+   - "hasCoolingGel": true ONLY if a blue cooling-gel pad is visible on top in the photo, otherwise false.
+   - "coverColorHex": accurate hex color of the main cushion cover in the photo (e.g. "#1f2430", "#283882", "#181a1f").
+
+Return ONLY valid JSON with these exact keys:
+{{
+  "surfaceProfile": "flat_contoured",
+  "baseWedgeCm": 7.4,
+  "rearHornGain": 0.0,
+  "outerSlopeGain": 0.5,
+  "domeCrownCm": 0.0,
+  "uSaddleDepth": 0.0,
+  "wellDepth": 1.0,
+  "thighChannelDepth": 0.5,
+  "centerChannelDepth": 0.0,
+  "hasCenterHole": false,
+  "holeWidthCm": 0.0,
+  "holeDepthCm": 0.0,
+  "holeOffsetZRatio": 0.5,
+  "rimFilletCm": 0.85,
+  "hasCoolingGel": false,
+  "coverColorHex": "#283882",
+  "notes": "1-sentence description of THIS specific product's 3D shape from its cover photo"
+}}"""
+
+    return _generate_json_with_fallback([prompt, *image_parts])

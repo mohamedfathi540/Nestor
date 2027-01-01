@@ -4,7 +4,7 @@ import {
   getProductCategory, setProductCategory, getUniqueCategories, addCustomCategory, renameCategory, deleteCategory, getProductColor
 } from './state.js?v=20261219a';
 import { nestBatch, transformPoly, getRotatedDims, polyToSmoothSvgPath, buildDirectionMarkSvg } from './nesting-engine.js?v=20261219a';
-import { calculateWeightCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
+import { calculateWeightCost, calculateFoamCoreCost, resolveMaterialCostConfig, gsmToMetersPerKg } from './cost-calculator.js?v=20261215l';
 import {
   exportProductPartsPNG,
   exportSinglePartPNG,
@@ -19,6 +19,7 @@ import {
 
 let _onEditMaterial = null;
 let _onEditPartShape = null;
+let _onOpenModel3D = null;
 
 export function setEditMaterialHandler(handler) {
   _onEditMaterial = handler;
@@ -26,6 +27,10 @@ export function setEditMaterialHandler(handler) {
 
 export function setEditPartShapeHandler(handler) {
   _onEditPartShape = handler;
+}
+
+export function setOpenModel3DHandler(handler) {
+  _onOpenModel3D = handler;
 }
 
 export function deleteMaterialByName(name) {
@@ -1083,7 +1088,20 @@ export function renderNestingResult(res, badgeOverride = null, opts = {}) {
     kpiWasteSub.textContent = `Lost: ${wasteWeightKg.toFixed(2)} kg (${wasteLayerWeightKg.toFixed(2)} kg/lay) · ${Math.round(wasteCostEgp).toLocaleString()} EGP`;
   }
   document.getElementById('kpi-cost').textContent = `${Math.round(totalCostEgp).toLocaleString()} EGP`;
-  document.getElementById('kpi-pcs-sub').textContent = `${totalWeightKg.toFixed(2)} kg (${layerWeightKg.toFixed(2)} kg/lay) · ${costPerUnit.toFixed(1)} EGP/unit`;
+  let pcsSubText = `${totalWeightKg.toFixed(2)} kg (${layerWeightKg.toFixed(2)} kg/lay) · ${costPerUnit.toFixed(1)} EGP/unit`;
+  if (state.layoutMode === 'product' && state.activeProduct && state.activeProduct !== '__ALL__') {
+    const m3dSum = state.model3dSummaries?.[state.activeProduct];
+    const estWeightG = Number(m3dSum?.metrics?.estFoamWeightG || 0);
+    if (estWeightG > 0) {
+      const foamInfo = calculateFoamCoreCost({
+        estFoamWeightG: estWeightG,
+        foamCostPerKg: m3dSum?.foamCostPerKg ?? state.foamCostPerKg ?? 145,
+        unitsCut: res.unitsCut,
+      });
+      pcsSubText += ` · +Foam ${Math.round(estWeightG)}g (${foamInfo.foamCostPerUnitEgp.toFixed(1)} EGP/u)`;
+    }
+  }
+  document.getElementById('kpi-pcs-sub').textContent = pcsSubText;
 
   const resolvedBadge = badgeOverride || (
     state.truePoly ? 'True Polygon · LNS Bitset' : 'Bounding-Box Mode'
@@ -2748,7 +2766,12 @@ export function renderPatternLibrary() {
             <div class="space-y-1.5">
               <div class="flex items-start justify-between gap-2">
                 <h3 dir="auto" class="text-base font-bold text-slate-900 group-hover:text-blue-600 transition break-words">${safeProd}</h3>
-                <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full shrink-0">${parts.length} parts</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${state.model3dSummaries?.[prod]?.metrics?.volumeLiters
+                    ? `<span class="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums" title="Calibrated 3D Volume">${Number(state.model3dSummaries[prod].metrics.volumeLiters).toFixed(2)} L</span>`
+                    : ''}
+                  <span class="text-xs font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">${parts.length} parts</span>
+                </div>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <p class="text-xs text-slate-500 shrink-0">${totalCutsPerUnit} cuts / unit</p>
@@ -2766,6 +2789,10 @@ export function renderPatternLibrary() {
                 <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
               </span>
               <div class="flex items-center gap-1">
+                <button type="button" data-open-3d="${safeProd}" title="Open 3D &amp; Volume Calibration Studio" class="px-2 py-1 rounded-lg text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition flex items-center gap-1">
+                  <i data-lucide="box" class="w-3 h-3"></i>
+                  <span>3D</span>
+                </button>
                 <button type="button" data-toggle-pin="${safeProd}" title="${isPinned ? 'Unpin product' : 'Pin product to top'}" class="p-1.5 rounded-lg ${isPinned ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-slate-400 hover:text-amber-600 hover:bg-amber-50'} transition">
                   <i data-lucide="pin" class="w-3.5 h-3.5"></i>
                 </button>
@@ -2900,6 +2927,13 @@ export function renderPatternLibrary() {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         openCopyPatternModal({ mode: 'product', productName: btn.dataset.copyProd });
+      });
+    });
+
+    grid.querySelectorAll('[data-open-3d]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (_onOpenModel3D) _onOpenModel3D(btn.dataset.open3d);
       });
     });
 
@@ -3078,6 +3112,7 @@ export function renderPatternLibrary() {
             <button type="button" data-print-prod-whole="${safeProd}" title="Print 1 complete product unit at 1:1 physical scale (repeats parts with Qty 2, 3, etc.)" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Whole Unit</button>
             <button type="button" data-export-prod-svg11="${safeProd}" title="Download every part of this product as its own separate 1:1 scale SVG file" class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="ruler" class="w-3.5 h-3.5"></i> 1:1 Solo SVGs</button>
             <button type="button" data-export-prod-png="${safeProd}" title="Extract all pattern parts of this product as a PNG photo" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="image-down" class="w-3.5 h-3.5"></i> Export PNG</button>
+            <button type="button" data-open-3d="${safeProd}" title="Open 3D &amp; Volume Calibration Studio for this product" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="box" class="w-3.5 h-3.5"></i> 3D &amp; Volume</button>
             <button type="button" data-copy-prod="${safeProd}" title="Copy entire product to use with a different fabric material" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Product</button>
             <button type="button" data-add-part-to="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Part</button>
             <button type="button" data-del-prod="${safeProd}" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Product</button>
@@ -3166,6 +3201,9 @@ export function renderPatternLibrary() {
   }));
   grid.querySelectorAll('[data-copy-prod]').forEach(btn => btn.addEventListener('click', () => {
     openCopyPatternModal({ mode: 'product', productName: btn.dataset.copyProd });
+  }));
+  grid.querySelectorAll('[data-open-3d]').forEach(btn => btn.addEventListener('click', () => {
+    if (_onOpenModel3D) _onOpenModel3D(btn.dataset.open3d);
   }));
   grid.querySelectorAll('[data-copy-part]').forEach(btn => btn.addEventListener('click', () => {
     openCopyPatternModal({ mode: 'part', partId: btn.dataset.copyPart });

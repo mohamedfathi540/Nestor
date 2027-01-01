@@ -96,9 +96,26 @@ export const state = {
   savedNests: [],
   activeSavedNestId: null,
   savedNestsSearchQuery: '',
+  model3dSummaries: {},
+  activeModel3dProduct: '',
+  foamCostPerKg: 145,
   optChart: null,
   digitizerPoly: [[0, 0], [1, 0], [1, 1], [0, 1]]
 };
+
+export function upsertModel3dSummary(record) {
+  if (!record || typeof record !== 'object') return;
+  const code = String(record.product || record.modelCode || '').trim();
+  if (!code) return;
+  if (!state.model3dSummaries || typeof state.model3dSummaries !== 'object') {
+    state.model3dSummaries = {};
+  }
+  const { meshJson, mesh_json, ...summary } = record;
+  state.model3dSummaries[code] = summary;
+  if (Number.isFinite(Number(record.foamCostPerKg)) && Number(record.foamCostPerKg) >= 0) {
+    state.foamCostPerKg = Number(record.foamCostPerKg);
+  }
+}
 
 export async function loadInitialData() {
   try {
@@ -124,7 +141,14 @@ export async function loadInitialData() {
       state.productCategories = db.productCategories && typeof db.productCategories === 'object' ? db.productCategories : {};
       state.customCategories = Array.isArray(db.customCategories) ? db.customCategories.filter(x => typeof x === 'string' && x.trim()) : [];
       state.userSettings = normalizeUserSettings(db.userSettings);
+      state.model3dSummaries = {};
+      if (Array.isArray(db.model3dSummaries)) {
+        for (const item of db.model3dSummaries) {
+          upsertModel3dSummary(item);
+        }
+      }
       state.activeProduct = state.orderItems[0]?.product || state.patterns[0]?.product || '';
+      state.activeModel3dProduct = state.activeProduct || '';
       state.activeFabric = state.materials[0]?.name || state.patterns[0]?.fabric || '';
       defaults.materials = structuredClone(state.materials);
       defaults.patterns = structuredClone(state.patterns);
@@ -181,6 +205,8 @@ export function saveUiSession() {
     optFabricSelect: state.optFabricSelect || '',
     layoutMode: state.layoutMode === 'fabric' ? 'fabric' : 'product',
     activeProduct: state.activeProduct || '',
+    activeModel3dProduct: state.activeModel3dProduct || '',
+    foamCostPerKg: Number.isFinite(Number(state.foamCostPerKg)) ? Number(state.foamCostPerKg) : 145,
     activeFabric: state.activeFabric || '',
     orderFabricFilter: state.orderFabricFilter || '',
     rollWidthCm: state.rollWidthCm,
@@ -218,12 +244,19 @@ export function loadUiSession() {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return false;
 
-    const validTabs = new Set(['nesting', 'saved', 'library', 'materials', 'optimizer', 'summary']);
+    const validTabs = new Set(['nesting', 'saved', 'library', 'model3d', 'materials', 'optimizer', 'summary']);
     if (validTabs.has(saved.activeTab)) state.activeTab = saved.activeTab;
 
     const prods = getUniqueProducts();
     const orderProds = getActiveOrderProducts();
     const fabrics = getUniqueFabrics();
+
+    if (saved.activeModel3dProduct && prods.includes(saved.activeModel3dProduct)) {
+      state.activeModel3dProduct = saved.activeModel3dProduct;
+    }
+    if (Number.isFinite(Number(saved.foamCostPerKg)) && Number(saved.foamCostPerKg) >= 0) {
+      state.foamCostPerKg = Number(saved.foamCostPerKg);
+    }
 
     if (saved.selectedLibraryProduct && prods.includes(saved.selectedLibraryProduct)) {
       state.selectedLibraryProduct = saved.selectedLibraryProduct;

@@ -25,10 +25,12 @@
   </script>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- TODO(security): add verified sha384 Subresource Integrity (SRI) hash or bundle three@0.128.0 locally -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css?v=20261229e">
+  <link rel="stylesheet" href="css/styles.css?v=20270101c">
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
 
@@ -53,6 +55,10 @@
         <button type="button" data-tab="library" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="shapes" class="w-3.5 h-3.5"></i>
           <span>Products &amp; Digitizer</span>
+        </button>
+        <button type="button" data-tab="model3d" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
+          <i data-lucide="box" class="w-3.5 h-3.5"></i>
+          <span>3D &amp; Volume</span>
         </button>
         <button type="button" data-tab="materials" class="tab-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition whitespace-nowrap flex items-center gap-1.5">
           <i data-lucide="layers" class="w-3.5 h-3.5"></i>
@@ -619,6 +625,98 @@
     </div>
   </div>
 
+  <!-- Batch Generate 3D Models (Seats · Pillows · Supports) Modal -->
+  <div id="batch-model3d-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div>
+          <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="box" class="w-4 h-4 text-blue-600"></i>
+            <span>Batch Generate 3D &amp; Volume (Seats · Pillows · Supports)</span>
+          </h3>
+          <p class="text-[11px] text-slate-500 mt-0.5">Reconstruct watertight 1:1 3D meshes, volumes (L / cm³), and foam weights across selected categories.</p>
+        </div>
+        <button type="button" id="btn-close-batch-3d" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <!-- Category Selection & Options -->
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+          <div class="text-xs font-bold text-slate-700">Target Product Categories</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-800 cursor-pointer">
+              <input type="checkbox" data-m3d-batch-cat="Seats" checked class="rounded border-blue-300 text-blue-600">
+              <span>Seats</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-800 cursor-pointer">
+              <input type="checkbox" data-m3d-batch-cat="Pillows" checked class="rounded border-blue-300 text-blue-600">
+              <span>Pillows</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-800 cursor-pointer">
+              <input type="checkbox" data-m3d-batch-cat="Supports" checked class="rounded border-blue-300 text-blue-600">
+              <span>Supports</span>
+            </label>
+            <div id="m3d-batch-extra-cats" class="flex flex-wrap items-center gap-2"></div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-4 text-xs text-slate-700">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input id="m3d-batch-overwrite" type="checkbox" class="rounded border-slate-300 text-blue-600">
+              <span>Overwrite existing calibrated 3D models</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input id="m3d-batch-ai-photo" type="checkbox" checked class="rounded border-slate-300 text-indigo-600">
+              <span>Calibrate each product's 3D contours from its own Cover Photo (AI + OpenCV)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Dry-Run Eligibility KPI Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+          <div class="rounded-xl bg-blue-50 border border-blue-200 p-2.5">
+            <div id="m3d-batch-cnt-eligible" class="text-lg font-bold text-blue-700 tabular-nums">0</div>
+            <div class="text-[11px] font-medium text-blue-800">Eligible to Build</div>
+          </div>
+          <div class="rounded-xl bg-sky-50 border border-sky-200 p-2.5">
+            <div id="m3d-batch-cnt-covers" class="text-lg font-bold text-sky-700 tabular-nums">0</div>
+            <div class="text-[11px] font-medium text-sky-800">With Cover Photo</div>
+          </div>
+          <div class="rounded-xl bg-amber-50 border border-amber-200 p-2.5">
+            <div id="m3d-batch-cnt-existing" class="text-lg font-bold text-amber-700 tabular-nums">0</div>
+            <div class="text-[11px] font-medium text-amber-800">Protected Existing</div>
+          </div>
+          <div class="rounded-xl bg-slate-100 border border-slate-200 p-2.5">
+            <div id="m3d-batch-cnt-missing" class="text-lg font-bold text-slate-700 tabular-nums">0</div>
+            <div class="text-[11px] font-medium text-slate-600">Missing Patterns</div>
+          </div>
+        </div>
+
+        <!-- Live Progress Bar -->
+        <div id="m3d-batch-progress-box" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2">
+          <div class="flex items-center justify-between text-xs font-semibold text-emerald-800">
+            <span id="m3d-batch-progress-label">Building 3D meshes…</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-emerald-100 overflow-hidden">
+            <div id="m3d-batch-progress-fill" class="h-full bg-emerald-600 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Per-SKU Preview & Result List -->
+        <div id="m3d-batch-items-list" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2 shrink-0">
+        <button type="button" id="btn-cancel-batch-3d" class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600">Close</button>
+        <button type="button" id="m3d-btn-start-batch" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition">
+          <i data-lucide="play" class="w-3.5 h-3.5"></i>
+          <span>Generate 3D Models</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <main class="w-full max-w-[1920px] mx-auto px-4 sm:px-6 py-5 flex-1">
 
     <!-- ==================== TAB 1: MARKER NESTING ==================== -->
@@ -1121,6 +1219,9 @@
           <button type="button" id="btn-open-product-modal" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
             <i data-lucide="package-plus" class="w-4 h-4"></i> New Product
           </button>
+          <button type="button" id="btn-open-batch-3d" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm" title="Batch reconstruct 3D models &amp; foam volumes for Seats, Pillows, and Supports">
+            <i data-lucide="box" class="w-4 h-4"></i> Batch Generate 3D
+          </button>
           <div class="hidden">
             <button type="button" id="btn-lib-add-material" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm">
               <i data-lucide="layers" class="w-4 h-4"></i> Add Fabric Material
@@ -1317,6 +1418,333 @@
       <div id="pattern-grid" class="space-y-5"></div>
     </section>
 
+    <!-- ==================== TAB 2.2: 3D MODEL & FOAM VOLUME CALIBRATION STUDIO ==================== -->
+    <section id="view-model3d" class="hidden space-y-4">
+      <div id="nestor-3d-root" class="w-full space-y-4">
+        <!-- Studio Top Header & Product / Reconstructor Bar -->
+        <div class="m3d-dark-card rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-xl text-slate-100 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                  <i data-lucide="box" class="w-5 h-5 text-sky-400"></i>
+                  <span>3D &amp; Volume Calibration Studio</span>
+                </h2>
+                <span id="m3d-status-badge" class="px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30 text-xs font-semibold">Coccyx / Orthopedic Seat</span>
+                <span id="m3d-watertight-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 text-xs font-bold">✓ Watertight · 0 Open Edges</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">Build once from 1:1 digitized patterns &amp; each SKU's cover photo, fine-tune live at 60 FPS, export 1:1 STL/OBJ, and sync directly with Inspecto.</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="m3d-btn-open-batch" class="px-3 py-2 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 flex items-center gap-1.5 transition">
+                <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-400"></i>
+                <span>Batch Generate 3D</span>
+              </button>
+              <button type="button" id="m3d-btn-push-inspecto" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm flex items-center gap-1.5 transition" title="Publish or push calibrated 3D mesh &amp; volume to Inspecto">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Push to Inspecto</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-800">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="m3d-product-select" class="text-xs font-semibold text-slate-300">Active SKU:</label>
+              <select id="m3d-product-select" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs sm:text-sm font-bold text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 min-w-[200px]"></select>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="m3d-family-select" class="text-xs font-semibold text-slate-300">3D Reconstructor:</label>
+              <select id="m3d-family-select" class="rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500">
+                <option value="seat_coccyx">Coccyx / Orthopedic Seat (seat_coccyx)</option>
+                <option value="backrest_bolstered">Bolstered Lumbar Backrest (backrest_bolstered)</option>
+                <option value="pillow_contoured">Contoured Cervical Pillow (pillow_contoured)</option>
+                <option value="wedge_block">Inclined Support Wedge (wedge_block)</option>
+                <option value="extruded_profile">Extruded Cushion Profile (extruded_profile)</option>
+              </select>
+              <button type="button" id="m3d-btn-rebuild" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                <span>Rebuild from 2D Patterns</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="m3d-product-pills" class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80"></div>
+        </div>
+
+        <!-- Main CAD Studio Grid: Left 8-col Three.js Viewport + Pattern Summary, Right 4-col Volume + Cover Photo + Live 60-FPS Controls -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start text-slate-100">
+          <!-- 3D Viewport & Pattern Parts Column -->
+          <div class="lg:col-span-8 flex flex-col gap-3">
+            <div id="m3d-viewport-wrap" class="relative w-full h-[540px] sm:h-[580px] rounded-2xl border border-slate-800 shadow-2xl overflow-hidden cursor-grab active:cursor-grabbing select-none" style="background: radial-gradient(circle at 50% 35%, #1e293b 0%, #090d16 78%); touch-action: none;">
+              <canvas id="m3d-three-canvas" class="w-full h-full block"></canvas>
+
+              <div id="m3d-loading-overlay" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center z-20">
+                <div class="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-sky-300 shadow-lg">
+                  Reconstructing high-res watertight 3D mesh…
+                </div>
+              </div>
+
+              <!-- Top-left: View Modes -->
+              <div class="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
+                <button type="button" data-mode="cover" class="m3d-mode-btn pill-active px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Cover Velvet</button>
+                <button type="button" data-mode="black" class="m3d-mode-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Black Velvet</button>
+                <button type="button" data-mode="gel" class="m3d-mode-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Foam + Blue Gel</button>
+                <button type="button" data-mode="parts" class="m3d-mode-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Pattern Parts</button>
+                <button type="button" data-mode="wireframe" class="m3d-mode-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Wireframe</button>
+                <button type="button" id="m3d-btn-explode" class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition">Explode Parts</button>
+              </div>
+
+              <!-- Top-right: Turntable & Camera Reset -->
+              <div class="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+                <button type="button" id="m3d-btn-spin" class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-200 hover:bg-slate-800 transition" title="Toggle smooth 360° turntable inspection">Auto-Spin</button>
+                <button type="button" id="m3d-btn-reset-cam" class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">Reset View</button>
+              </div>
+
+              <!-- Bottom-left: Camera Presets -->
+              <div class="absolute bottom-3 left-3 flex flex-wrap gap-1.5 z-10">
+                <button type="button" data-cam="iso" class="m3d-cam-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">3/4 View</button>
+                <button type="button" data-cam="front" class="m3d-cam-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">Front Edge</button>
+                <button type="button" data-cam="rear" class="m3d-cam-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">Rear Cutout</button>
+                <button type="button" data-cam="side" class="m3d-cam-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">Side Profile</button>
+                <button type="button" data-cam="top" class="m3d-cam-btn px-2.5 py-1 rounded-md text-xs font-medium bg-slate-900/85 border border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800 transition">Top</button>
+              </div>
+
+              <!-- Bottom-right: 1:1 CAD Export Actions -->
+              <div class="absolute bottom-3 right-3 flex flex-wrap items-center gap-1.5 z-10">
+                <button type="button" id="m3d-btn-export-stl" class="px-3 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow transition" title="Download compact binary 1:1 STL in millimeters (mm)">Binary .STL (mm)</button>
+                <button type="button" id="m3d-btn-export-stl-ascii" class="px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition" title="Download human-readable ASCII 1:1 STL in millimeters (mm)">ASCII .STL</button>
+                <button type="button" id="m3d-btn-export-obj" class="px-2.5 py-1 rounded-md bg-slate-900/85 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold transition" title="Download grouped Wavefront OBJ by pattern part in centimeters (cm)">Grouped .OBJ (cm)</button>
+              </div>
+            </div>
+
+            <!-- 2D Digitized Pattern Parts Summary Card -->
+            <div class="m3d-dark-card rounded-2xl bg-slate-900 border border-slate-800 p-4 shadow-lg">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">1:1 Digitized 2D Pattern Parts Used</span>
+                  <span id="m3d-parts-count-badge" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-semibold tabular-nums">0 parts</span>
+                </div>
+                <span id="m3d-parts-total-area" class="text-xs font-mono text-sky-400 font-semibold tabular-nums">-- cm² total pattern</span>
+              </div>
+              <div id="m3d-parts-summary-list" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2"></div>
+            </div>
+          </div>
+
+          <!-- Right Control Panel -->
+          <aside class="lg:col-span-4 flex flex-col gap-3">
+            <!-- Final 3D Volume Hero Card -->
+            <div class="m3d-dark-card rounded-2xl bg-gradient-to-br from-sky-950 to-slate-900 border border-sky-500/30 p-4 shadow-xl">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-xs uppercase tracking-wider font-semibold text-sky-400">Final 3D Foam Volume</span>
+                <span id="m3d-badge-sa" class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 font-mono">0.0 cm seam</span>
+              </div>
+              <div class="flex items-baseline gap-2.5">
+                <span id="m3d-out-vol-l" class="text-3xl font-bold text-white tracking-tight tabular-nums">-- L</span>
+                <span id="m3d-out-vol-cm3" class="text-sm font-medium text-slate-300 tabular-nums">(-- cm³)</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-slate-800/90 text-center">
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">W × D × H</div>
+                  <div id="m3d-out-dims" class="text-xs font-semibold text-slate-100 mt-0.5 tabular-nums">--</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">3D Surface</div>
+                  <div id="m3d-out-area" class="text-xs font-semibold text-slate-100 mt-0.5 tabular-nums">--</div>
+                  <div id="m3d-out-match" class="text-[10px] text-sky-400 tabular-nums">--% match</div>
+                </div>
+                <div>
+                  <div class="text-[10px] uppercase text-slate-400">Foam Weight</div>
+                  <div id="m3d-out-weight" class="text-xs font-semibold text-emerald-400 mt-0.5 tabular-nums">--</div>
+                  <div id="m3d-out-foam-cost" class="text-[10px] text-emerald-300/80 tabular-nums">-- EGP</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Cover Photo Reference & Multi-Angle AI Calibration Card -->
+            <div class="m3d-dark-card rounded-2xl bg-slate-900 border border-slate-800 p-4 flex flex-col gap-2.5 shadow-lg">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">SKU Cover Photo Calibration</span>
+                <button type="button" id="m3d-btn-compare" class="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-sky-600/30 border border-sky-500/50 text-sky-300 hover:bg-sky-600/50 transition" title="Toggle between THIS SKU's cover-photo-calibrated 3D shape and 2D-pattern-only baseline">Cover Photo 3D</button>
+              </div>
+
+              <div class="relative w-full h-36 rounded-xl bg-white/95 border border-slate-700/80 overflow-hidden flex items-center justify-center p-1.5">
+                <img id="m3d-cover-preview" alt="Product cover reference" class="hidden w-full h-full object-contain rounded-lg" />
+                <div id="m3d-cover-empty" class="text-center px-3 space-y-1">
+                  <div class="text-xs font-semibold text-slate-600">No cover photo attached for this SKU</div>
+                  <div class="text-[11px] text-slate-500">Upload a cover or angle photo below to sample fabric color &amp; calibrate 3D contours</div>
+                </div>
+              </div>
+
+              <!-- Cover Upload + Extra Multi-Angle Photos + Color Swatch -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div class="flex items-center gap-2">
+                  <input id="m3d-cover-color-picker" type="color" value="#283882" class="w-7 h-7 rounded cursor-pointer border border-slate-600 bg-slate-800" title="Adjust fabric cover color">
+                  <span id="m3d-cover-hex-label" class="font-mono text-xs text-slate-300">#283882</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer transition">
+                    <span>Replace Cover</span>
+                    <input id="m3d-upload-cover-input" type="file" accept="image/*" class="hidden">
+                  </label>
+                  <label class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-indigo-500/40 text-[11px] font-semibold text-indigo-300 cursor-pointer transition" title="Attach extra side/top/bare-foam angle photos for multi-view Gemini Vision calibration">
+                    <span>+ Angle Photos</span>
+                    <input id="m3d-extra-photos-input" type="file" accept="image/*" multiple class="hidden">
+                  </label>
+                </div>
+              </div>
+
+              <div id="m3d-extra-photos-wrap" class="hidden flex items-center justify-between gap-2 rounded-lg bg-slate-950/70 border border-slate-800 px-2.5 py-1.5">
+                <div id="m3d-extra-photos-strip" class="flex items-center gap-1.5 overflow-x-auto"></div>
+                <button type="button" id="m3d-btn-clear-extra-photos" class="text-[11px] font-semibold text-rose-400 hover:text-rose-300 shrink-0">Clear</button>
+              </div>
+
+              <button type="button" id="m3d-btn-calibrate-photo" class="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow transition flex items-center justify-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span>Calibrate 3D Shape with Cover Photo (AI)</span>
+              </button>
+              <p id="m3d-cal-status" class="text-[11px] text-emerald-400 leading-snug bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5"></p>
+            </div>
+
+            <!-- Live Reconstruction Parameters (Simultaneous 60 FPS) -->
+            <div class="m3d-dark-card rounded-2xl bg-slate-900 border border-slate-800 p-4 flex flex-col gap-3.5 shadow-lg">
+              <div class="flex items-center justify-between">
+                <span class="text-xs uppercase tracking-wider font-semibold text-slate-400">Live 3D Parameters (60 FPS)</span>
+                <span id="m3d-profile-pill" class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-sky-300">auto</span>
+              </div>
+
+              <!-- Seam Allowance: 0.0 .. 1.2 cm -->
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <label for="m3d-slider-sa" class="font-medium text-slate-200">Seam Allowance (per edge)</label>
+                  <span id="m3d-val-sa" class="font-mono text-sky-400 font-semibold tabular-nums">0.00 cm</span>
+                </div>
+                <input id="m3d-slider-sa" type="range" min="0" max="1.2" step="0.05" value="0.0" class="w-full accent-sky-400 cursor-pointer" />
+                <div class="flex gap-1.5 mt-1.5">
+                  <button type="button" data-sa="0.0" class="m3d-sa-preset flex-1 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Net 0 cm</button>
+                  <button type="button" data-sa="0.5" class="m3d-sa-preset flex-1 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">0.5 cm</button>
+                  <button type="button" data-sa="0.8" class="m3d-sa-preset flex-1 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">0.8 cm</button>
+                  <button type="button" data-sa="1.0" class="m3d-sa-preset flex-1 py-1 rounded text-[11px] font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">1.0 cm</button>
+                </div>
+              </div>
+
+              <!-- Contour / Bucket Depth: -1.2 .. +1.2 cm (0.0 = Calibrated) -->
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <label for="m3d-slider-bucket" class="font-medium text-slate-200">Well / Seat Bucket Offset</label>
+                  <span id="m3d-val-bucket" class="font-mono text-sky-400 font-semibold tabular-nums">0.0 cm (Calibrated)</span>
+                </div>
+                <input id="m3d-slider-bucket" type="range" min="-1.2" max="1.2" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer" />
+                <div class="flex justify-between text-[10px] text-slate-400 mt-0.5">
+                  <span>-1.2 cm Fuller</span>
+                  <span>0.0 Calibrated</span>
+                  <span>+1.2 cm Deeper</span>
+                </div>
+              </div>
+
+              <!-- Top Rim Fillet: 0.2 .. 1.5 cm -->
+              <div>
+                <div class="flex justify-between text-xs mb-1">
+                  <label for="m3d-slider-rim" class="font-medium text-slate-200">Top Rim Fillet Radius</label>
+                  <span id="m3d-val-rim" class="font-mono text-sky-400 font-semibold tabular-nums">0.75 cm</span>
+                </div>
+                <input id="m3d-slider-rim" type="range" min="0.2" max="1.5" step="0.05" value="0.75" class="w-full accent-sky-400 cursor-pointer" />
+              </div>
+
+              <!-- Memory Foam Density + Cost/kg -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="sm:col-span-2">
+                  <div class="flex justify-between text-xs mb-1">
+                    <label for="m3d-select-density" class="font-medium text-slate-200">Memory Foam Density</label>
+                    <span id="m3d-val-density" class="font-mono text-emerald-400 font-semibold tabular-nums">50 kg/m³</span>
+                  </div>
+                  <select id="m3d-select-density" class="w-full rounded-lg bg-slate-800 border border-slate-700 text-slate-100 text-xs px-2.5 py-2">
+                    <option value="35">35 kg/m³ — Ultra-Soft Pillow</option>
+                    <option value="40">40 kg/m³ — Soft Memory Foam</option>
+                    <option value="45">45 kg/m³ — Medium-Soft (45D)</option>
+                    <option value="50" selected>50 kg/m³ — Standard Ergonomic (50D)</option>
+                    <option value="55">55 kg/m³ — Firm Seat Support (55D)</option>
+                    <option value="60">60 kg/m³ — High-Density Orthopedic</option>
+                    <option value="70">70 kg/m³ — Extra-Firm Rebound</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="m3d-in-foam-cost" class="block text-xs font-medium text-slate-200 mb-1">EGP / kg</label>
+                  <input id="m3d-in-foam-cost" type="number" min="0" max="10000" step="5" value="145" class="w-full rounded-lg bg-slate-800 border border-slate-700 text-slate-100 px-2.5 py-1.5 text-xs font-semibold tabular-nums">
+                </div>
+              </div>
+
+              <!-- Collapsible Advanced Contour Fine-Tuning (Simultaneous 60 FPS) -->
+              <details class="rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2 text-xs">
+                <summary class="cursor-pointer font-semibold text-slate-300 hover:text-white select-none flex items-center justify-between">
+                  <span>Advanced Contour Fine-Tuning (60 FPS)</span>
+                  <span class="text-[10px] text-slate-400">Base · Horns · Dome · Saddle</span>
+                </summary>
+                <div class="space-y-2.5 pt-3 mt-2 border-t border-slate-800">
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-base" class="text-slate-300">Base Thickness</label>
+                      <span id="m3d-val-adv-base" class="font-mono text-sky-400">7.4 cm</span>
+                    </div>
+                    <input id="m3d-adv-base" type="range" min="3.5" max="14.0" step="0.1" value="7.4" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-horn" class="text-slate-300">Rear Bolster / Horn Rise</label>
+                      <span id="m3d-val-adv-horn" class="font-mono text-sky-400">0.0 cm</span>
+                    </div>
+                    <input id="m3d-adv-horn" type="range" min="0" max="7.5" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-slope" class="text-slate-300">Outer Side Wing Lift</label>
+                      <span id="m3d-val-adv-slope" class="font-mono text-sky-400">0.0 cm</span>
+                    </div>
+                    <input id="m3d-adv-slope" type="range" min="0" max="4.5" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-dome" class="text-slate-300">Smooth Dome Crown</label>
+                      <span id="m3d-val-adv-dome" class="font-mono text-sky-400">0.0 cm</span>
+                    </div>
+                    <input id="m3d-adv-dome" type="range" min="0" max="4.5" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-saddle" class="text-slate-300">Rear U-Saddle Carve</label>
+                      <span id="m3d-val-adv-saddle" class="font-mono text-sky-400">0.0 cm</span>
+                    </div>
+                    <input id="m3d-adv-saddle" type="range" min="0" max="7.5" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <div>
+                    <div class="flex justify-between text-[11px] mb-0.5">
+                      <label for="m3d-adv-channel" class="text-slate-300">Center Slot / Leg Channel</label>
+                      <span id="m3d-val-adv-channel" class="font-mono text-sky-400">0.0 cm</span>
+                    </div>
+                    <input id="m3d-adv-channel" type="range" min="0" max="6.0" step="0.1" value="0.0" class="w-full accent-sky-400 cursor-pointer">
+                  </div>
+                  <label class="flex items-center gap-2 pt-1 text-[11px] text-slate-300 cursor-pointer">
+                    <input id="m3d-chk-gel" type="checkbox" class="rounded border-slate-600 text-sky-500">
+                    <span>Show Top Cooling-Gel Zone (in Foam + Blue Gel mode)</span>
+                  </label>
+                </div>
+              </details>
+
+              <div>
+                <label for="m3d-in-notes" class="block text-[11px] font-medium text-slate-400 mb-1">Calibration Note (synced to Inspecto)</label>
+                <input id="m3d-in-notes" type="text" maxlength="200" placeholder="e.g., Mold v2 verified against QC sample" class="w-full rounded-lg bg-slate-800 border border-slate-700 text-slate-100 px-2.5 py-1.5 text-xs">
+              </div>
+
+              <button type="button" id="m3d-btn-save" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition flex items-center justify-center gap-1.5">
+                <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                <span>Save Calibration</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== TAB 2.5: FABRIC MATERIALS CATALOG & PROFILES ==================== -->
     <section id="view-materials" class="hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1407,6 +1835,6 @@
     </section>
   </main>
 
-  <script type="module" src="js/app.js?v=20261229d"></script>
+  <script type="module" src="js/app.js?v=20270101d"></script>
 </body>
 </html>
